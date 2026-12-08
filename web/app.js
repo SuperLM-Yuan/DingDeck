@@ -345,17 +345,63 @@ function applyVisualPrefs() {
   if (ds) ds.textContent = state.sfx ? "音效开" : "静音";
   document.getElementById("btnSfxSet").textContent = state.sfx ? "已开启" : "已关闭";
   document.getElementById("btnVolKey").textContent = state.volKey ? "已开启" : "已关闭";
-  document.getElementById("selDaily").value = String(state.daily || 200);
+  syncDailySelectUI();
   document.getElementById("selAccent").value = state.accent || "en-US";
   document.getElementById("btnAutoSpeak").textContent = state.autoSpeak ? "已开启" : "已关闭";
   syncVolumeUI(state.volume ?? 75);
+}
+
+const PRESET_DAILY = [10, 50, 100, 150, 200, 250];
+function syncDailySelectUI() {
+  const sel = document.getElementById("selDaily");
+  const optC = document.getElementById("optCustomDaily");
+  const row = document.getElementById("customDailyRow");
+  const inp = document.getElementById("customDailyIn");
+  const val = Number(state.daily) || 200;
+  if (PRESET_DAILY.includes(val)) {
+    if (optC) optC.textContent = "自定义词数...";
+    if (sel) sel.value = String(val);
+    if (row) row.style.display = "none";
+  } else {
+    if (optC) optC.textContent = `自定义 (${val} 词/天)`;
+    if (sel) sel.value = "custom";
+    if (inp) inp.value = String(val);
+    if (row) row.style.display = "none";
+  }
+}
+
+function onDailySelectChange(v) {
+  const row = document.getElementById("customDailyRow");
+  const inp = document.getElementById("customDailyIn");
+  if (v === "custom") {
+    if (row) row.style.display = "flex";
+    if (inp) { inp.value = String(state.daily || 200); inp.focus(); }
+    return;
+  }
+  if (row) row.style.display = "none";
+  changeDaily(v);
+}
+
+function applyCustomDaily() {
+  const inp = document.getElementById("customDailyIn");
+  const n = Math.round(Number(inp && inp.value));
+  if (!Number.isFinite(n) || n < 5 || n > 1000) {
+    alert("请输入 5 到 1000 之间的整数词数！");
+    return;
+  }
+  changeDaily(n);
+  syncDailySelectUI();
+  showKeyToast(`已设置每天新词 ${n} 个！`, "ok");
 }
 
 function syncVolumeUI(val) {
   const v = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
   for (const id of ["mobVolSlider", "deskVolSlider"]) {
     const el = document.getElementById(id);
-    if (el) el.value = String(v);
+    if (el) {
+      el.value = String(v);
+      el.style.setProperty("--vol-pct", v + "%");
+    }
   }
   for (const id of ["mobVolPct", "deskVolPct"]) {
     const el = document.getElementById(id);
@@ -363,13 +409,14 @@ function syncVolumeUI(val) {
   }
 }
 
-function onVolumeSliderInput(rawVal) {
+function onVolumeSliderInput(rawVal, showHint) {
   let v = Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
   if (ANDROID_MODE && typeof window.AndroidBridge.setMediaVolume === "function") {
     try { v = window.AndroidBridge.setMediaVolume(v); } catch (e) {}
   }
   state.volume = v;
   syncVolumeUI(v);
+  if (showHint) showKeyToast(`音量 ${v}%`, "");
   saveState();
 }
 
@@ -1747,8 +1794,10 @@ function toggleVolKey() {
 function toggleAutoSpeak() { state.autoSpeak = !state.autoSpeak; applyVisualPrefs(); saveState(); }
 function changeAccent(v) { state.accent = v; saveState(); }
 function changeDaily(v) {
-  state.daily = Number(v);
-  for (const k of ["cet6", "kaoyan_en1"]) { state.vocabUI[k].day = "d1"; state.vocabUI[k].sub = "all"; }
+  const n = Math.max(5, Math.min(1000, Math.round(Number(v) || 200)));
+  state.daily = n;
+  for (const k of Object.keys(state.vocabUI)) { state.vocabUI[k].day = "d1"; state.vocabUI[k].sub = "all"; }
+  syncDailySelectUI();
   saveState();
   if (isVocabSubject()) rebuildCurrentQueue(false);
 }

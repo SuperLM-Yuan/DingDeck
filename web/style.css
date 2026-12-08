@@ -113,6 +113,10 @@ body.dark .brand-logo { color: #0F172A; }
 }
 .seg button.active { background: var(--primary); color: #fff; }
 body.dark .seg button.active { color: #0F172A; }
+@media (max-width: 440px) {
+  .seg button { font-size: 11.5px; padding: 4px 7px; }
+  .day-toggle-btn { padding: 4.5px 8px; font-size: 11.5px; }
+}
 
 /* Question Type Toggle Chips */
 .type-toggles {
@@ -277,7 +281,7 @@ body.dark .btn-no.chosen, body.dark .btn-mid.chosen, body.dark .btn-ok.chosen { 
 
 /* ==================== BOTTOM SLIM CENTERED SNAP-CAROUSEL SUBJECT SWITCHER ==================== */
 .bottom-carousel-wrap {
-  margin-top: 10px; padding-top: 7px; border-top: 1px solid var(--border);
+  margin-top: 2px; padding-top: 2px; border-top: none;
 }
 .carousel-hdr {
   display: flex; justify-content: space-between; align-items: center;
@@ -436,16 +440,27 @@ body.dark .primary-btn { color: #0F172A; }
 .desk-sidebar, .desk-topbar, .desk-inspector { display: none; }
 .stage-scroll { flex: 1; display: flex; flex-direction: column; }
 
-/* Inline Volume Slider Strip (above bottom subject bar & desktop sidebar) */
-.vol-strip {
-  display: flex; align-items: center; gap: 9px;
-  padding: 5px 10px 2px; margin-top: 4px;
+/* Divider-Merged Sleek Volume Slider (slider IS the divider line!) */
+.vol-divider-wrap {
+  display: flex; align-items: center;
+  height: 18px; margin: 4px 0 1px; padding: 0;
+}
+.vol-slider.vol-divider {
+  width: 100%; height: 2.5px; border-radius: 99px;
+  background: linear-gradient(to right, var(--primary) var(--vol-pct, 75%), var(--border) var(--vol-pct, 75%));
+}
+.vol-slider.vol-divider::-webkit-slider-thumb {
+  width: 15px; height: 15px; border-width: 2px;
+}
+.vol-slider.vol-divider::-moz-range-thumb {
+  width: 15px; height: 15px; border-width: 2px;
 }
 .vol-ico { font-size: 14px; cursor: pointer; user-select: none; flex-shrink: 0; }
 .vol-pct { font-size: 11px; font-weight: 700; color: var(--muted); min-width: 32px; text-align: right; flex-shrink: 0; }
 .vol-slider {
-  -webkit-appearance: none; appearance: none; flex: 1; height: 5px;
-  border-radius: 99px; background: var(--border); outline: none; cursor: pointer;
+  -webkit-appearance: none; appearance: none; flex: 1; height: 4px;
+  border-radius: 99px; background: linear-gradient(to right, var(--primary) var(--vol-pct, 75%), var(--border) var(--vol-pct, 75%));
+  outline: none; cursor: pointer;
 }
 .vol-slider::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
