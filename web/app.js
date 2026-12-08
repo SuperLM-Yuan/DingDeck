@@ -327,6 +327,12 @@ async function initPersistence() {
       if (pr.ok) {
         const disk = await pr.json();
         if (disk && Object.keys(disk).length) mergeState(disk);
+        if (typeof window.setLocalStorageHealth === "function") window.setLocalStorageHealth(true, "", false);
+      } else {
+        const errObj = await pr.json().catch(() => ({}));
+        if (typeof window.setLocalStorageHealth === "function") {
+          window.setLocalStorageHealth(false, errObj.file_error || "本地进度文件读取失败", false);
+        }
       }
     }
   } catch (e) {
@@ -429,18 +435,38 @@ function onVolumeSliderInput(rawVal, showHint) {
 }
 
 function saveState() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  let localOk = true;
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { localOk = false; }
   if (ANDROID_MODE) {
-    try { window.AndroidBridge.saveProgress(JSON.stringify(state)); } catch (e) {}
+    try {
+      const ok = window.AndroidBridge.saveProgress(JSON.stringify(state));
+      if (ok === false) localOk = false;
+    } catch (e) { localOk = false; }
+    if (typeof window.setLocalStorageHealth === "function") {
+      window.setLocalStorageHealth(localOk, localOk ? "" : "手机本地进度写入失败", false);
+    }
     if (typeof window.onLocalStateSaved === "function") window.onLocalStateSaved();
     return;
   }
   if (SERVER_MODE) {
+    if (typeof window.setLocalStorageHealth === "function") window.setLocalStorageHealth(true, "", true);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const payload = (typeof buildSyncStatePayload === "function") ? buildSyncStatePayload() : state;
-      fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => {});
+      fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+        .then(r => {
+          if (typeof window.setLocalStorageHealth === "function") {
+            window.setLocalStorageHealth(r.ok, r.ok ? "" : "本地磁盘存档写入失败", false);
+          }
+        })
+        .catch(() => {
+          if (typeof window.setLocalStorageHealth === "function") {
+            window.setLocalStorageHealth(false, "本地磁盘服务连接失败", false);
+          }
+        });
     }, 200);
+  } else if (typeof window.setLocalStorageHealth === "function") {
+    window.setLocalStorageHealth(localOk, localOk ? "" : "浏览器本地存储写入失败", false);
   }
   if (typeof window.onLocalStateSaved === "function") window.onLocalStateSaved();
 }
@@ -576,6 +602,7 @@ function flushPendingVocabCommit() {
 //   - 若当前处于「模糊/不认识常驻释义记忆态」：单击 = 切下一词！双击/三击 = 切换标记
 //   - 常规态：1击=秒懂（叮！直接过关），2击=模糊（常驻中文释义待续），3击=不认识（常驻中文释义待续）
 window.__onVolumeDownTap = function (count) {
+  if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_down", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
 
   if (isVocabSubject()) {
@@ -628,6 +655,7 @@ window.__onVolumeDownTap = function (count) {
 
 // 音量上键：1击=显示翻译，2击=关闭释义，3击=翻到上一词！
 window.__onVolumeUpTap = function (count) {
+  if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
   const c = Number(count) || 1;
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
@@ -1810,6 +1838,7 @@ function renderQuizSubject(data, pickedKey) {
 
 /* ==================== SETTINGS & GLOBAL ACTIONS ==================== */
 window.__closeAnyModal = function () {
+  if (typeof obActive !== "undefined" && obActive) { finishOnboardingGuide(); return true; }
   if (layoutEditMode) { finishLayoutEdit(); return true; }
   const openModals = document.querySelectorAll(".modal-bg.open");
   if (openModals.length > 0) { openModals.forEach(m => m.classList.remove("open")); return true; }
@@ -1856,6 +1885,7 @@ function changeDaily(v) {
 }
 function openSettings() {
   if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
+  if (typeof checkDesktopStorageHealth === "function") checkDesktopStorageHealth();
   if (typeof refreshVisualPackStatus === "function") refreshVisualPackStatus();
   document.getElementById("settingsModal").classList.add("open");
 }
@@ -1912,6 +1942,13 @@ function importProgress(ev) {
 }
 
 document.addEventListener("keydown", e => {
+  if (typeof obActive !== "undefined" && obActive) {
+    if (e.code === "Space" || e.key === "3" || e.key === "1" || e.key === "2") {
+      e.preventDefault();
+      if (typeof window.handleOnboardingAction === "function") window.handleOnboardingAction("desk_key");
+    }
+    return;
+  }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
   if (!isVocabSubject()) return;
   const ui = state.vocabUI[state.subject];
@@ -2185,4 +2222,5 @@ function deleteCustomDeck(id) {
   buildBottomCarousel();
   await switchSubject(state.subject || "cet6", true, true);
   if (typeof window.initSyncEngine === "function") window.initSyncEngine();
+  if (typeof maybeStartFirstLaunchOnboarding === "function") maybeStartFirstLaunchOnboarding();
 })();

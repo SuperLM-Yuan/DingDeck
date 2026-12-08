@@ -54,6 +54,7 @@ SSE_SUBS: set[queue.Queue] = set()
 STATE_REV = 0
 STATE_UPDATED_AT = 0
 UDP_DISCOVERY_PORT = 18769
+HAS_SAVED_PROGRESS = PROGRESS_FILE.exists()
 
 # Visual resource pack download progress state
 VPACK_LOCK = threading.Lock()
@@ -225,13 +226,31 @@ def load_progress_disk() -> dict:
         return {}
 
 
+def check_progress_storage_health() -> dict:
+    with PROGRESS_LOCK:
+        if PROGRESS_FILE.exists():
+            try:
+                raw = PROGRESS_FILE.read_text(encoding="utf-8")
+                obj = json.loads(raw)
+                if not isinstance(obj, dict):
+                    return {"ok": False, "exists": True, "error": "本地存档 user_progress.json 结构损坏"}
+                return {"ok": True, "exists": True, "error": ""}
+            except Exception as e:
+                return {"ok": False, "exists": True, "error": f"本地存档读取失败：{e}"}
+        if HAS_SAVED_PROGRESS:
+            return {"ok": False, "exists": False, "error": "本地存档文件 user_progress.json 已被删除或移动"}
+        return {"ok": True, "exists": False, "error": ""}
+
+
 def save_progress_disk(payload: dict):
+    global HAS_SAVED_PROGRESS
     with PROGRESS_LOCK:
         fd, tmp = tempfile.mkstemp(prefix=".prog_", suffix=".json", dir=str(EXE_DIR))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
             os.replace(tmp, PROGRESS_FILE)
+            HAS_SAVED_PROGRESS = True
         finally:
             if os.path.exists(tmp):
                 try:
@@ -483,7 +502,12 @@ def make_handler(lan_ip: str, port: int, lan_url: str):
                         SSE_SUBS.discard(q)
                 return
             if path == "/api/progress":
+                health = check_progress_storage_health()
+                if not health["ok"]:
+                    return self._send_json({"ok": False, "file_error": health["error"]}, 500)
                 return self._send_json(load_progress_disk())
+            if path == "/api/health/storage":
+                return self._send_json(check_progress_storage_health())
             if path == "/api/packs/visual/status":
                 return self._send_json(get_visual_pack_status())
             if path == "/api/packs/visual/progress":

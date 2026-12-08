@@ -25,10 +25,51 @@ let syncRuntime = {
   conn: "offline",       // "offline" | "connecting" | "connected" | "error"
   dataStatus: "local",   // "local" | "synced" | "syncing" | "pending" | "error"
   errorMsg: "",
+  localStorageOk: true,
+  localStorageErr: "",
+  localPending: false,
   activeTab: "cloud",    // "cloud" | "lan"
   authMode: "login",     // "login" | "register"
   dirty: false,
+  offlineNotified: false,
 };
+
+let netToastTimer = null;
+function showNetBottomToast(text, cls = "") {
+  const el = document.getElementById("netToast");
+  if (!el) return;
+  el.textContent = text;
+  el.className = "net-toast show " + cls;
+  clearTimeout(netToastTimer);
+  netToastTimer = setTimeout(() => { el.classList.remove("show"); }, 6500);
+}
+
+window.setLocalStorageHealth = function (ok, errMsg = "", pending = false) {
+  syncRuntime.localStorageOk = !!ok;
+  syncRuntime.localStorageErr = ok ? "" : (errMsg || "本地进度文件读取失败");
+  syncRuntime.localPending = !!pending;
+  renderSettingsSyncStatus();
+};
+
+async function checkDesktopStorageHealth() {
+  if (!SERVER_MODE) return true;
+  try {
+    const r = await fetch("/api/health/storage", { cache: "no-store" });
+    if (r.ok) {
+      const d = await r.json();
+      syncRuntime.localStorageOk = !!d.ok;
+      syncRuntime.localStorageErr = d.ok ? "" : (d.error || "本地存档读取失败");
+      renderSettingsSyncStatus();
+      return !!d.ok;
+    }
+  } catch (e) {
+    syncRuntime.localStorageOk = false;
+    syncRuntime.localStorageErr = "本地磁盘服务连接中断";
+    renderSettingsSyncStatus();
+    return false;
+  }
+  return true;
+}
 
 let syncEventSource = null;
 let syncPushTimer = null;
@@ -181,72 +222,103 @@ function getSyncStatusViewModel() {
   const avatarText = hasCloudAccount ? nick.slice(0, 1).toUpperCase() : "";
   const avatarColor = hasCloudAccount ? (syncCfg.user.avatarColor || "#2563EB") : "#1F4E79";
 
-  let dotCls = "";
+  const localBroken = !syncRuntime.localStorageOk;
+  const isRemoteSyncPending = syncRuntime.dataStatus === "syncing" || syncRuntime.dataStatus === "pending" || syncRuntime.dirty;
+  const isLocalSaving = syncRuntime.localPending;
+
+  // Strict 3-color status dot rule:
+  // RED (err)   : network connection failed OR local file read/write failed (e.g. deleted json)
+  // YELLOW (warn): LAN ready or logged in, but file/data sync is NOT finished yet
+  // GREEN (ok)  : LAN ready or logged in AND data sync is complete
+  let dotCls = "ok";
   let line1 = "";
   let line2 = "";
   let line2Cls = "";
   let badgeText = "";
 
   if (syncCfg.mode === "cloud" && hasCloudAccount) {
-    if (syncRuntime.conn === "connected") {
-      dotCls = "ok";
-      line1 = `账号已登录（@${uname}）· 云端已连接`;
-      badgeText = `云端已同步 · @${uname}`;
-    } else if (syncRuntime.conn === "connecting") {
-      dotCls = "warn";
-      line1 = `账号已登录（@${uname}）· 正在连接…`;
-      badgeText = `云端连接中 · @${uname}`;
-    } else {
+    // Logged in -> ALWAYS display concise "账号已登录" (never clipped!)
+    line1 = "账号已登录";
+    if (localBroken || syncRuntime.conn === "error" || syncRuntime.dataStatus === "error") {
       dotCls = "err";
-      line1 = `账号已登录（@${uname}）· 连接失败`;
       badgeText = `云端连接失败 · @${uname}`;
+      line2 = localBroken
+        ? `本地存档读取失败（${syncRuntime.localStorageErr}）`
+        : "网络连接失败 · 已加载本地存档，联网后自动同步";
+      line2Cls = "err";
+    } else if (syncRuntime.conn === "connecting" || isRemoteSyncPending || isLocalSaving) {
+      dotCls = "warn";
+      badgeText = `同步中 · @${uname}`;
+      line2 = syncRuntime.dataStatus === "syncing" || syncRuntime.conn === "connecting"
+        ? "正在同步云端数据…"
+        : "有本地新进度未完成同步";
+      line2Cls = "warn";
+    } else {
+      dotCls = "ok";
+      badgeText = `云端已同步 · @${uname}`;
+      const tStr = formatSyncTime(syncCfg.lastSyncAt);
+      line2 = `数据已同步${tStr ? " · " + tStr : ""}`;
+      line2Cls = "ok";
     }
   } else if (syncCfg.mode === "lan" && syncCfg.lanUrl) {
     const shortHost = syncCfg.lanHost || syncCfg.lanUrl.replace(/^https?:\/\//i, "");
-    if (syncRuntime.conn === "connected") {
-      dotCls = "ok";
-      line1 = `本地局域网已连接（${shortHost}）`;
-      badgeText = `局域网已连接 · ${shortHost}`;
-    } else if (syncRuntime.conn === "connecting") {
-      dotCls = "warn";
-      line1 = `本地局域网正在连接…`;
-      badgeText = `局域网连接中…`;
-    } else {
+    if (localBroken || syncRuntime.conn === "error" || syncRuntime.dataStatus === "error") {
       dotCls = "err";
-      line1 = `本地局域网连接失败`;
-      badgeText = `局域网连接失败`;
+      line1 = "本地局域网连接失败";
+      badgeText = "局域网连接失败";
+      line2 = localBroken ? syncRuntime.localStorageErr : "无法连到电脑，已使用本机存档";
+      line2Cls = "err";
+    } else if (syncRuntime.conn === "connecting" || isRemoteSyncPending || isLocalSaving) {
+      dotCls = "warn";
+      line1 = "本地局域网已连接";
+      badgeText = `局域网同步中 · ${shortHost}`;
+      line2 = "正在与电脑同步进度…";
+      line2Cls = "warn";
+    } else {
+      dotCls = "ok";
+      line1 = "本地局域网已连接";
+      badgeText = `局域网已同步 · ${shortHost}`;
+      const tStr = formatSyncTime(syncCfg.lastSyncAt);
+      line2 = `数据已同步${tStr ? " · " + tStr : ""}`;
+      line2Cls = "ok";
     }
   } else if (SERVER_MODE) {
-    dotCls = "ok";
-    line1 = "本地局域网服务已就绪 · 未登录云账号";
-    badgeText = "磁盘持久化 · 局域网待连";
+    // Desktop local LAN server mode (not logged in): ONLY show "本地局域网服务已就绪"
+    line1 = "本地局域网服务已就绪";
+    if (localBroken) {
+      dotCls = "err";
+      badgeText = "本地存档读取失败";
+      line2 = syncRuntime.localStorageErr || "本地 JSON 文件读取失败";
+      line2Cls = "err";
+    } else if (isLocalSaving) {
+      dotCls = "warn";
+      badgeText = "正在保存本地存档…";
+      line2 = "本地进度尚未同步写入完成…";
+      line2Cls = "warn";
+    } else {
+      dotCls = "ok";
+      badgeText = "磁盘持久化 · 局域网就绪";
+      line2 = "本机存档已同步";
+      line2Cls = "ok";
+    }
   } else {
-    dotCls = "";
-    line1 = "未登录 · 仅本地存储";
-    badgeText = ANDROID_MODE ? "原生离线存储 · 音量键盲刷" : "本地浏览器持久记忆";
-  }
-
-  // Line 2: Data Sync Status (newline!)
-  if (syncRuntime.dataStatus === "syncing") {
-    line2 = "↻ 正在同步数据…";
-    line2Cls = "warn";
-  } else if (syncRuntime.dataStatus === "synced") {
-    const tStr = formatSyncTime(syncCfg.lastSyncAt);
-    line2 = `✓ 数据已同步${tStr ? " · " + tStr : ""}${syncCfg.lastRev ? " (v" + syncCfg.lastRev + ")" : ""}`;
-    line2Cls = "ok";
-  } else if (syncRuntime.dataStatus === "pending") {
-    line2 = "● 数据未同步（有本地新进度待上传）";
-    line2Cls = "warn";
-  } else if (syncRuntime.dataStatus === "error") {
-    const shortErr = syncRuntime.errorMsg ? `（${syncRuntime.errorMsg.slice(0, 26)}）` : "";
-    line2 = `✕ 数据同步失败${shortErr}`;
-    line2Cls = "err";
-  } else if (SERVER_MODE) {
-    line2 = "本机磁盘已实时保存 · 点击登录云账号跨网同步";
-    line2Cls = "";
-  } else {
-    line2 = "数据未云端同步 · 点击连接局域网或登录账号";
-    line2Cls = "";
+    line1 = "本地离线存档已就绪";
+    if (localBroken) {
+      dotCls = "err";
+      badgeText = "本地存档读取失败";
+      line2 = syncRuntime.localStorageErr || "本地进度读取失败";
+      line2Cls = "err";
+    } else if (isLocalSaving) {
+      dotCls = "warn";
+      badgeText = "正在写入本地存档…";
+      line2 = "正在写入本机进度…";
+      line2Cls = "warn";
+    } else {
+      dotCls = "ok";
+      badgeText = ANDROID_MODE ? "原生离线存储 · 音量键盲刷" : "本地浏览器持久记忆";
+      line2 = "本机存档已同步";
+      line2Cls = "ok";
+    }
   }
 
   return { hasCloudAccount, avatarText, avatarColor, dotCls, line1, line2, line2Cls, badgeText };
@@ -260,6 +332,9 @@ function renderSettingsSyncStatus() {
       ? `<div class="sync-avatar" style="background:${esc(vm.avatarColor)}">${esc(vm.avatarText)}</div>`
       : `<div class="sync-avatar"><img src="icon.png" alt="叮卡"></div>`;
     const canQuickSync = (syncCfg.mode === "cloud" && vm.hasCloudAccount) || (syncCfg.mode === "lan" && syncCfg.lanUrl);
+    const rightBtnHtml = vm.hasCloudAccount
+      ? `<button class="sync-mini-btn danger" onclick="cloudLogout()">退出登录</button>`
+      : `<button class="sync-mini-btn primary" onclick="openSyncModal()">登录/注册</button>`;
     card.innerHTML = `
       <div class="sync-avatar-wrap">
         ${avatarHtml}
@@ -271,11 +346,10 @@ function renderSettingsSyncStatus() {
       </div>
       <div class="sync-status-actions" onclick="event.stopPropagation()">
         ${canQuickSync ? `<button class="sync-mini-btn" title="立即同步" onclick="syncNow('manual')">↻</button>` : ""}
-        <button class="sync-mini-btn primary" onclick="openSyncModal()">${vm.hasCloudAccount ? "账号/同步" : "登录/同步"}</button>
+        ${rightBtnHtml}
       </div>`;
   }
 
-  // Update header & sidebar badges
   const sb = document.getElementById("syncBadge");
   if (sb && vm.badgeText) sb.textContent = vm.badgeText;
   const dsb = document.getElementById("deskSyncBadge");
@@ -283,7 +357,7 @@ function renderSettingsSyncStatus() {
 }
 
 /* ==================== CORE SYNC OPERATIONS (LAN & CLOUD) ==================== */
-async function syncFetchJson(url, opts = {}, timeoutMs = 8000) {
+async function syncFetchJson(url, opts = {}, timeoutMs = 10000) {
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
@@ -291,7 +365,7 @@ async function syncFetchJson(url, opts = {}, timeoutMs = 8000) {
     const data = await resp.json().catch(() => ({}));
     return { ok: resp.ok, status: resp.status, data };
   } catch (e) {
-    return { ok: false, status: 0, error: e.name === "AbortError" ? "连接超时" : "无法连接服务器" };
+    return { ok: false, status: 0, error: e.name === "AbortError" ? "连接超时(10s)" : "无法连接服务器" };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -378,11 +452,14 @@ async function syncNow(reason = "auto") {
         }
       }
 
+      const wasOffline = syncRuntime.offlineNotified;
       syncRuntime.dirty = false;
+      syncRuntime.offlineNotified = false;
       syncRuntime.dataStatus = "synced";
       syncCfg.lastSyncAt = Date.now();
       saveSyncCfg();
       if (reason === "manual") showKeyToast("云端数据双向同步完成！", "ok");
+      else if (wasOffline) showNetBottomToast("网络已恢复，本地进度已自动上传同步到云端", "ok");
       return true;
     }
 
@@ -420,7 +497,12 @@ async function syncNow(reason = "auto") {
     syncRuntime.conn = "error";
     syncRuntime.dataStatus = "error";
     syncRuntime.errorMsg = e.message || "网络异常";
-    if (reason === "manual") showKeyToast("同步失败：" + syncRuntime.errorMsg, "no");
+    if (syncCfg.mode === "cloud" && syncCfg.token && !syncRuntime.offlineNotified) {
+      syncRuntime.offlineNotified = true;
+      showNetBottomToast("网络状态不好，已加载本地进度存档，联网后将自动上传同步", "warn");
+    } else if (reason === "manual") {
+      showKeyToast("同步失败：" + syncRuntime.errorMsg, "no");
+    }
     return false;
   } finally {
     syncInFlight = false;

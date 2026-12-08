@@ -23,6 +23,12 @@
 </div>
 
 <div class="key-toast" id="keyToast"></div>
+<div class="net-toast" id="netToast" onclick="this.classList.remove('show')"></div>
+
+<!-- Interactive First-Launch Onboarding Guide Overlay -->
+<div class="ob-overlay" id="onboardingOverlay">
+  <div class="ob-card" id="onboardingCard"></div>
+</div>
 
 <!-- Floating Live Layout Edit Bar (shown only when customizing homepage layout) -->
 <div class="layout-edit-bar" id="layoutEditBar">
@@ -230,6 +236,10 @@
       <input type="file" id="importFile" accept=".json" style="display:none" onchange="importProgress(event)">
     </div>
     <div class="set-row">
+      <span>新手功能引导教程（按键盲刷与同步演示）</span>
+      <button onclick="startOnboardingGuide(true)">重新查看</button>
+    </div>
+    <div class="set-row">
       <span style="color:var(--red)">重置当前学科学习进度</span>
       <button style="color:var(--red)" onclick="resetSubjectProgress()">重置本学科</button>
     </div>
@@ -340,6 +350,7 @@
 <script src="immersive.js"></script>
 <script src="sync.js"></script>
 <script src="store.js"></script>
+<script src="onboarding.js"></script>
 <script src="reading.js"></script>
 <script src="app.js"></script>
 </body>
