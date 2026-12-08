@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import queue
+import shutil
 import socket
 import socketserver
 import sys
@@ -20,7 +21,9 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
+import zipfile
 
 
 def get_bundle_dir() -> pathlib.Path:
@@ -51,6 +54,126 @@ SSE_SUBS: set[queue.Queue] = set()
 STATE_REV = 0
 STATE_UPDATED_AT = 0
 UDP_DISCOVERY_PORT = 18769
+
+# Visual resource pack download progress state
+VPACK_LOCK = threading.Lock()
+VPACK_PROGRESS = {
+    "state": "idle",   # idle | downloading | extracting | done | error
+    "pct": 0,
+    "downloaded": 0,
+    "total": 0,
+    "count": 0,
+    "error": "",
+}
+
+
+def get_visual_pack_status() -> dict:
+    cnt = 0
+    total_bytes = 0
+    if EXTERNAL_WORD_SCENES_DIR.exists():
+        for f in EXTERNAL_WORD_SCENES_DIR.iterdir():
+            if f.is_file() and f.suffix.lower() in (".webp", ".jpg", ".jpeg", ".png"):
+                cnt += 1
+                try:
+                    total_bytes += f.stat().st_size
+                except OSError:
+                    pass
+    return {
+        "ok": True,
+        "installed": cnt > 0,
+        "count": cnt,
+        "sizeBytes": total_bytes,
+        "dir": str(EXTERNAL_WORD_SCENES_DIR),
+    }
+
+
+def load_word_art_manifest() -> dict:
+    for cand in (
+        EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json",
+        EXTERNAL_DATA_DIR / "word_art_manifest.json",
+        BUNDLED_DATA_DIR / "word_art_manifest.json",
+    ):
+        if cand.exists():
+            try:
+                obj = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(obj, dict) and obj:
+                    return obj
+            except Exception:
+                pass
+    auto = {}
+    if EXTERNAL_WORD_SCENES_DIR.exists():
+        for f in EXTERNAL_WORD_SCENES_DIR.glob("*.webp"):
+            auto[f.stem.lower()] = f.name
+            auto[f.stem.replace("_", " ").lower()] = f.name
+    return auto
+
+
+def start_visual_pack_download(zip_url: str):
+    def _job():
+        tmp_zip = None
+        try:
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "downloading", "pct": 0, "downloaded": 0, "total": 0, "count": 0, "error": ""})
+            req = urllib.request.Request(zip_url, headers={"User-Agent": "DingDeck/2.2.1"})
+            fd, tmp_zip = tempfile.mkstemp(prefix="dd_vpack_", suffix=".zip")
+            os.close(fd)
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                total = int(resp.headers.get("Content-Length") or 0)
+                downloaded = 0
+                with open(tmp_zip, "wb") as out_f:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
+                        downloaded += len(chunk)
+                        pct = int(min(92, (downloaded * 92) / total)) if total > 0 else 45
+                        with VPACK_LOCK:
+                            VPACK_PROGRESS.update({"downloaded": downloaded, "total": total, "pct": pct})
+
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "extracting", "pct": 94})
+            EXTERNAL_WORD_SCENES_DIR.mkdir(parents=True, exist_ok=True)
+            extracted = 0
+            manifest = {}
+            with zipfile.ZipFile(tmp_zip, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    base = os.path.basename(info.filename)
+                    if not base:
+                        continue
+                    low = base.lower()
+                    if low == "word_art_manifest.json":
+                        raw = zf.read(info)
+                        (EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json").write_bytes(raw)
+                        try:
+                            manifest.update(json.loads(raw.decode("utf-8")))
+                        except Exception:
+                            pass
+                    elif low.endswith((".webp", ".jpg", ".jpeg", ".png")):
+                        dst = EXTERNAL_WORD_SCENES_DIR / base
+                        dst.write_bytes(zf.read(info))
+                        stem = pathlib.Path(base).stem.lower()
+                        manifest.setdefault(stem, base)
+                        extracted += 1
+            if manifest and not (EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json").exists():
+                (EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json").write_text(
+                    json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "done", "pct": 100, "count": extracted, "error": ""})
+        except Exception as e:
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "error", "error": str(e)})
+        finally:
+            if tmp_zip and os.path.exists(tmp_zip):
+                try:
+                    os.remove(tmp_zip)
+                except OSError:
+                    pass
+
+    threading.Thread(target=_job, daemon=True).start()
 
 
 def get_lan_ip() -> str:
@@ -361,6 +484,13 @@ def make_handler(lan_ip: str, port: int, lan_url: str):
                 return
             if path == "/api/progress":
                 return self._send_json(load_progress_disk())
+            if path == "/api/packs/visual/status":
+                return self._send_json(get_visual_pack_status())
+            if path == "/api/packs/visual/progress":
+                with VPACK_LOCK:
+                    snap = dict(VPACK_PROGRESS)
+                snap["ok"] = True
+                return self._send_json(snap)
             if path.startswith("/api/word-scene/"):
                 fp = resolve_word_scene_file(path[len("/api/word-scene/"):])
                 if fp is None:
@@ -377,10 +507,10 @@ def make_handler(lan_ip: str, port: int, lan_url: str):
                 return
             if path.startswith("/api/data/"):
                 sid = path[len("/api/data/"):]
+                if sid == "word_art_manifest":
+                    return self._send_json(load_word_art_manifest())
                 fp = resolve_data_file(sid)
                 if fp is None:
-                    if sid == "word_art_manifest":
-                        return self._send_json({})
                     return self._send_json({"error": "not found"}, 404)
                 raw = fp.read_bytes()
                 self.send_response(200)
@@ -434,6 +564,24 @@ def make_handler(lan_ip: str, port: int, lan_url: str):
                     })
                 except Exception as e:
                     return self._send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/packs/visual/download":
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                try:
+                    req_obj = json.loads(body.decode("utf-8"))
+                    url = str(req_obj.get("url") or "").strip()
+                    if not url.startswith(("http://", "https://")):
+                        return self._send_json({"ok": False, "error": "资源包下载地址无效"}, 400)
+                    start_visual_pack_download(url)
+                    return self._send_json({"ok": True})
+                except Exception as e:
+                    return self._send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/packs/visual/clear":
+                if EXTERNAL_WORD_SCENES_DIR.exists():
+                    shutil.rmtree(EXTERNAL_WORD_SCENES_DIR, ignore_errors=True)
+                with VPACK_LOCK:
+                    VPACK_PROGRESS.update({"state": "idle", "pct": 0, "downloaded": 0, "total": 0, "count": 0, "error": ""})
+                return self._send_json({"ok": True})
             return self._send_json({"error": "not found"}, 404)
 
     return AppHandler

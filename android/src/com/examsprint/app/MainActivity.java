@@ -25,12 +25,15 @@ import android.webkit.JavascriptInterface;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -38,11 +41,15 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private WebView webView;
@@ -125,7 +132,41 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         ws.setLoadWithOverviewMode(true);
         ws.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            private WebResourceResponse interceptLocalVisual(String url) {
+                if (url == null || !url.startsWith("https://local.dingdeck/word_scenes/")) return null;
+                try {
+                    String rawName = url.substring("https://local.dingdeck/word_scenes/".length());
+                    int q = rawName.indexOf('?');
+                    if (q >= 0) rawName = rawName.substring(0, q);
+                    String safe = new File(java.net.URLDecoder.decode(rawName, "UTF-8")).getName();
+                    File f = new File(new File(getFilesDir(), "word_scenes"), safe);
+                    if (f.exists() && f.isFile()) {
+                        String mime = safe.endsWith(".png") ? "image/png" : (safe.endsWith(".jpg") || safe.endsWith(".jpeg") ? "image/jpeg" : "image/webp");
+                        return new WebResourceResponse(mime, null, new FileInputStream(f));
+                    }
+                } catch (Exception ignored) {
+                }
+                return null;
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && request != null && request.getUrl() != null) {
+                    WebResourceResponse r = interceptLocalVisual(request.getUrl().toString());
+                    if (r != null) return r;
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, String url) {
+                WebResourceResponse r = interceptLocalVisual(url);
+                if (r != null) return r;
+                return super.shouldInterceptRequest(view, url);
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onJsAlert(WebView view, String url, String message, final JsResult result) {
@@ -561,6 +602,193 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             } catch (Exception ignored) {
             }
             return "";
+        }
+
+        @JavascriptInterface
+        public String getVisualPackStatus() {
+            File dir = new File(getFilesDir(), "word_scenes");
+            int cnt = 0;
+            long bytes = 0L;
+            if (dir.exists() && dir.isDirectory()) {
+                File[] list = dir.listFiles();
+                if (list != null) {
+                    for (File f : list) {
+                        if (f.isFile()) {
+                            String n = f.getName().toLowerCase(Locale.ROOT);
+                            if (n.endsWith(".webp") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png")) {
+                                cnt++;
+                                bytes += f.length();
+                            }
+                        }
+                    }
+                }
+            }
+            return "{\"installed\":" + (cnt > 0 ? "true" : "false") + ",\"count\":" + cnt + ",\"sizeBytes\":" + bytes + "}";
+        }
+
+        @JavascriptInterface
+        public String readLocalVisualManifest() {
+            File dir = new File(getFilesDir(), "word_scenes");
+            File mf = new File(dir, "word_art_manifest.json");
+            if (mf.exists() && mf.isFile()) {
+                try (FileInputStream fis = new FileInputStream(mf);
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+                    return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                } catch (Exception ignored) {}
+            }
+            // Auto-build JSON manifest from extracted images
+            if (dir.exists() && dir.isDirectory()) {
+                File[] list = dir.listFiles();
+                if (list != null && list.length > 0) {
+                    StringBuilder sb = new StringBuilder("{");
+                    boolean first = true;
+                    for (File f : list) {
+                        String n = f.getName();
+                        String low = n.toLowerCase(Locale.ROOT);
+                        if (low.endsWith(".webp") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png")) {
+                            int dot = low.lastIndexOf('.');
+                            String stem = dot > 0 ? low.substring(0, dot) : low;
+                            if (!first) sb.append(',');
+                            first = false;
+                            sb.append('"').append(stem.replace("\"", "")).append("\":\"").append(n.replace("\"", "")).append('"');
+                        }
+                    }
+                    sb.append('}');
+                    return sb.toString();
+                }
+            }
+            return "{}";
+        }
+
+        @JavascriptInterface
+        public boolean clearVisualPack() {
+            File dir = new File(getFilesDir(), "word_scenes");
+            if (dir.exists() && dir.isDirectory()) {
+                File[] list = dir.listFiles();
+                if (list != null) {
+                    for (File f : list) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
+            return true;
+        }
+
+        @JavascriptInterface
+        public void downloadVisualPackAsync(final String zipUrl) {
+            sfxExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    File tmpZip = new File(getCacheDir(), "dd_visual_pack.zip");
+                    HttpURLConnection conn = null;
+                    try {
+                        emitPackProgress(2, 0, 0, "downloading", "");
+                        URL u = new URL(zipUrl);
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        conn.setRequestProperty("User-Agent", "DingDeck-Android/2.2.1");
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc != null) {
+                                conn = (HttpURLConnection) new URL(loc).openConnection();
+                                conn.setConnectTimeout(15000);
+                                conn.setReadTimeout(30000);
+                                code = conn.getResponseCode();
+                            }
+                        }
+                        if (code != 200) {
+                            emitPackDone(false, 0, "资源包暂未发布或地址不可达 (HTTP " + code + ")");
+                            return;
+                        }
+                        long total = conn.getContentLength();
+                        long downloaded = 0L;
+                        int lastPct = 0;
+                        try (InputStream is = new BufferedInputStream(conn.getInputStream());
+                             FileOutputStream fos = new FileOutputStream(tmpZip)) {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = is.read(buf)) > 0) {
+                                fos.write(buf, 0, n);
+                                downloaded += n;
+                                int pct = total > 0 ? (int) Math.min(90, (downloaded * 90) / total) : 45;
+                                if (pct - lastPct >= 3) {
+                                    lastPct = pct;
+                                    emitPackProgress(pct, downloaded, total, "downloading", "");
+                                }
+                            }
+                        }
+                        emitPackProgress(93, downloaded, total, "extracting", "");
+                        File outDir = new File(getFilesDir(), "word_scenes");
+                        if (!outDir.exists()) outDir.mkdirs();
+                        int extracted = 0;
+                        try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(tmpZip)))) {
+                            ZipEntry entry;
+                            byte[] buf = new byte[16384];
+                            while ((entry = zis.getNextEntry()) != null) {
+                                if (entry.isDirectory()) continue;
+                                String base = new File(entry.getName()).getName();
+                                if (base == null || base.isEmpty()) continue;
+                                String low = base.toLowerCase(Locale.ROOT);
+                                if (low.equals("word_art_manifest.json") || low.endsWith(".webp") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png")) {
+                                    File dst = new File(outDir, base);
+                                    try (FileOutputStream fos = new FileOutputStream(dst)) {
+                                        int n;
+                                        while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
+                                    }
+                                    if (!low.equals("word_art_manifest.json")) extracted++;
+                                }
+                            }
+                        }
+                        emitPackDone(true, extracted, "");
+                    } catch (Exception e) {
+                        emitPackDone(false, 0, e.getMessage() != null ? e.getMessage() : "下载失败");
+                    } finally {
+                        if (conn != null) conn.disconnect();
+                        if (tmpZip.exists()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            tmpZip.delete();
+                        }
+                    }
+                }
+            });
+        }
+
+        private void emitPackProgress(final int pct, final long dl, final long total, final String phase, final String err) {
+            final String safeErr = (err == null ? "" : err).replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.__onVisualPackProgress && window.__onVisualPackProgress(" + pct + "," + dl + "," + total + ",'" + phase + "','" + safeErr + "');",
+                                null
+                        );
+                    }
+                }
+            });
+        }
+
+        private void emitPackDone(final boolean ok, final int count, final String err) {
+            final String safeErr = (err == null ? "" : err).replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.__onVisualPackDone && window.__onVisualPackDone(" + (ok ? "true" : "false") + "," + count + ",'" + safeErr + "');",
+                                null
+                        );
+                    }
+                }
+            });
         }
 
         @JavascriptInterface

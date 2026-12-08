@@ -43,14 +43,24 @@ let immRenderSeq = 0;
 function getWordSceneBaseUrl() {
   // Priority 1: Desktop local server (reads external word_scenes/ next to .exe live!)
   if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) return "/api/word-scene/";
-  // Priority 2: Connected Cloud Sync Server (hosts high-res official word_scenes/ without bloating APK!)
+  // Priority 2: Android local downloaded visual pack (intercepted at 0ms by MainActivity.shouldInterceptRequest!)
+  if (typeof ANDROID_MODE !== "undefined" && ANDROID_MODE && typeof visualPackStatus !== "undefined" && visualPackStatus.installed) {
+    return "https://local.dingdeck/word_scenes/";
+  }
+  // Priority 3: Connected Cloud Sync Server / LAN PC
   if (typeof window.getSyncAssetBaseUrl === "function") {
     const u = window.getSyncAssetBaseUrl();
     if (u) return u;
   }
-  // Priority 3: Local relative path (bundled word_scenes/ if present)
+  // Priority 4: Local relative path
   return "word_scenes/";
 }
+
+window.reloadVisualArtManifest = async function () {
+  WORD_ART_MANIFEST = null;
+  immCurrentUrl = "";
+  await ensureVisualMapLoaded();
+};
 
 async function ensureVisualMapLoaded() {
   if (VISUAL_MAP && WORD_ART_MANIFEST) return VISUAL_MAP;
@@ -70,19 +80,25 @@ async function ensureVisualMapLoaded() {
   }
   if (!WORD_ART_MANIFEST) {
     try {
-      // Try live server/cloud manifest first, then Android asset / local file
-      const urls = [];
-      if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) urls.push("/api/data/word_art_manifest");
-      if (typeof window.getSyncManifestUrl === "function") {
-        const cu = window.getSyncManifestUrl();
-        if (cu) urls.push(cu);
+      // Android locally downloaded visual pack takes top priority on phone!
+      if (ANDROID_MODE && typeof window.AndroidBridge.readLocalVisualManifest === "function") {
+        const localRaw = window.AndroidBridge.readLocalVisualManifest();
+        if (localRaw && localRaw !== "{}") WORD_ART_MANIFEST = JSON.parse(localRaw);
       }
-      urls.push("data/word_art_manifest.json");
-      for (const u of urls) {
-        try {
-          const r = await fetch(u, { cache: "no-store" });
-          if (r.ok) { WORD_ART_MANIFEST = await r.json(); break; }
-        } catch (e) {}
+      if (!WORD_ART_MANIFEST) {
+        const urls = [];
+        if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) urls.push("/api/data/word_art_manifest");
+        if (typeof window.getSyncManifestUrl === "function") {
+          const cu = window.getSyncManifestUrl();
+          if (cu) urls.push(cu);
+        }
+        urls.push("data/word_art_manifest.json");
+        for (const u of urls) {
+          try {
+            const r = await fetch(u, { cache: "no-store" });
+            if (r.ok) { WORD_ART_MANIFEST = await r.json(); break; }
+          } catch (e) {}
+        }
       }
       if (!WORD_ART_MANIFEST && ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
         const raw = window.AndroidBridge.readData("word_art_manifest");
@@ -159,9 +175,16 @@ function classifyFallbackScene(item) {
 
 function resolveWordVisual(item, isCustom) {
   if (!item) return { sid: "24_default", url: "scenes/24_default.webp", officialHit: false, dedicatedArt: false, label: "晨光海面" };
-  // Tier 1: User-supplied custom image URL in custom JSON deck takes top priority
-  if (item.img && /^https?:\/\//i.test(item.img)) {
-    return { sid: "custom", url: item.img, fallback: "scenes/24_default.webp", officialHit: false, dedicatedArt: false, label: item.scene || "自定义图景" };
+  // Tier 1: Dedicated image attached directly to the word (Official expansion deck local packs/... OR custom URL!)
+  if (item.img && (/^https?:\/\//i.test(item.img) || /^(packs|word_scenes|scenes)\//i.test(item.img))) {
+    return {
+      sid: "dedicated",
+      url: item.img,
+      fallback: "scenes/24_default.webp",
+      officialHit: true,
+      dedicatedArt: true,
+      label: item.scene || item.w,
+    };
   }
   const key = String(item.w || "").trim().toLowerCase();
   const hitSid = VISUAL_MAP && VISUAL_MAP[key];

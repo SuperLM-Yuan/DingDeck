@@ -26,7 +26,8 @@ user_progress.json
 *.db-shm
 *.sqlite*
 
-# Heavy visual scene packs & archives (host via GitHub Releases / Cloud Server, not Git!)
+# Heavy visual scene packs, local-only creator tools & archives (NEVER commit to Git!)
+tools_local/
 word_scenes/
 web/word_scenes/
 server/data/

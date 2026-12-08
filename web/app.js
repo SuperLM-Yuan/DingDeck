@@ -31,13 +31,14 @@ function getAllSubjects() {
   const custom = (state.customDecks || []).map(d => ({
     id: d.id,
     label: d.name,
-    ico: (d.name || "词").slice(0, 1),
+    ico: d.ico || (d.name || "词").slice(0, 1),
     color: d.color || "#EA580C",
     total: (d.vocab || []).length,
-    tag: `${(d.vocab || []).length}词·自定义`,
+    tag: d.isOfficialPack ? `${(d.vocab || []).length}词·官方扩展` : `${(d.vocab || []).length}词·自定义`,
     desc: d.meta || "用户自定义导入词表",
     type: "vocab",
     isCustom: true,
+    isOfficialPack: !!d.isOfficialPack,
   }));
   return [...SUBJECT_LIST, ...custom];
 }
@@ -1817,11 +1818,17 @@ window.__closeAnyModal = function () {
 
 function toggleTheme() { state.dark = !state.dark; applyVisualPrefs(); saveState(); }
 function changeUiStyle(style) {
+  const prev = state.uiStyle;
   state.uiStyle = (style === "immersive") ? "immersive" : "card";
   applyVisualPrefs();
   saveState();
   renderCurrentSubject();
-  showKeyToast(state.uiStyle === "immersive" ? "已开启电影级沉浸视觉模式" : "已切回经典极简卡片风", "ok");
+  if (state.uiStyle === "immersive" && prev !== "immersive" && typeof promptVisualPackIfNeeded === "function") {
+    closeSettings();
+    promptVisualPackIfNeeded();
+  } else {
+    showKeyToast(state.uiStyle === "immersive" ? "已开启电影级沉浸视觉模式" : "已切回经典极简卡片风", "ok");
+  }
 }
 function toggleOnlineCustomBg() {
   state.onlineCustomBg = (state.onlineCustomBg === false);
@@ -1849,6 +1856,7 @@ function changeDaily(v) {
 }
 function openSettings() {
   if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
+  if (typeof refreshVisualPackStatus === "function") refreshVisualPackStatus();
   document.getElementById("settingsModal").classList.add("open");
 }
 function closeSettings() { document.getElementById("settingsModal").classList.remove("open"); }
@@ -2018,31 +2026,7 @@ function bindLayoutDrag() {
 }
 
 /* ==================== ALL DECKS SHEET ("全部") & CUSTOM WORDLIST IMPORTER ==================== */
-function openAllDecksModal() {
-  const listEl = document.getElementById("allDecksList");
-  const all = getAllSubjects();
-  listEl.innerHTML = all.map(s => {
-    let done = 0;
-    if (s.type === "vocab") {
-      const m = (state.vocabProg[s.id] && state.vocabProg[s.id].mastered) || {};
-      done = Object.keys(m).filter(k => k.startsWith("v_")).length;
-    } else {
-      const d = (state.quizProg[s.id] && state.quizProg[s.id].done) || {};
-      done = Object.keys(d).length;
-    }
-    return `
-      <div class="ad-item ${s.id === state.subject ? 'active' : ''}" onclick="closeAllDecksModal();onCarouselCardTap('${s.id}')">
-        <div class="ad-ico" style="background:${s.color}">${esc(s.ico)}</div>
-        <div class="ad-body">
-          <div class="ad-title">${esc(s.label)} ${s.id === state.subject ? '<span class="badge new" style="margin-left:5px">使用中</span>' : ''}</div>
-          <div class="ad-meta">${esc(s.tag)} · 已掌握 ${done} / ${s.total}</div>
-        </div>
-        ${s.isCustom ? `<button class="ad-del" onclick="event.stopPropagation();deleteCustomDeck('${s.id}')">删除</button>` : ""}
-      </div>`;
-  }).join("");
-  document.getElementById("allDecksModal").classList.add("open");
-}
-
+/* openAllDecksModal() is now implemented in store.js with My Decks + Official Download Center tabs */
 function closeAllDecksModal() {
   document.getElementById("allDecksModal").classList.remove("open");
 }
@@ -2197,6 +2181,7 @@ function deleteCustomDeck(id) {
 
 (async function boot() {
   await initPersistence();
+  if (typeof refreshVisualPackStatus === "function") await refreshVisualPackStatus();
   buildBottomCarousel();
   await switchSubject(state.subject || "cet6", true, true);
   if (typeof window.initSyncEngine === "function") window.initSyncEngine();

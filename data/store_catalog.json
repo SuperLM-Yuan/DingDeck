@@ -1,0 +1,51 @@
+{
+  "catalogVersion": "2.2.1",
+  "remoteCatalogUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/store_catalog.json",
+  "visualPack": {
+    "id": "official_visual_pack_v1",
+    "name": "官方一词一图 · 高清视觉记忆资源包",
+    "desc": "为官方英语六级（800词）与考研英一（800词）配置专属高关联视觉场景图。按需下载到本地，不占主安装包体积；若暂不下载将自动降级为内置 24 组轻量精选图库。",
+    "sizeLabel": "约 45 MB（完整包）",
+    "wordCount": 1310,
+    "zipUrl": "https://github.com/SuperLM-Yuan/DingDeck/releases/download/assets-visual-v1/official-visual-pack.zip",
+    "cloudRelPath": "/assets/packs/official-visual-pack.zip"
+  },
+  "decks": [
+    {
+      "id": "official_aviation_12",
+      "name": "航空与低空高频词 · 视觉体验包",
+      "ico": "航",
+      "color": "#0284C7",
+      "wordCount": 12,
+      "sizeLabel": "0.4 MB · 含 12 张专属配图",
+      "badge": "官方体验包 · 一词一图",
+      "desc": "专为演示「官方词库自带高关联独立背景图」打造：收录 drone / launch / satellite / turbine / turbulence 等 12 个航空低空核心词，每词均已精配独立高清摄影图，下载后切入沉浸模式即可体验一词一图视觉记忆！",
+      "dataKey": "pack_aviation_12",
+      "downloadUrl": "",
+      "status": "available"
+    },
+    {
+      "id": "official_cet6_visual_plus",
+      "name": "六级 / 考研英一 · 完整高清视觉图库包",
+      "ico": "图",
+      "color": "#7C3AED",
+      "wordCount": 1310,
+      "sizeLabel": "约 45 MB · 即将发布",
+      "badge": "官方视觉扩展",
+      "desc": "官方正在制作 1,310 词专属高清一词一图视觉包，上线后可在此一键下载安装，或在切换沉浸模式时按需获取。",
+      "isVisualPackEntry": true,
+      "status": "visual_pack"
+    },
+    {
+      "id": "official_ielts_academic",
+      "name": "雅思 / 托福核心学术词库（自带专属配图）",
+      "ico": "雅",
+      "color": "#0D9488",
+      "wordCount": 600,
+      "sizeLabel": "敬请期待",
+      "badge": "即将上线",
+      "desc": "未来官方新上线的词库将自动出现在下载中心，每套官方词库均预配独立高关联背景图与真题例句，支持一键下载与离线刷词。",
+      "status": "coming_soon"
+    }
+  ]
+}

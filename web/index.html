@@ -51,7 +51,10 @@
     <div class="sb-scroll">
       <div class="sb-section-row">
         <span class="sb-section-lbl" style="padding:0;margin:0">学科与词库</span>
-        <button class="sb-add-btn" onclick="openImportDeckModal()" title="导入自定义词表">＋ 导入词表</button>
+        <div style="display:flex;gap:5px">
+          <button class="sb-add-btn" onclick="openAllDecksModal('store')" title="官方词库与视觉资源下载中心">⬇ 下载中心</button>
+          <button class="sb-add-btn" onclick="openImportDeckModal()" title="导入自定义词表">＋ 导入</button>
+        </div>
       </div>
       <nav class="sb-nav" id="deskSubjNav"></nav>
 
@@ -160,6 +163,13 @@
       </select>
     </div>
     <div class="set-row">
+      <div>
+        <div>官方高清视觉资源包（一词一图）</div>
+        <div id="lblVisualPackStat" style="font-size:11.5px;color:var(--muted);margin-top:2px">未下载（当前使用轻量内置图库）</div>
+      </div>
+      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="closeSettings();openVisualPackModal(false)">下载/管理</button>
+    </div>
+    <div class="set-row">
       <span>自定义词库联网补图（官方词库未命中时）</span>
       <button id="btnOnlineCustomBg" onclick="toggleOnlineCustomBg()">已开启</button>
     </div>
@@ -229,16 +239,41 @@
   </div>
 </div>
 
-<!-- All Decks & Subjects Overview Modal ("全部") -->
+<!-- All Decks & Official Download Center Modal ("全部") -->
 <div class="modal-bg" id="allDecksModal" onclick="if(event.target===this)closeAllDecksModal()">
-  <div class="modal" style="max-width:480px">
+  <div class="modal" style="max-width:500px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <h3 style="margin:0">全部学科与词库</h3>
-      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openImportDeckModal()">＋ 导入自定义词表</button>
+      <h3 style="margin:0">全部学科与下载中心</h3>
+      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openImportDeckModal()">＋ 导入词表</button>
     </div>
+    <div class="sync-tabs" id="allDecksTabs"></div>
     <div id="allDecksList" class="all-decks-list"></div>
     <div style="text-align:right;margin-top:12px">
       <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="closeAllDecksModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Immersive Mode On-Demand Visual Resource Pack Prompt Modal -->
+<div class="modal-bg" id="immPackModal" onclick="if(event.target===this)closeVisualPackModal(true)">
+  <div class="modal" style="max-width:460px">
+    <h3 style="margin-bottom:6px">🎬 下载官方高清视觉记忆资源包</h3>
+    <p id="vpackDesc" style="font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 10px"></p>
+    <div id="vpackStatLine" class="sync-box" style="margin-bottom:10px"></div>
+    <details class="fmt-details" style="margin-bottom:10px">
+      <summary>高级选项：自定义资源包源地址（GitHub Release / 自建云服务器）</summary>
+      <div style="margin-top:8px">
+        <input id="inVisualPackUrl" class="sync-input" placeholder="https://.../official-visual-pack.zip">
+      </div>
+    </details>
+    <div id="vpackProgWrap" style="display:none;margin-bottom:10px">
+      <div class="bar"><div class="bar-fill" id="vpackProgFill" style="width:0%"></div></div>
+      <div id="vpackProgMsg" style="font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5"></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      <button id="btnVpackClear" class="pill-btn" style="display:none;color:var(--red);border-color:var(--red);padding:8px 11px" onclick="clearDownloadedVisualPack()">清理缓存</button>
+      <button id="btnVpackDecline" class="primary-btn" style="background:var(--border);color:var(--text);margin:0" onclick="closeVisualPackModal(true)">暂不下载（使用轻量内置图库）</button>
+      <button id="btnVpackDownload" class="primary-btn" style="margin:0" onclick="startDownloadVisualPack()">⬇ 立即下载高清资源包</button>
     </div>
   </div>
 </div>
@@ -304,6 +339,7 @@
 <script src="vendor/katex/auto-render.min.js"></script>
 <script src="immersive.js"></script>
 <script src="sync.js"></script>
+<script src="store.js"></script>
 <script src="reading.js"></script>
 <script src="app.js"></script>
 </body>

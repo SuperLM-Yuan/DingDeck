@@ -35,6 +35,7 @@ SERVER_VERSION = "2.2.0"
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 DATA_DIR = pathlib.Path(os.environ.get("DINGDECK_DATA_DIR", str(BASE_DIR / "data")))
 WORD_SCENES_DIR = pathlib.Path(os.environ.get("DINGDECK_WORD_SCENES_DIR", str(BASE_DIR / "word_scenes")))
+PACKS_DIR = pathlib.Path(os.environ.get("DINGDECK_PACKS_DIR", str(BASE_DIR / "packs")))
 WEB_DIR = BASE_DIR.parent / "web"
 DB_LOCK = threading.Lock()
 
@@ -390,6 +391,28 @@ def make_handler(serve_web: bool):
                             SSE_SUBS[uid].discard(q)
                             if not SSE_SUBS[uid]:
                                 SSE_SUBS.pop(uid, None)
+                return
+
+            if path == "/api/store/catalog":
+                cat = PACKS_DIR / "store_catalog.json"
+                if cat.exists():
+                    return self._send_json(json.loads(cat.read_text(encoding="utf-8")))
+                return self._send_json({"ok": False, "error": "no_remote_catalog"}, 404)
+
+            if path.startswith("/assets/packs/"):
+                fname = os.path.basename(urllib.parse.unquote(path[len("/assets/packs/"):]))
+                fp = PACKS_DIR / fname
+                if not fname or not fp.exists() or not fp.is_file():
+                    return self._send_json({"ok": False, "error": "not_found"}, 404)
+                raw = fp.read_bytes()
+                ctype = "application/zip" if fname.endswith(".zip") else ("application/json; charset=utf-8" if fname.endswith(".json") else "application/octet-stream")
+                self.send_response(200)
+                self._cors_headers()
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
                 return
 
             if path == "/assets/word_art_manifest.json":
