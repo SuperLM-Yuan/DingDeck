@@ -25,6 +25,11 @@
 <div class="key-toast" id="keyToast"></div>
 <div class="net-toast" id="netToast" onclick="this.classList.remove('show')"></div>
 
+<!-- Subtle Floating Exit Pill when Desktop Auto-Focus Zen Mode is active -->
+<button class="zen-exit-pill" id="zenExitPill" onclick="exitDesktopZen()" title="退出专注沉浸模式 (Esc)">
+  <span>⤢ 展开侧栏</span><kbd class="kbd">Esc</kbd>
+</button>
+
 <!-- Interactive Spotlight Coach-Mark Onboarding Tour (Gliding Cutout Ring + Smart Popover) -->
 <div class="ob-tour" id="onboardingOverlay" aria-hidden="true">
   <div class="ob-shield" id="obShieldTop"></div>
@@ -179,6 +184,10 @@
         <div id="lblVisualPackStat" style="font-size:11.5px;color:var(--muted);margin-top:2px">未下载（当前使用轻量内置图库）</div>
       </div>
       <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="closeSettings();openVisualPackModal(false)">下载/管理</button>
+    </div>
+    <div class="set-row" id="rowAutoFocus">
+      <span>自动进入专注沉浸模式（刷词/刷题时自动收起四周栏）</span>
+      <button id="btnAutoFocus" onclick="toggleAutoFocus()">已开启</button>
     </div>
     <div class="set-row">
       <span>自定义词库联网补图（官方词库未命中时）</span>

@@ -160,6 +160,7 @@ function maybeStartFirstLaunchOnboarding() {
 
 async function startOnboardingGuide(isReplay = false) {
   closeSettings();
+  if (typeof exitDesktopZen === "function") exitDesktopZen();
   // Ensure we're on a vocab card stage so #vocabCardEl and .btn-ok are visible on screen!
   if (!isVocabSubject()) {
     await switchSubject("cet6", true, true);

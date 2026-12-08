@@ -147,6 +147,7 @@ function showKeyToast(text, cls) {
 let state = {
   subject: "cet6",
   uiStyle: "card", // 'card' | 'immersive'
+  autoFocusMode: true, // Desktop: auto-collapse surrounding rails & scale up study stage upon first rating/answer
   onlineCustomBg: true,
   dark: false,
   sfx: true,
@@ -264,7 +265,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "onlineCustomBg", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -351,6 +352,10 @@ function applyVisualPrefs() {
   if (selStyle) selStyle.value = state.uiStyle || "card";
   const btnOcb = document.getElementById("btnOnlineCustomBg");
   if (btnOcb) btnOcb.textContent = state.onlineCustomBg !== false ? "已开启" : "已关闭";
+  const btnAf = document.getElementById("btnAutoFocus");
+  if (btnAf) btnAf.textContent = state.autoFocusMode !== false ? "已开启" : "已关闭";
+  const rowAf = document.getElementById("rowAutoFocus");
+  if (rowAf) rowAf.style.display = ANDROID_MODE ? "none" : "flex";
   document.getElementById("btnTheme").textContent = state.dark ? "日间" : "夜间";
   document.getElementById("btnSfx").textContent = state.sfx ? "音效开" : "静音";
   const dt = document.getElementById("deskBtnTheme");
@@ -603,6 +608,11 @@ function flushPendingVocabCommit() {
 //   - 常规态：1击=秒懂（叮！直接过关），2击=模糊（常驻中文释义待续），3击=不认识（常驻中文释义待续）
 window.__onVolumeDownTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_down", count)) return;
+  if (e.key === "Escape" && document.body.classList.contains("desk-zen")) {
+    e.preventDefault();
+    exitDesktopZen();
+    return;
+  }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
 
   if (isVocabSubject()) {
@@ -656,6 +666,11 @@ window.__onVolumeDownTap = function (count) {
 // 音量上键：1击=显示翻译，2击=关闭释义，3击=翻到上一词！
 window.__onVolumeUpTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
+  if (e.key === "Escape" && document.body.classList.contains("desk-zen")) {
+    e.preventDefault();
+    exitDesktopZen();
+    return;
+  }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
   const c = Number(count) || 1;
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
@@ -1180,6 +1195,7 @@ function confirmWaitingNext() {
 
 function markVocabCard(level, silent, skipFlash) {
   if (layoutEditMode) return;
+  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   // 如果当前正处于右滑回看历史单词模式，点击下方三个按钮直接修改该词的选项！
   if (historyCursor >= 0) {
     rerateHistoryCard(level);
@@ -1296,6 +1312,7 @@ function undoLastVocab() {
 
 function chooseVocabQuiz(idx) {
   if (quizAnswered || !queue.length) return;
+  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   quizAnswered = true;
   const opt = quizOptions[idx];
   document.querySelectorAll(".q-opt").forEach((b, i) => {
@@ -1341,6 +1358,7 @@ function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; save
 
 function selectQuizOption(key) {
   if (quizAnswered || !queue.length) return;
+  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   const q = queue[0];
   if (q.qtype === "multi") {
     if (multiSelected.has(key)) multiSelected.delete(key); else multiSelected.add(key);
@@ -1377,6 +1395,7 @@ function submitMultiChoice() {
 
 function markSubjectiveQ(ok) {
   if (!queue.length) return;
+  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   playSfx(ok ? "ok" : "no");
   haptic(ok ? 15 : 35);
   const q = queue.shift();
@@ -1647,9 +1666,9 @@ function renderVocabSubject(data) {
       </div>` : `
       <div class="dock ${inHistory ? 'in-history' : ''}" id="dockDragEl">
         <span class="drag-badge">⠿ 上下拖动调整三键高度</span>
-        <button class="act-btn btn-no ${chosenLv==='no'?'chosen':''}" onclick="markVocabCard('no')">${chosenLv==='no'?'✓ 不认识':'不认识'} <kbd class="kbd">1</kbd><small>${chosenLv==='no'?'当前已选':(ANDROID_MODE?'常驻记忆 · 3击':'4张后回炉')}</small></button>
-        <button class="act-btn btn-mid ${chosenLv==='mid'?'chosen':''}" onclick="markVocabCard('mid')">${chosenLv==='mid'?'✓ 模糊':'模糊'} <kbd class="kbd">2</kbd><small>${chosenLv==='mid'?'当前已选':(ANDROID_MODE?'常驻记忆 · 2击':'9张后再测')}</small></button>
-        <button class="act-btn btn-ok ${chosenLv==='ok'?'chosen':''}" onclick="markVocabCard('ok')">${chosenLv==='ok'?'✓ 秒懂':'秒懂'} <kbd class="kbd">3</kbd><small>${chosenLv==='ok'?'当前已选':(ANDROID_MODE?'叮！过关 · 1击':'叮！过关')}</small></button>
+        <button class="act-btn btn-no ${chosenLv==='no'?'chosen':''}" onclick="markVocabCard('no')">${chosenLv==='no'?'✓ 不认识':'不认识'}<small>${chosenLv==='no'?'当前已选':(ANDROID_MODE?'常驻记忆 · 3击':'4张后回炉')}</small></button>
+        <button class="act-btn btn-mid ${chosenLv==='mid'?'chosen':''}" onclick="markVocabCard('mid')">${chosenLv==='mid'?'✓ 模糊':'模糊'}<small>${chosenLv==='mid'?'当前已选':(ANDROID_MODE?'常驻记忆 · 2击':'9张后再测')}</small></button>
+        <button class="act-btn btn-ok ${chosenLv==='ok'?'chosen':''}" onclick="markVocabCard('ok')">${chosenLv==='ok'?'✓ 秒懂':'秒懂'}<small>${chosenLv==='ok'?'当前已选':(ANDROID_MODE?'叮！过关 · 1击':'叮！过关')}</small></button>
       </div>`;
 
     st.innerHTML = `
@@ -1865,6 +1884,24 @@ function toggleOnlineCustomBg() {
   saveState();
   showKeyToast(state.onlineCustomBg ? "自定义词库未命中时将自动联网补图" : "已关闭自定义词库联网补图（纯离线）", "");
 }
+function triggerDesktopZenIfEnabled() {
+  if (ANDROID_MODE || window.innerWidth < 960) return;
+  if (state.autoFocusMode === false) return;
+  if (typeof obActive !== "undefined" && obActive) return;
+  if (!document.body.classList.contains("desk-zen")) {
+    document.body.classList.add("desk-zen");
+  }
+}
+function exitDesktopZen() {
+  document.body.classList.remove("desk-zen");
+}
+function toggleAutoFocus() {
+  state.autoFocusMode = (state.autoFocusMode === false);
+  if (!state.autoFocusMode) exitDesktopZen();
+  applyVisualPrefs();
+  saveState();
+  showKeyToast(state.autoFocusMode ? "已开启自动进入专注沉浸模式" : "已关闭自动专注沉浸模式", "");
+}
 function toggleSfx() { state.sfx = !state.sfx; applyVisualPrefs(); saveState(); if (state.sfx) playSfx("ok"); }
 function toggleVolKey() {
   state.volKey = !state.volKey;
@@ -1948,6 +1985,11 @@ document.addEventListener("keydown", e => {
     else if (e.key === "ArrowLeft") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_left"); }
     else if (e.key === "Enter") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_enter"); }
     else if (e.key === "Escape") { e.preventDefault(); finishOnboardingGuide(); }
+    return;
+  }
+  if (e.key === "Escape" && document.body.classList.contains("desk-zen")) {
+    e.preventDefault();
+    exitDesktopZen();
     return;
   }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
