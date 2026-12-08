@@ -11,6 +11,17 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- Full-Bleed VisionOS Cinema Immersive Backdrop (only active when uiStyle === 'immersive') -->
+<div class="imm-backdrop" id="immBackdrop" aria-hidden="true">
+  <div class="imm-photo-wrap" id="immPhotoWrap">
+    <img class="imm-img" id="immImgA" alt="">
+    <img class="imm-img" id="immImgB" alt="">
+  </div>
+  <canvas class="imm-canvas" id="immCanvas"></canvas>
+  <div class="imm-watermark" id="immWatermark"></div>
+  <div class="imm-scrim"></div>
+</div>
+
 <div class="key-toast" id="keyToast"></div>
 
 <!-- Floating Live Layout Edit Bar (shown only when customizing homepage layout) -->
@@ -139,6 +150,13 @@
 <div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
   <div class="modal">
     <h3>计划设置与个性化</h3>
+    <div class="set-row">
+      <span>界面风格（极简卡片 / 电影级沉浸视觉）</span>
+      <select id="selUiStyle" onchange="changeUiStyle(this.value)">
+        <option value="card">经典卡片风</option>
+        <option value="immersive">电影沉浸风（视觉记忆）</option>
+      </select>
+    </div>
     <div class="set-row" id="rowLayoutEdit">
       <span>自定义手机主页布局（拖移三键与上一词位置）</span>
       <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="startLayoutEdit()">调整布局</button>
@@ -280,6 +298,7 @@
 
 <script src="vendor/katex/katex.min.js"></script>
 <script src="vendor/katex/auto-render.min.js"></script>
+<script src="immersive.js"></script>
 <script src="reading.js"></script>
 <script src="app.js"></script>
 </body>

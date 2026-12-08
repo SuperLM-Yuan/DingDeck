@@ -981,3 +981,249 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
   .key-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
   .key-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
 }
+
+/* ==================== VISIONOS CINEMA IMMERSIVE MODE ==================== */
+.imm-backdrop {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  opacity: 0; transition: opacity .45s ease; background: #070B14;
+}
+body.immersive .imm-backdrop { opacity: 1; }
+body.immersive .workspace-shell { position: relative; z-index: 1; background: transparent !important; }
+body.immersive, body.immersive .app { background: transparent !important; }
+
+/* Dual-buffer full-bleed photography with Ken Burns slow motion & Rack-Focus blur */
+.imm-photo-wrap {
+  position: absolute; inset: -16px;
+  filter: blur(0px) brightness(0.98) saturate(1.18);
+  transform: scale(1);
+  transition: filter .38s cubic-bezier(.2,.8,.2,1), transform .38s cubic-bezier(.2,.8,.2,1);
+}
+body.immersive.imm-focused .imm-photo-wrap {
+  filter: blur(15px) brightness(0.46) saturate(1.24);
+  transform: scale(1.06);
+}
+.imm-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity .55s ease;
+  will-change: transform, opacity;
+}
+.imm-img.show { opacity: 1; }
+@keyframes kenBurnsSlow {
+  0% { transform: scale(1.0) translate3d(0, 0, 0); }
+  100% { transform: scale(1.075) translate3d(-1.2%, -1.0%, 0); }
+}
+.imm-img.kb-run { animation: kenBurnsSlow 20s ease-out forwards; }
+
+.imm-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: none;
+}
+
+/* Oversized subtle deep-background formula / concept watermark (Math1 / Control816 / Politics) */
+.imm-watermark {
+  position: absolute; top: 12%; left: 50%; transform: translateX(-50%) rotate(-4deg);
+  width: 92%; max-width: 820px; text-align: center; pointer-events: none;
+  opacity: 0.14; color: #E2E8F0; user-select: none;
+  transition: opacity .35s ease;
+}
+body.immersive .wm-tag {
+  font-size: 11.5px; font-weight: 800; letter-spacing: 3.5px; text-transform: uppercase;
+  color: #38BDF8; margin-bottom: 10px; opacity: 0.9;
+}
+body.immersive .wm-formula { font-size: clamp(24px, 4.2vw, 44px); color: #F8FAFC; }
+body.immersive .wm-cn {
+  font-family: "Songti SC", "SimSun", Georgia, serif;
+  font-size: clamp(44px, 7.5vw, 88px); font-weight: 900; letter-spacing: 0.22em;
+  color: #FDE68A;
+}
+
+/* Cinema Poster Vignette Scrim (vivid clear center when unrevealed, deepens gracefully on reveal!) */
+.imm-scrim {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 36%, rgba(6, 10, 20, 0.04) 0%, rgba(6, 10, 20, 0.24) 72%, rgba(6, 10, 20, 0.56) 100%),
+    linear-gradient(180deg, rgba(5, 9, 18, 0.44) 0%, rgba(5, 9, 18, 0.08) 28%, rgba(5, 9, 18, 0.30) 64%, rgba(5, 9, 18, 0.80) 100%);
+  transition: opacity .35s ease;
+}
+
+/* Immersive Palette Override */
+body.immersive {
+  --text: #F8FAFC;
+  --muted: rgba(226, 232, 240, 0.74);
+  --primary: #7DD3FC;
+  --primary-soft: rgba(125, 211, 252, 0.18);
+  --border: rgba(255, 255, 255, 0.16);
+  --card: rgba(12, 18, 32, 0.52);
+  --bg: rgba(10, 15, 28, 0.42);
+  --hint-bg: rgba(125, 211, 252, 0.12);
+  --red: #FCA5A5;
+  --red-soft: rgba(239, 68, 68, 0.24);
+  --orange: #FCD34D;
+  --orange-soft: rgba(245, 158, 11, 0.24);
+  --green: #86EFAC;
+  --green-soft: rgba(34, 197, 94, 0.24);
+  --shadow: 0 14px 44px rgba(0, 0, 0, 0.42);
+}
+
+/* ==================== VOCAB FLASHCARD IN IMMERSIVE MODE: FLOATING CINEMA TYPOGRAPHY! ==================== */
+body.immersive .stage > .card.imm-vocab-card {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  padding: 10px 6px 8px;
+}
+body.immersive .imm-vocab-card .word-text {
+  font-size: 46px; font-weight: 900; color: #FFFFFF; letter-spacing: -0.6px;
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.62), 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+@media (min-width: 960px) {
+  body.immersive .imm-vocab-card .word-text { font-size: 62px; }
+}
+body.immersive .imm-vocab-card .pos-pill {
+  background: rgba(255, 255, 255, 0.16); color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+body.immersive .imm-vocab-card .speak-btn {
+  background: rgba(255, 255, 255, 0.14); color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+body.immersive .imm-vocab-card .reveal-hint {
+  border-top: none; color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+  padding: 20px 0 10px;
+}
+body.immersive .imm-vocab-card .card-foot-bar {
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
+}
+
+/* Rising VisionOS Liquid Glass Sheet ONLY when meaning/example is revealed! */
+body.immersive .imm-vocab-card .reveal-box,
+body.immersive .imm-vocab-card .brief-box {
+  margin-top: 14px; border-top: none;
+  background: rgba(12, 18, 32, 0.56);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 20px; padding: 15px 17px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  animation: glassRise .24s cubic-bezier(.2,.9,.3,1);
+}
+@keyframes glassRise {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+body.immersive .imm-vocab-card .meaning,
+body.immersive .imm-vocab-card .brief-mean { color: #FFFFFF; }
+body.immersive .imm-vocab-card .example-box {
+  background: rgba(255, 255, 255, 0.08);
+  border-left-color: #7DD3FC;
+}
+body.immersive .imm-vocab-card .ex-en b { color: #FCD34D; }
+body.immersive .imm-vocab-card .colloc {
+  background: rgba(255, 255, 255, 0.07); color: rgba(226, 232, 240, 0.85);
+}
+
+/* Editorial Scene Micro-Caption */
+.imm-scene-tag { display: none; }
+body.immersive .imm-scene-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px;
+  padding: 2.5px 9px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+
+/* Quiz / Reading / List / Prev-Word / Chrome Liquid Glass Surfaces in Immersive Mode */
+body.immersive .card:not(.imm-vocab-card),
+body.immersive .cet-paper,
+body.immersive .cheat-box,
+body.immersive .done-box,
+body.immersive .list-wrap,
+body.immersive .prev-word-card,
+body.immersive .progress-wrap,
+body.immersive .day-drawer,
+body.immersive .type-toggles,
+body.immersive .modal {
+  background: rgba(11, 17, 30, 0.62) !important;
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.17) !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+body.immersive .prev-word-card.empty {
+  background: rgba(11, 17, 30, 0.34) !important;
+  border: 1px dashed rgba(255, 255, 255, 0.24) !important;
+}
+body.immersive .pill-btn,
+body.immersive .seg,
+body.immersive .day-toggle-btn,
+body.immersive .all-decks-btn,
+body.immersive .subj-card {
+  background: rgba(12, 18, 32, 0.48);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-color: rgba(255, 255, 255, 0.20);
+  color: #F8FAFC;
+}
+body.immersive .subj-card.active {
+  border-color: #7DD3FC;
+  background: rgba(14, 28, 52, 0.68);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
+}
+body.immersive .seg button.active,
+body.immersive .subj-card.active .sc-pill,
+body.immersive .primary-btn,
+body.immersive .hold-next-btn {
+  background: #F8FAFC; color: #0F172A;
+}
+body.immersive .act-btn {
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border-width: 1.5px;
+}
+body.immersive .btn-no { background: rgba(239, 68, 68, 0.26); color: #FECACA; border-color: rgba(248, 113, 113, 0.42); }
+body.immersive .btn-mid { background: rgba(245, 158, 11, 0.26); color: #FDE68A; border-color: rgba(251, 191, 36, 0.42); }
+body.immersive .btn-ok { background: rgba(34, 197, 94, 0.26); color: #BBF7D0; border-color: rgba(74, 222, 128, 0.42); }
+body.immersive .btn-no.chosen { background: #EF4444; color: #fff; }
+body.immersive .btn-mid.chosen { background: #F59E0B; color: #0F172A; }
+body.immersive .btn-ok.chosen { background: #22C55E; color: #052E16; }
+
+body.immersive .badge { background: rgba(255, 255, 255, 0.16); color: #F8FAFC; backdrop-filter: blur(10px); }
+body.immersive .badge.new { background: rgba(34, 197, 94, 0.28); color: #BBF7D0; }
+body.immersive .badge.rev { background: rgba(245, 158, 11, 0.28); color: #FDE68A; }
+body.immersive .badge.wrong { background: rgba(239, 68, 68, 0.30); color: #FECACA; }
+body.immersive .brand-title, body.immersive .carousel-title { text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55); }
+body.immersive .vol-slider.vol-divider { background: linear-gradient(to right, #7DD3FC var(--vol-pct, 75%), rgba(255,255,255,0.26) var(--vol-pct, 75%)); }
+body.immersive .vol-slider::-webkit-slider-thumb { background: #FFFFFF; border-color: rgba(15,23,42,0.7); }
+
+/* Desktop Pro Smoked VisionOS Glass Rails in Immersive Mode */
+@media (min-width: 960px) {
+  body.immersive .desk-sidebar,
+  body.immersive .desk-inspector,
+  body.immersive .desk-topbar {
+    background: rgba(8, 13, 24, 0.54) !important;
+    backdrop-filter: blur(30px) saturate(160%);
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    border-color: rgba(255, 255, 255, 0.12) !important;
+  }
+  body.immersive .sb-footer { background: transparent !important; border-top-color: rgba(255,255,255,0.10); }
+  body.immersive .ins-card,
+  body.immersive .kpi-box,
+  body.immersive .cd-pill,
+  body.immersive .hist-row,
+  body.immersive .sb-util-btn {
+    background: rgba(255, 255, 255, 0.07) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+  }
+  body.immersive .sb-item.active,
+  body.immersive .sb-plan-item.active {
+    background: rgba(125, 211, 252, 0.18) !important;
+    border-color: rgba(125, 211, 252, 0.32) !important;
+  }
+  body.immersive .sb-item:hover,
+  body.immersive .sb-plan-item:hover { background: rgba(255, 255, 255, 0.09); }
+}

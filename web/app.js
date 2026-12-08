@@ -145,6 +145,7 @@ function showKeyToast(text, cls) {
 /* ==================== STATE & PERSISTENCE ==================== */
 let state = {
   subject: "cet6",
+  uiStyle: "card", // 'card' | 'immersive'
   dark: false,
   sfx: true,
   volKey: true,
@@ -261,7 +262,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -337,6 +338,9 @@ async function initPersistence() {
 
 function applyVisualPrefs() {
   document.body.classList.toggle("dark", !!state.dark);
+  document.body.classList.toggle("immersive", state.uiStyle === "immersive");
+  const selStyle = document.getElementById("selUiStyle");
+  if (selStyle) selStyle.value = state.uiStyle || "card";
   document.getElementById("btnTheme").textContent = state.dark ? "日间" : "夜间";
   document.getElementById("btnSfx").textContent = state.sfx ? "音效开" : "静音";
   const dt = document.getElementById("deskBtnTheme");
@@ -1450,9 +1454,11 @@ function renderVocabSubject(data) {
   if (ui.mode === "reading") {
     if (!activeReadingPaper) activeReadingPaper = buildReadingExamPaper(data, tab, filtered, prog);
     st.innerHTML = renderReadingExamHtml(activeReadingPaper);
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     return;
   }
   if (ui.mode === "list") {
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     const q = listSearch.trim().toLowerCase();
     const show = q ? filtered.filter(x => x.w.toLowerCase().includes(q) || x.m.toLowerCase().includes(q)) : filtered;
     st.innerHTML = `
@@ -1479,6 +1485,7 @@ function renderVocabSubject(data) {
   }
 
   if (!queue.length && historyCursor < 0) {
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     st.innerHTML = `<div class="done-box">
       <h2>${ui.day==='wrong'?'错词本已清空！':'本组词汇全部通关！'}</h2>
       <p>建议立刻来做一套「本组专属真题风阅读检验卷」（重点强化刚才标为<b>不认识</b>与<b>模糊</b>的词汇，含选词填空 + 仔细阅读）！</p>
@@ -1610,9 +1617,9 @@ function renderVocabSubject(data) {
       </div>`;
 
     st.innerHTML = `
-      <div class="card ${inHistory ? 'history-card' : ''} ${enterCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
+      <div class="card imm-vocab-card ${inHistory ? 'history-card' : ''} ${enterCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
         <div>
-          <div class="card-top">${kindBadge}${rankBadge}</div>
+          <div class="card-top">${kindBadge}<span class="imm-scene-tag" id="immSceneCaption">SCENE</span>${rankBadge}</div>
           <div class="word-area">
             <div class="word-text">${esc(item.w)}</div>
             <div class="word-sub"><span class="pos-pill">${esc(posTag)}</span><button class="speak-btn" onclick="event.stopPropagation();speakWord('${esc(item.w).replace(/'/g,"\\'")}')">朗读发音</button></div>
@@ -1630,7 +1637,21 @@ function renderVocabSubject(data) {
       ${prevBlock}`;
     bindCardSwipe(document.getElementById("vocabCardEl"));
     if (layoutEditMode) bindLayoutDrag();
+    if (typeof updateImmersiveBackdrop === "function") {
+      const curSubj = getAllSubjects().find(s => s.id === state.subject);
+      updateImmersiveBackdrop({
+        kind: "vocab",
+        item,
+        queue,
+        isCustom: !!(curSubj && curSubj.isCustom),
+        focused: cardMode !== "hidden" || !!waitingNext,
+      });
+    }
   } else {
+    if (typeof updateImmersiveBackdrop === "function") {
+      const curSubj = getAllSubjects().find(s => s.id === state.subject);
+      updateImmersiveBackdrop({ kind: "vocab", item, queue, isCustom: !!(curSubj && curSubj.isCustom), focused: true });
+    }
     const L = ["A", "B", "C", "D"];
     st.innerHTML = `
       <div class="card">
@@ -1692,6 +1713,7 @@ function renderQuizSubject(data, pickedKey) {
     document.getElementById("progWrap").style.display = "none";
     st.innerHTML = `<div class="cheat-box">${renderMd(data.cheatsheet_md || "暂无速查表")}</div>`;
     renderKatexIn(st);
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "quiz", subject: state.subject, q: null, focused: true });
     return;
   }
 
@@ -1772,6 +1794,9 @@ function renderQuizSubject(data, pickedKey) {
       : `<button class="act-btn btn-full" onclick="revealed=true;playSfx('flip');renderCurrentSubject()">查看标准答案与零跳步详尽解析</button>`)}
     </div>`;
   renderKatexIn(st);
+  if (typeof updateImmersiveBackdrop === "function") {
+    updateImmersiveBackdrop({ kind: "quiz", subject: state.subject, q, focused: true });
+  }
 }
 
 /* ==================== SETTINGS & GLOBAL ACTIONS ==================== */
@@ -1783,6 +1808,13 @@ window.__closeAnyModal = function () {
 };
 
 function toggleTheme() { state.dark = !state.dark; applyVisualPrefs(); saveState(); }
+function changeUiStyle(style) {
+  state.uiStyle = (style === "immersive") ? "immersive" : "card";
+  applyVisualPrefs();
+  saveState();
+  renderCurrentSubject();
+  showKeyToast(state.uiStyle === "immersive" ? "已开启电影级沉浸视觉模式" : "已切回经典极简卡片风", "ok");
+}
 function toggleSfx() { state.sfx = !state.sfx; applyVisualPrefs(); saveState(); if (state.sfx) playSfx("ok"); }
 function toggleVolKey() {
   state.volKey = !state.volKey;
@@ -2022,6 +2054,7 @@ const AI_DECK_PROMPT = `请把我发给你的单词表整理成「叮卡 DingDec
    - "c": 1-2 个高频英文搭配及中文
    - "ex": 1 句自然地道的考场风英文例句（10-18词，务必包含该单词）
    - "ex_cn": 该例句的准确中文翻译
+   - "scene": (可选) 2-4 个英文场景关键词（供沉浸模式自动配图，如 "mountain sunrise" 或 "modern laboratory"）
 示例格式：
 {"name":"自定义高频词","meta":"按重要度排序","vocab":[{"r":1,"w":"mitigate","p":"v.","f":"高频","m":"缓和；减轻","c":"mitigate risks 降低风险","ex":"Early policies can mitigate the economic impact of the crisis.","ex_cn":"早期政策可以减轻危机带来的经济影响。"}]}
 
@@ -2095,6 +2128,8 @@ function submitImportDeck() {
     c: String(x.c || x.colloc || "").trim(),
     ex: String(x.ex || x.example || "").trim(),
     ex_cn: String(x.ex_cn || x.example_cn || "").trim(),
+    scene: String(x.scene || "").trim(),
+    img: String(x.img || "").trim(),
   }));
   if (!cleaned.length) {
     errEl.textContent = "词表里没有包含有效英文(w)与中文(m)的词条。";
