@@ -25,9 +25,14 @@
 <div class="key-toast" id="keyToast"></div>
 <div class="net-toast" id="netToast" onclick="this.classList.remove('show')"></div>
 
-<!-- Interactive First-Launch Onboarding Guide Overlay -->
-<div class="ob-overlay" id="onboardingOverlay">
-  <div class="ob-card" id="onboardingCard"></div>
+<!-- Interactive Spotlight Coach-Mark Onboarding Tour (Gliding Cutout Ring + Smart Popover) -->
+<div class="ob-tour" id="onboardingOverlay" aria-hidden="true">
+  <div class="ob-shield" id="obShieldTop"></div>
+  <div class="ob-shield" id="obShieldBottom"></div>
+  <div class="ob-shield" id="obShieldLeft"></div>
+  <div class="ob-shield" id="obShieldRight"></div>
+  <div class="ob-spotlight" id="obSpotlight"></div>
+  <div class="ob-pop" id="onboardingCard"></div>
 </div>
 
 <!-- Floating Live Layout Edit Bar (shown only when customizing homepage layout) -->
@@ -78,7 +83,7 @@
       <button class="sb-util-btn accent" id="deskBtnLan" onclick="openSyncModal()">多端同步 / 云账号</button>
       <button class="sb-util-btn" id="deskBtnSfx" onclick="toggleSfx()">音效开</button>
       <button class="sb-util-btn" id="deskBtnTheme" onclick="toggleTheme()">夜间</button>
-      <button class="sb-util-btn" onclick="openSettings()">设置</button>
+      <button class="sb-util-btn" id="deskBtnSettings" onclick="openSettings()">设置</button>
     </div>
   </aside>
 
@@ -97,7 +102,7 @@
         <button class="pill-btn accent" id="btnLan" style="display:none" onclick="openSyncModal()">同步</button>
         <button class="pill-btn" id="btnSfx" onclick="toggleSfx()">音效开</button>
         <button class="pill-btn" id="btnTheme" onclick="toggleTheme()">夜间</button>
-        <button class="pill-btn" onclick="openSettings()">设置</button>
+        <button class="pill-btn" id="mobBtnSettings" onclick="openSettings()">设置</button>
       </div>
     </div>
 

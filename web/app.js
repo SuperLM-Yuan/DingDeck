@@ -1943,10 +1943,11 @@ function importProgress(ev) {
 
 document.addEventListener("keydown", e => {
   if (typeof obActive !== "undefined" && obActive) {
-    if (e.code === "Space" || e.key === "3" || e.key === "1" || e.key === "2") {
-      e.preventDefault();
-      if (typeof window.handleOnboardingAction === "function") window.handleOnboardingAction("desk_key");
-    }
+    if (e.code === "Space") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_space"); }
+    else if (e.key === "3") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_3"); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_left"); }
+    else if (e.key === "Enter") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_enter"); }
+    else if (e.key === "Escape") { e.preventDefault(); finishOnboardingGuide(); }
     return;
   }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;

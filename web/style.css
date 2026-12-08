@@ -1317,52 +1317,93 @@ body.immersive .vol-slider::-webkit-slider-thumb { background: #FFFFFF; border-c
 .net-toast.warn { border-color: rgba(245, 158, 11, 0.55); color: #FDE68A; }
 .net-toast.ok { border-color: rgba(34, 197, 94, 0.55); color: #BBF7D0; }
 
-/* Interactive First-Launch Onboarding Guide Overlay */
-.ob-overlay {
-  position: fixed; inset: 0; z-index: 240;
-  background: rgba(6, 10, 20, 0.72);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  display: none; align-items: center; justify-content: center; padding: 18px;
+/* Interactive Spotlight Coach-Mark Onboarding Tour */
+.ob-tour {
+  position: fixed; inset: 0; z-index: 245;
+  pointer-events: none; opacity: 0; visibility: hidden;
+  transition: opacity .28s ease, visibility .28s ease;
 }
-.ob-overlay.open { display: flex; }
-.ob-card {
-  width: 100%; max-width: 440px;
+.ob-tour.open { opacity: 1; visibility: visible; }
+.ob-shield {
+  position: fixed; z-index: 246; pointer-events: auto; background: transparent;
+}
+.ob-spotlight {
+  position: fixed; z-index: 247; pointer-events: none;
+  border-radius: 16px;
+  border: 2.5px solid var(--ob-accent, #22C55E);
+  box-shadow:
+    0 0 0 9999px rgba(6, 11, 22, 0.72),
+    0 0 0 5px color-mix(in srgb, var(--ob-accent, #22C55E) 28%, transparent),
+    0 0 28px color-mix(in srgb, var(--ob-accent, #22C55E) 55%, transparent);
+  transition:
+    top .42s cubic-bezier(.22, 1, .36, 1),
+    left .42s cubic-bezier(.22, 1, .36, 1),
+    width .42s cubic-bezier(.22, 1, .36, 1),
+    height .42s cubic-bezier(.22, 1, .36, 1),
+    border-radius .32s ease,
+    border-color .32s ease,
+    box-shadow .32s ease;
+}
+@keyframes obPulseRing {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.018); }
+}
+.ob-spotlight.no-anim, .ob-pop.no-anim { transition: none !important; }
+.ob-spotlight.pulse { animation: obPulseRing 1.9s ease-in-out infinite; }
+.ob-spotlight.success {
+  border-color: #22C55E !important;
+  box-shadow:
+    0 0 0 9999px rgba(6, 11, 22, 0.72),
+    0 0 0 10px rgba(34, 197, 94, 0.42),
+    0 0 38px rgba(34, 197, 94, 0.78) !important;
+}
+
+.ob-pop {
+  position: fixed; z-index: 250; pointer-events: auto;
+  width: min(350px, calc(100vw - 28px));
   background: var(--card); color: var(--text);
-  border: 1.5px solid var(--border); border-radius: 22px;
-  padding: 22px 22px 18px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
-  animation: glassRise .24s ease;
+  border: 1.5px solid var(--border); border-radius: 18px;
+  padding: 15px 16px 14px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255,255,255,0.08);
+  transition:
+    top .42s cubic-bezier(.22, 1, .36, 1),
+    left .42s cubic-bezier(.22, 1, .36, 1),
+    opacity .24s ease;
 }
-.ob-step-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+body.immersive .ob-pop, body.dark .ob-pop {
+  background: rgba(13, 21, 38, 0.94);
+  backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.ob-step-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .ob-dots { display: flex; gap: 5px; }
-.ob-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--border); transition: all .2s; }
-.ob-dot.active { width: 22px; background: var(--primary); }
-.ob-dot.done { background: var(--green); }
-.ob-skip { border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
-.ob-ico {
-  width: 52px; height: 52px; border-radius: 16px;
+.ob-dot { width: 7px; height: 7px; border-radius: 99px; background: #CBD5E1; }
+body.dark .ob-dot, body.immersive .ob-dot { background: rgba(255,255,255,0.22); }
+.ob-dot.active { width: 22px; background: var(--ob-accent, #22C55E); }
+.ob-dot.done { background: #22C55E; }
+.ob-skip { border: none; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 2px 4px; }
+.ob-skip:hover { color: var(--text); }
+.ob-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ob-ico-sm {
+  width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
   background: var(--primary-soft); color: var(--primary);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 26px; margin-bottom: 12px;
+  display: flex; align-items: center; justify-content: center; font-size: 16px;
 }
-.ob-title { font-size: 18px; font-weight: 900; margin: 0 0 8px; line-height: 1.3; }
-.ob-desc { font-size: 13.5px; color: var(--muted); line-height: 1.65; margin: 0 0 14px; }
-.ob-practice {
-  background: var(--bg); border: 1.5px dashed var(--primary);
-  border-radius: 14px; padding: 12px 13px; margin-bottom: 14px;
-  font-size: 13px; line-height: 1.55; transition: all .22s ease;
+.ob-title { font-size: 15.5px; font-weight: 900; margin: 0; line-height: 1.3; }
+.ob-desc { font-size: 12.8px; color: var(--muted); line-height: 1.58; margin: 0 0 10px; }
+.ob-action-pill {
+  display: flex; align-items: center; gap: 7px;
+  background: rgba(34, 197, 94, 0.11);
+  border: 1.5px dashed var(--ob-accent, #22C55E);
+  border-radius: 11px; padding: 9px 11px; margin-bottom: 10px;
+  font-size: 12.4px; font-weight: 700; color: var(--text); line-height: 1.45;
 }
-.ob-practice.passed {
-  border-style: solid; border-color: var(--green);
-  background: var(--green-soft); color: var(--green); font-weight: 700;
+.ob-action-pill.passed {
+  border-style: solid; border-color: #22C55E;
+  background: rgba(34, 197, 94, 0.20); color: #16A34A;
 }
-.ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
-.ob-kbd-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 4px; }
-.ob-key-chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 4px 9px; border-radius: 8px; font-size: 12px; font-weight: 700;
-  background: var(--card); border: 1px solid var(--border); color: var(--text);
-}
+body.dark .ob-action-pill.passed, body.immersive .ob-action-pill.passed { color: #86EFAC; }
+.ob-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 
 .sync-tabs { display: flex; gap: 6px; margin-bottom: 12px; background: var(--bg); padding: 4px; border-radius: 11px; border: 1px solid var(--border); }
 .sync-tab {
