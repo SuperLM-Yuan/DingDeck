@@ -4,22 +4,33 @@
  * Settings Status Row: Avatar + Login/Connection state + newline Data Sync state
  */
 const SYNC_CFG_KEY = "dingdeck_sync_cfg_v1";
+// ★ 官方云端同步服务器默认地址（正式上线服务器后只需把这一行改为你的官方域名，如 "https://api.dingdeck.cn"）
+const OFFICIAL_CLOUD_SERVER = "https://api.dingdeck.app";
 
 function genDeviceId() {
   return "dd_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
 }
 
 let syncCfg = {
-  mode: "none",       // "none" | "lan" | "cloud"
-  lanUrl: "",         // e.g. "http://10.52.200.222:18765"
+  mode: "none",         // "none" | "lan" | "cloud"
+  lanUrl: "",           // e.g. "http://10.52.200.222:18765"
   lanHost: "",
-  cloudUrl: "",       // e.g. "https://sync.yourdomain.com" or "http://1.2.3.4:18770"
+  useCustomServer: false,
+  customCloudUrl: "",   // geek self-hosted server override
+  cloudUrl: "",         // active endpoint cached for display/compat
   token: "",
-  user: null,         // { id, username, nickname, avatarColor }
+  user: null,           // { id, username, nickname, avatarColor }
   lastRev: 0,
   lastSyncAt: 0,
   deviceId: genDeviceId(),
 };
+
+function getActiveCloudServerUrl() {
+  if (syncCfg.useCustomServer && syncCfg.customCloudUrl) {
+    return normalizeBaseUrl(syncCfg.customCloudUrl);
+  }
+  return normalizeBaseUrl(OFFICIAL_CLOUD_SERVER);
+}
 
 let syncRuntime = {
   conn: "offline",       // "offline" | "connecting" | "connected" | "error"
@@ -112,8 +123,9 @@ function formatSyncTime(ts) {
 
 /* Expose optional high-res word_scenes base URL to immersive.js */
 window.getSyncAssetBaseUrl = function () {
-  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl) {
-    return normalizeBaseUrl(syncCfg.cloudUrl) + "/assets/word_scenes/";
+  const cUrl = getActiveCloudServerUrl();
+  if (syncCfg.mode === "cloud" && cUrl) {
+    return cUrl + "/assets/word_scenes/";
   }
   if (syncCfg.mode === "lan" && syncCfg.lanUrl && syncRuntime.conn === "connected") {
     return normalizeBaseUrl(syncCfg.lanUrl) + "/api/word-scene/";
@@ -122,8 +134,9 @@ window.getSyncAssetBaseUrl = function () {
 };
 
 window.getSyncManifestUrl = function () {
-  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl) {
-    return normalizeBaseUrl(syncCfg.cloudUrl) + "/assets/word_art_manifest.json";
+  const cUrl = getActiveCloudServerUrl();
+  if (syncCfg.mode === "cloud" && cUrl) {
+    return cUrl + "/assets/word_art_manifest.json";
   }
   if (syncCfg.mode === "lan" && syncCfg.lanUrl && syncRuntime.conn === "connected") {
     return normalizeBaseUrl(syncCfg.lanUrl) + "/api/data/word_art_manifest";
@@ -354,6 +367,18 @@ function renderSettingsSyncStatus() {
   if (sb && vm.badgeText) sb.textContent = vm.badgeText;
   const dsb = document.getElementById("deskSyncBadge");
   if (dsb && vm.badgeText) dsb.textContent = vm.badgeText;
+
+  // Update Settings "自建服务器连接" row subtitle
+  const csSub = document.getElementById("lblCustomServerStat");
+  if (csSub) {
+    if (syncCfg.useCustomServer && syncCfg.customCloudUrl) {
+      csSub.textContent = `已启用自建节点：${syncCfg.customCloudUrl}`;
+      csSub.style.color = "var(--primary)";
+    } else {
+      csSub.textContent = "默认直连官方云服务器；极客用户可切换私有节点";
+      csSub.style.color = "var(--muted)";
+    }
+  }
 }
 
 /* ==================== CORE SYNC OPERATIONS (LAN & CLOUD) ==================== */
@@ -385,12 +410,12 @@ async function syncNow(reason = "auto") {
 
   try {
     if (syncCfg.mode === "cloud") {
-      if (!syncCfg.cloudUrl || !syncCfg.token) {
+      const base = getActiveCloudServerUrl();
+      if (!base || !syncCfg.token) {
         syncRuntime.conn = "offline";
         syncRuntime.dataStatus = "local";
         return false;
       }
-      const base = normalizeBaseUrl(syncCfg.cloudUrl);
       const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + syncCfg.token };
 
       // 1. Pull latest from cloud if we haven't pulled yet or triggered by remote SSE
@@ -524,8 +549,9 @@ function startRealtimeStream() {
   if (typeof EventSource === "undefined") return;
 
   let sseUrl = "";
-  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl && syncCfg.token) {
-    sseUrl = normalizeBaseUrl(syncCfg.cloudUrl) + "/api/sync/events?token=" + encodeURIComponent(syncCfg.token);
+  if (syncCfg.mode === "cloud" && syncCfg.token) {
+    const base = getActiveCloudServerUrl();
+    if (base) sseUrl = base + "/api/sync/events?token=" + encodeURIComponent(syncCfg.token);
   } else if (syncCfg.mode === "lan" && syncCfg.lanUrl) {
     sseUrl = normalizeBaseUrl(syncCfg.lanUrl) + "/api/sync/events";
   } else {
@@ -601,7 +627,7 @@ window.onLocalStateSaved = function () {
 window.initSyncEngine = async function () {
   loadSyncCfg();
   if (SERVER_MODE) startDesktopLocalLanListener();
-  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl && syncCfg.token) {
+  if (syncCfg.mode === "cloud" && syncCfg.token) {
     renderSettingsSyncStatus();
     await syncNow("init");
     startRealtimeStream();
@@ -665,15 +691,25 @@ function renderSyncModalBody() {
 
   if (tab === "cloud") {
     const loggedIn = !!(syncCfg.token && syncCfg.user);
+    const isCustomNode = !!(syncCfg.useCustomServer && syncCfg.customCloudUrl);
+    const nodeNoteHtml = isCustomNode
+      ? `<div class="sync-node-banner custom">
+          <span>🔧 当前连接自建服务器：<b>${esc(syncCfg.customCloudUrl)}</b></span>
+          <button class="sync-link-btn" onclick="closeSyncModal();openCustomServerModal()">更改</button>
+        </div>`
+      : `<div class="sync-node-banner">
+          <span>☁️ 叮卡官方云同步 · 全端实时加密漫游</span>
+        </div>`;
+
     if (loggedIn) {
       const vm = getSyncStatusViewModel();
-      box.innerHTML = tabsHtml + `
+      box.innerHTML = tabsHtml + nodeNoteHtml + `
         <div class="sync-box">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
             <div class="sync-avatar" style="background:${esc(vm.avatarColor)};width:38px;height:38px;font-size:15px">${esc(vm.avatarText)}</div>
             <div style="flex:1;min-width:0">
               <div style="font-weight:800;font-size:14px">${esc(syncCfg.user.nickname)} <span style="font-weight:500;color:var(--muted)">@${esc(syncCfg.user.username)}</span></div>
-              <div style="font-size:12px;color:var(--muted);word-break:break-all">${esc(syncCfg.cloudUrl)}</div>
+              <div style="font-size:12px;color:var(--muted)">${isCustomNode ? "自建私有云节点" : "叮卡官方云端账号"}</div>
             </div>
             <span class="sync-live-pill ${syncRuntime.conn==='connected'?'':(syncRuntime.conn==='error'?'err':'warn')}">
               ${syncRuntime.conn==='connected'?'已连接':(syncRuntime.conn==='error'?'连接失败':'连接中')}
@@ -688,17 +724,10 @@ function renderSyncModalBody() {
         </div>`;
     } else {
       const isReg = syncRuntime.authMode === "register";
-      box.innerHTML = tabsHtml + `
-        <div class="sync-field">
-          <label>云端服务器地址（自建阿里云/腾讯云/Docker 均可）</label>
-          <div style="display:flex;gap:6px">
-            <input id="inCloudUrl" class="sync-input" placeholder="例如 https://sync.xxx.com 或 http://IP:18770" value="${esc(syncCfg.cloudUrl || '')}">
-            <button class="pill-btn" style="white-space:nowrap;padding:0 11px" onclick="testCloudServer()">测试连接</button>
-          </div>
-        </div>
+      box.innerHTML = tabsHtml + nodeNoteHtml + `
         <div class="sync-field">
           <label>用户名（3–24 位字母/数字/下划线）</label>
-          <input id="inAuthUser" class="sync-input" autocomplete="username" placeholder="例如 yuan2027">
+          <input id="inAuthUser" class="sync-input" autocomplete="username" placeholder="请输入用户名">
         </div>
         ${isReg ? `
         <div class="sync-field">
@@ -709,7 +738,7 @@ function renderSyncModalBody() {
           <label>密码（至少 6 位）</label>
           <input id="inAuthPass" type="password" class="sync-input" autocomplete="${isReg?'new-password':'current-password'}" placeholder="请输入密码">
         </div>
-        <div id="syncModalMsg" class="sync-msg muted">提示：部署 server/dingdeck_server.py 到任意小服务器即可接入跨网实时同步。</div>
+        <div id="syncModalMsg" class="sync-msg muted">登录叮卡账号即可在手机与电脑之间实时同步背词进度与错词本（离线自动暂存本地）。</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
           <button class="primary-btn" style="flex:1;margin:0" onclick="submitCloudAuth()">${isReg ? "注册并开启云同步" : "登录并实时同步"}</button>
           <button class="pill-btn" style="padding:8px 12px" onclick="syncRuntime.authMode='${isReg?'login':'register'}';renderSyncModalBody()">${isReg ? "已有账号？去登录" : "没有账号？去注册"}</button>
@@ -773,38 +802,25 @@ function copyTextGeneric(txt, toast) {
   }
 }
 
-async function testCloudServer() {
-  const raw = document.getElementById("inCloudUrl")?.value || "";
-  const base = normalizeBaseUrl(raw);
-  if (!base) { setSyncMsg("请先填写云端服务器地址", "err"); return; }
-  setSyncMsg("正在探测服务器连通性…", "muted");
-  const r = await syncFetchJson(base + "/api/health", {}, 5000);
-  if (r.ok && r.data && r.data.ok) {
-    syncCfg.cloudUrl = base;
-    saveSyncCfg();
-    setSyncMsg(`✓ 连接成功！服务：${r.data.service || 'DingDeck'} v${r.data.version || ''}`, "ok");
-  } else {
-    setSyncMsg(`✕ 连接失败（${r.error || '请检查地址、端口及防火墙放行'}）`, "err");
-  }
-}
-
 async function submitCloudAuth() {
-  const base = normalizeBaseUrl(document.getElementById("inCloudUrl")?.value || "");
+  const base = getActiveCloudServerUrl();
   const username = (document.getElementById("inAuthUser")?.value || "").trim();
   const password = document.getElementById("inAuthPass")?.value || "";
   const nickname = (document.getElementById("inAuthNick")?.value || "").trim();
-  if (!base) { setSyncMsg("请先填写云端服务器地址", "err"); return; }
   if (!username || !password) { setSyncMsg("请输入用户名和密码", "err"); return; }
 
   const endpoint = syncRuntime.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-  setSyncMsg(syncRuntime.authMode === "register" ? "正在注册账号…" : "正在登录…", "muted");
+  setSyncMsg(syncRuntime.authMode === "register" ? "正在连接服务器注册账号…" : "正在连接服务器登录…", "muted");
   const r = await syncFetchJson(base + endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password, nickname }),
-  }, 8000);
+  }, 10000);
   if (!r.ok || !r.data || !r.data.ok) {
-    setSyncMsg("✕ " + (r.data?.error || r.error || "操作失败"), "err");
+    const errTxt = r.status === 0
+      ? "官方云端服务器暂未连通（若为私有部署请前往「设置 → 自建服务器连接」配置节点）"
+      : (r.data?.error || r.error || "操作失败");
+    setSyncMsg("✕ " + errTxt, "err");
     return;
   }
   syncCfg.mode = "cloud";
@@ -817,6 +833,97 @@ async function submitCloudAuth() {
   await syncNow("manual");
   startRealtimeStream();
   renderSyncModalBody();
+}
+
+/* ==================== SELF-HOSTED SERVER SUB-PAGE & BUILT-IN ILLUSTRATED GUIDE ==================== */
+function openCustomServerModal() {
+  closeSettings();
+  const inp = document.getElementById("inCustomServerUrl");
+  if (inp) inp.value = syncCfg.customCloudUrl || "";
+  const badge = document.getElementById("csActiveBadge");
+  if (badge) {
+    badge.textContent = (syncCfg.useCustomServer && syncCfg.customCloudUrl)
+      ? `当前使用自建节点：${syncCfg.customCloudUrl}`
+      : "当前使用默认官方云服务器";
+  }
+  const msg = document.getElementById("csModalMsg");
+  if (msg) { msg.textContent = ""; msg.className = "sync-msg muted"; }
+  const rst = document.getElementById("btnResetOfficialSrv");
+  if (rst) rst.style.display = (syncCfg.useCustomServer && syncCfg.customCloudUrl) ? "inline-block" : "none";
+  document.getElementById("customServerModal").classList.add("open");
+}
+
+function closeCustomServerModal() {
+  document.getElementById("customServerModal").classList.remove("open");
+}
+
+async function testCustomServerConn() {
+  const raw = document.getElementById("inCustomServerUrl")?.value || "";
+  const base = normalizeBaseUrl(raw);
+  const msg = document.getElementById("csModalMsg");
+  if (!base) {
+    if (msg) { msg.textContent = "✕ 请先输入自建服务器地址"; msg.className = "sync-msg err"; }
+    return;
+  }
+  if (msg) { msg.textContent = "正在检测服务器连通性…"; msg.className = "sync-msg muted"; }
+  const r = await syncFetchJson(base + "/api/health", {}, 6000);
+  if (r.ok && r.data && r.data.ok) {
+    if (msg) { msg.textContent = `✓ 连接成功！节点：${r.data.service || 'DingDeck'} v${r.data.version || ''}`; msg.className = "sync-msg ok"; }
+  } else {
+    if (msg) { msg.textContent = `✕ 连接失败（${r.error || '请检查域名、端口 18770 与安全组放行'}）`; msg.className = "sync-msg err"; }
+  }
+}
+
+function saveCustomServerUrl() {
+  const base = normalizeBaseUrl(document.getElementById("inCustomServerUrl")?.value || "");
+  const msg = document.getElementById("csModalMsg");
+  if (!base) {
+    if (msg) { msg.textContent = "✕ 请输入有效的 http(s) 服务器地址"; msg.className = "sync-msg err"; }
+    return;
+  }
+  const changed = syncCfg.customCloudUrl !== base || !syncCfg.useCustomServer;
+  syncCfg.useCustomServer = true;
+  syncCfg.customCloudUrl = base;
+  syncCfg.cloudUrl = base;
+  if (changed && syncCfg.token) {
+    // Switching backend server invalidates previous server's token
+    stopRealtimeStream();
+    syncCfg.token = "";
+    syncCfg.user = null;
+    syncCfg.mode = "none";
+    syncCfg.lastRev = 0;
+  }
+  saveSyncCfg();
+  renderSettingsSyncStatus();
+  closeCustomServerModal();
+  playSfx("ok");
+  showKeyToast("已切换至自建私有服务器，请重新登录或注册账号", "ok");
+  openSyncModal("cloud");
+}
+
+function resetToOfficialServer() {
+  stopRealtimeStream();
+  syncCfg.useCustomServer = false;
+  syncCfg.cloudUrl = OFFICIAL_CLOUD_SERVER;
+  if (syncCfg.mode === "cloud") {
+    syncCfg.token = "";
+    syncCfg.user = null;
+    syncCfg.mode = "none";
+    syncCfg.lastRev = 0;
+  }
+  saveSyncCfg();
+  renderSettingsSyncStatus();
+  closeCustomServerModal();
+  playSfx("flip");
+  showKeyToast("已恢复默认连接叮卡官方云服务器", "ok");
+}
+
+function openServerGuideModal() {
+  document.getElementById("serverGuideModal").classList.add("open");
+}
+
+function closeServerGuideModal() {
+  document.getElementById("serverGuideModal").classList.remove("open");
 }
 
 function cloudLogout() {
