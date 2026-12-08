@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#FF7828">
+<title>叮卡 DingDeck｜真题高频闪卡 · 一按即「叮」的高效刷词刷题台</title>
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="key-toast" id="keyToast"></div>
+
+<div class="workspace-shell">
+  <!-- ==================== DESKTOP PRO LEFT SIDEBAR (>= 960px) ==================== -->
+  <aside class="desk-sidebar" id="deskSidebar">
+    <div class="sb-brand">
+      <img class="brand-logo sb-logo brand-img" src="icon.png" alt="叮卡">
+      <div class="sb-brand-txt">
+        <div class="sb-brand-row">
+          <span class="brand-title">叮卡 DingDeck</span>
+          <span class="pro-tag">PRO</span>
+        </div>
+        <div class="sb-status"><span class="live-dot"></span><span id="deskSyncBadge">本地进度记忆已就绪</span></div>
+      </div>
+    </div>
+
+    <div class="sb-scroll">
+      <div class="sb-section-lbl">学科工作台</div>
+      <nav class="sb-nav" id="deskSubjNav"></nav>
+
+      <div class="sb-section-lbl" id="deskPlanTitle">学习计划</div>
+      <div class="sb-plan" id="deskPlanNav"></div>
+    </div>
+
+    <div class="sb-footer">
+      <button class="sb-util-btn accent" id="deskBtnLan" style="display:none" onclick="openLanModal()">手机同步</button>
+      <button class="sb-util-btn" id="deskBtnSfx" onclick="toggleSfx()">音效开</button>
+      <button class="sb-util-btn" id="deskBtnTheme" onclick="toggleTheme()">夜间</button>
+      <button class="sb-util-btn" onclick="openSettings()">设置</button>
+    </div>
+  </aside>
+
+  <!-- ==================== CENTER WORKSPACE ==================== -->
+  <main class="app" id="mainApp">
+    <!-- Mobile Compact Top Header (< 960px) -->
+    <div class="header mobile-only">
+      <div class="brand">
+        <img class="brand-logo brand-img" src="icon.png" alt="叮卡">
+        <div style="min-width:0">
+          <div class="brand-title">叮卡 DingDeck</div>
+          <div class="brand-sub" id="syncBadge">本地进度记忆已就绪</div>
+        </div>
+      </div>
+      <div class="hdr-actions">
+        <button class="pill-btn accent" id="btnLan" style="display:none" onclick="openLanModal()">同步</button>
+        <button class="pill-btn" id="btnSfx" onclick="toggleSfx()">音效开</button>
+        <button class="pill-btn" id="btnTheme" onclick="toggleTheme()">夜间</button>
+        <button class="pill-btn" onclick="openSettings()">设置</button>
+      </div>
+    </div>
+
+    <!-- Desktop Workspace Top Bar (>= 960px) -->
+    <header class="desk-topbar" id="deskTopbar">
+      <div class="dtb-left">
+        <div class="dtb-crumb" id="deskCrumb">英语六级 · Day 1</div>
+        <div class="dtb-sub" id="deskTopSub"></div>
+      </div>
+      <div class="dtb-right" id="deskTopRight"></div>
+    </header>
+
+    <!-- Mobile Sub-controls (< 960px) -->
+    <div id="subToolbar" class="mobile-only-block"></div>
+
+    <!-- Progress Bar (Mobile & Medium widths) -->
+    <div class="progress-wrap" id="progWrap">
+      <div class="progress-meta">
+        <span id="progLabel">加载中...</span>
+        <span id="progNums"></span>
+      </div>
+      <div class="bar"><div class="bar-fill" id="progBar"></div></div>
+    </div>
+
+    <!-- Main Study Stage -->
+    <div class="stage-scroll">
+      <div class="stage" id="stage">
+        <div class="done-box"><p>正在加载词库与题库数据...</p></div>
+      </div>
+    </div>
+
+    <!-- Mobile Bottom Slim Centered Snap-Carousel (< 960px) -->
+    <div class="bottom-carousel-wrap mobile-only-block">
+      <div class="carousel-hdr">
+        <span class="carousel-title">左右滑动切换学科 · 实时保存进度</span>
+        <div class="carousel-dots" id="carouselDots"></div>
+      </div>
+      <div class="subj-carousel" id="subjCarousel"></div>
+    </div>
+  </main>
+
+  <!-- ==================== DESKTOP PRO RIGHT INSPECTOR (>= 1160px) ==================== -->
+  <aside class="desk-inspector" id="deskInspector">
+    <div id="deskStatsCard" class="ins-card"></div>
+    <div id="deskHistoryCard" class="ins-card ins-flex"></div>
+    <div id="deskKeysCard" class="ins-card ins-keys"></div>
+  </aside>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
+  <div class="modal">
+    <h3>计划设置与按键节奏</h3>
+    <div class="set-row">
+      <span>每天新词量（隔天自动复前一天）</span>
+      <select id="selDaily" onchange="changeDaily(this.value)">
+        <option value="100">100 词/天</option>
+        <option value="150">150 词/天</option>
+        <option value="200">200 词/天（推荐）</option>
+        <option value="250">250 词/天</option>
+      </select>
+    </div>
+    <div class="set-row">
+      <span>按键节奏音效（叮/双音/警音）</span>
+      <button id="btnSfxSet" onclick="toggleSfx()">已开启</button>
+    </div>
+    <div class="set-row" id="rowVolKey">
+      <span>音量下键快捷刷词（1秒懂/2模糊/3不认识）</span>
+      <button id="btnVolKey" onclick="toggleVolKey()">已开启</button>
+    </div>
+    <div class="set-row">
+      <span>背词自动英文朗读</span>
+      <button id="btnAutoSpeak" onclick="toggleAutoSpeak()">已开启</button>
+    </div>
+    <div class="set-row">
+      <span>英文朗读口音</span>
+      <select id="selAccent" onchange="changeAccent(this.value)">
+        <option value="en-US">美式英语 (en-US)</option>
+        <option value="en-GB">英式英语 (en-GB)</option>
+      </select>
+    </div>
+    <div class="set-row">
+      <span>打乱当前待刷队列顺序</span>
+      <button onclick="shuffleCurrentQueue();closeSettings()">立即乱序</button>
+    </div>
+    <div class="set-row">
+      <span>导出全科进度备份（JSON）</span>
+      <button onclick="exportProgress()">导出备份</button>
+    </div>
+    <div class="set-row">
+      <span>恢复进度备份（导入JSON）</span>
+      <button onclick="triggerImportProgress()">导入恢复</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importProgress(event)">
+    </div>
+    <div class="set-row">
+      <span style="color:var(--red)">重置当前学科学习进度</span>
+      <button style="color:var(--red)" onclick="resetSubjectProgress()">重置本学科</button>
+    </div>
+    <div style="text-align:right;margin-top:14px">
+      <button class="primary-btn" onclick="closeSettings()">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- LAN Sync Modal (Desktop EXE mode) -->
+<div class="modal-bg" id="lanModal" onclick="if(event.target===this)closeLanModal()">
+  <div class="modal" style="text-align:center">
+    <h3>手机同 Wi-Fi 同步刷题</h3>
+    <p style="font-size:13.5px;color:var(--muted);line-height:1.6;margin:6px 0 12px">
+      手机和电脑连接同一个 Wi-Fi，用手机浏览器打开下方网址，即可与电脑端<b>实时共享同一份磁盘进度文件</b>！
+    </p>
+    <div id="lanUrlBox" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;font-family:Consolas,monospace;font-size:15.5px;font-weight:700;color:var(--primary);word-break:break-all;margin-bottom:12px"></div>
+    <button class="primary-btn" onclick="copyLanUrl()">复制网址</button>
+    <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="closeLanModal()">关闭</button>
+  </div>
+</div>
+
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/katex/auto-render.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

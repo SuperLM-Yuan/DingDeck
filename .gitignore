@@ -1,0 +1,29 @@
+# Build & release artifacts (upload .exe / .apk via GitHub Releases)
+build/
+dist/
+docs/
+*.spec
+*.exe
+*.apk
+*.idsig
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# User runtime progress & personal signing secrets (NEVER commit!)
+user_progress.json
+.prog_*.json
+*.jks
+*.keystore
+*.local.properties
+.env
+
+# IDE & OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

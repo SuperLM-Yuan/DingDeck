@@ -1,0 +1,533 @@
+package com.examsprint.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.speech.tts.TextToSpeech;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsResult;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
+    private WebView webView;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private long lastBackPress = 0L;
+
+    // 原生 PCM 音效引擎（不依赖 WebView 首次触屏解锁，开屏直接按音量下键也能 0ms 清脆“叮！”）
+    private static final int SFX_RATE = 44100;
+    private final ExecutorService sfxExecutor = Executors.newCachedThreadPool();
+    private final Object sfxLock = new Object();
+    private AudioTrack activeTrack;
+    private short[] pcmOk, pcmMid, pcmNo, pcmFlip;
+
+    // 音量下键单/双/三击识别状态机（320ms 连击判定窗口，三击立即触发零等待）
+    private volatile boolean volumeKeyEnabled = true;
+    private int volDownTapCount = 0;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable volDownCommitRunnable = new Runnable() {
+        @Override
+        public void run() {
+            final int count = volDownTapCount;
+            volDownTapCount = 0;
+            if (count > 0 && webView != null) {
+                webView.evaluateJavascript(
+                        "window.__onVolumeDownTap && window.__onVolumeDownTap(" + count + ");",
+                        null
+                );
+            }
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        Window win = getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            win.setStatusBarColor(Color.parseColor("#1F4E79"));
+        }
+
+        tts = new TextToSpeech(this, this);
+        initNativeSfx();
+
+        // 外层容器开启 fitsSystemWindows，彻底防止顶部标题栏被灵动岛/状态栏遮挡！
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#1F4E79"));
+        root.setFitsSystemWindows(true);
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#F3F6FA"));
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(true);
+        ws.setAllowFileAccessFromFileURLs(true);
+        ws.setAllowUniversalAccessFromFileURLs(true);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        ws.setBuiltInZoomControls(false);
+        ws.setDisplayZoomControls(false);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        webView.setWebViewClient(new WebViewClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, final JsResult result) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("提示")
+                        .setMessage(message)
+                        .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                result.confirm();
+                            }
+                        })
+                        .setCancelable(false)
+                        .show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, final JsResult result) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("请确认")
+                        .setMessage(message)
+                        .setPositiveButton("确定", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                result.confirm();
+                            }
+                        })
+                        .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                result.cancel();
+                            }
+                        })
+                        .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                            @Override
+                            public void onCancel(DialogInterface dialog) {
+                                result.cancel();
+                            }
+                        })
+                        .show();
+                return true;
+            }
+        });
+
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        setContentView(root);
+        webView.loadUrl("file:///android_asset/web/index.html");
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (volumeKeyEnabled) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    volDownTapCount++;
+                    mainHandler.removeCallbacks(volDownCommitRunnable);
+                    if (volDownTapCount >= 3) {
+                        // 三击立即触发“不认识”，零延迟！
+                        mainHandler.post(volDownCommitRunnable);
+                    } else {
+                        mainHandler.postDelayed(volDownCommitRunnable, 320L);
+                    }
+                }
+                return true; // 屏蔽系统音量条弹窗
+            }
+            if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__onVolumeUpTap && window.__onVolumeUpTap();", null);
+                    }
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onInit(int status) {
+        if (status == TextToSpeech.SUCCESS) {
+            ttsReady = true;
+            try {
+                tts.setLanguage(Locale.US);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            webView.evaluateJavascript("(function(){return window.__closeAnyModal?window.__closeAnyModal():false;})()",
+                    new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String value) {
+                            if ("true".equals(value)) {
+                                return;
+                            }
+                            handleExitBack();
+                        }
+                    });
+        } else {
+            handleExitBack();
+        }
+    }
+
+    private void handleExitBack() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPress < 2000L) {
+            finish();
+        } else {
+            lastBackPress = now;
+            Toast.makeText(this, "再按一次返回键退出（进度已自动保存）", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void initNativeSfx() {
+        sfxExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                pcmOk = synthBellChime();
+                pcmMid = synthMidDrop();
+                pcmNo = synthLowWarn();
+                pcmFlip = synthFlipTick();
+            }
+        });
+    }
+
+    private short[] synthBellChime() {
+        // 清脆通透“叮！”：C6(1046.5Hz) + E6(1318.5Hz) + C7(2093Hz) 铃铛泛音
+        int n = (int) (SFX_RATE * 0.28);
+        short[] buf = new short[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) SFX_RATE;
+            double env1 = Math.min(1.0, t / 0.006) * Math.exp(-t * 14.0);
+            double t2 = Math.max(0.0, t - 0.016);
+            double env2 = (t >= 0.016 ? Math.min(1.0, t2 / 0.006) * Math.exp(-t2 * 13.0) : 0.0);
+            double t3 = Math.max(0.0, t - 0.030);
+            double env3 = (t >= 0.030 ? Math.min(1.0, t3 / 0.005) * Math.exp(-t3 * 16.0) : 0.0);
+            double v = 0.45 * env1 * Math.sin(2 * Math.PI * 1046.5 * t)
+                     + 0.30 * env2 * Math.sin(2 * Math.PI * 1318.5 * t2)
+                     + 0.20 * env3 * Math.sin(2 * Math.PI * 2093.0 * t3);
+            buf[i] = (short) Math.max(-32767, Math.min(32767, (int) (v * 26000)));
+        }
+        return buf;
+    }
+
+    private short[] synthMidDrop() {
+        // 模糊：温润水滴双跳音“咚-噔”（D5 587Hz -> F5 698.5Hz）
+        int n = (int) (SFX_RATE * 0.23);
+        short[] buf = new short[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) SFX_RATE;
+            double v = 0.0;
+            if (t < 0.11) {
+                double e = Math.min(1.0, t / 0.008) * Math.exp(-t * 24.0);
+                v += 0.42 * e * Math.sin(2 * Math.PI * 587.3 * t);
+            }
+            if (t >= 0.075) {
+                double t2 = t - 0.075;
+                double e2 = Math.min(1.0, t2 / 0.008) * Math.exp(-t2 * 19.0);
+                v += 0.42 * e2 * Math.sin(2 * Math.PI * 698.5 * t2);
+            }
+            buf[i] = (short) Math.max(-32767, Math.min(32767, (int) (v * 24000)));
+        }
+        return buf;
+    }
+
+    private short[] synthLowWarn() {
+        // 不认识：圆润低沉下降双音“嗡-咚”（261.6Hz -> 196Hz）
+        int n = (int) (SFX_RATE * 0.28);
+        short[] buf = new short[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) SFX_RATE;
+            double v = 0.0;
+            if (t < 0.11) {
+                double e = Math.min(1.0, t / 0.010) * Math.exp(-t * 20.0);
+                v += 0.48 * e * Math.sin(2 * Math.PI * 261.6 * t);
+            }
+            if (t >= 0.085) {
+                double t2 = t - 0.085;
+                double e2 = Math.min(1.0, t2 / 0.010) * Math.exp(-t2 * 14.0);
+                double f = 196.0 * (1.0 - 0.08 * Math.min(1.0, t2 / 0.18));
+                v += 0.52 * e2 * (Math.sin(2 * Math.PI * f * t2) + 0.22 * Math.sin(4 * Math.PI * f * t2));
+            }
+            buf[i] = (short) Math.max(-32767, Math.min(32767, (int) (v * 24000)));
+        }
+        return buf;
+    }
+
+    private short[] synthFlipTick() {
+        // 轻巧翻牌/切科“哒”
+        int n = (int) (SFX_RATE * 0.055);
+        short[] buf = new short[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) SFX_RATE;
+            double e = Math.exp(-t * 65.0);
+            double f = 540.0 + 240.0 * (t / 0.055);
+            buf[i] = (short) (0.28 * e * Math.sin(2 * Math.PI * f * t) * 24000);
+        }
+        return buf;
+    }
+
+    private void playNativePcm(final short[] pcm) {
+        if (pcm == null || pcm.length == 0) return;
+        sfxExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                AudioTrack track = null;
+                try {
+                    int byteLen = pcm.length * 2;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        track = new AudioTrack(
+                                new AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                        .build(),
+                                new AudioFormat.Builder()
+                                        .setSampleRate(SFX_RATE)
+                                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                        .build(),
+                                byteLen,
+                                AudioTrack.MODE_STATIC,
+                                AudioManager.AUDIO_SESSION_ID_GENERATE
+                        );
+                    } else {
+                        //noinspection deprecation
+                        track = new AudioTrack(
+                                AudioManager.STREAM_MUSIC,
+                                SFX_RATE,
+                                AudioFormat.CHANNEL_OUT_MONO,
+                                AudioFormat.ENCODING_PCM_16BIT,
+                                byteLen,
+                                AudioTrack.MODE_STATIC
+                        );
+                    }
+                    track.write(pcm, 0, pcm.length);
+                    synchronized (sfxLock) {
+                        if (activeTrack != null) {
+                            try { activeTrack.stop(); } catch (Exception ignored) {}
+                            try { activeTrack.release(); } catch (Exception ignored) {}
+                        }
+                        activeTrack = track;
+                    }
+                    track.play();
+                    long sleepMs = (pcm.length * 1000L) / SFX_RATE + 25L;
+                    Thread.sleep(sleepMs);
+                } catch (Exception ignored) {
+                } finally {
+                    if (track != null) {
+                        synchronized (sfxLock) {
+                            if (activeTrack == track) {
+                                activeTrack = null;
+                                try { track.stop(); } catch (Exception ignored) {}
+                                try { track.release(); } catch (Exception ignored) {}
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        mainHandler.removeCallbacks(volDownCommitRunnable);
+        sfxExecutor.shutdownNow();
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {
+            }
+        }
+        if (webView != null) {
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface
+        public String readData(String subjectId) {
+            if (subjectId == null) return "";
+            String safe = subjectId.replaceAll("[^a-zA-Z0-9_]", "");
+            try (InputStream is = getAssets().open("data/" + safe + ".json");
+                 ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                }
+                return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String loadProgress() {
+            File f = new File(getFilesDir(), "user_progress.json");
+            if (!f.exists()) return "{}";
+            try (FileInputStream fis = new FileInputStream(f);
+                 ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = fis.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                }
+                return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean saveProgress(String json) {
+            if (json == null) return false;
+            File tmp = new File(getFilesDir(), "user_progress.json.tmp");
+            File dst = new File(getFilesDir(), "user_progress.json");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(json.getBytes(StandardCharsets.UTF_8));
+                fos.flush();
+            } catch (Exception e) {
+                return false;
+            }
+            if (dst.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dst.delete();
+            }
+            return tmp.renameTo(dst);
+        }
+
+        @JavascriptInterface
+        public void playSfx(final String kind) {
+            if ("ok".equals(kind)) playNativePcm(pcmOk);
+            else if ("mid".equals(kind)) playNativePcm(pcmMid);
+            else if ("no".equals(kind)) playNativePcm(pcmNo);
+            else playNativePcm(pcmFlip);
+        }
+
+        @JavascriptInterface
+        public void setVolumeKeyEnabled(boolean enabled) {
+            volumeKeyEnabled = enabled;
+        }
+
+        @JavascriptInterface
+        public void vibrate(final int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                int dur = Math.max(8, Math.min(ms, 80));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(dur, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    //noinspection deprecation
+                    v.vibrate(dur);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public boolean copyText(final String text) {
+            if (text == null) return false;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("DingDeck", text));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public String pasteText() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                    CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this);
+                    return cs != null ? cs.toString() : "";
+                }
+            } catch (Exception ignored) {
+            }
+            return "";
+        }
+
+        @JavascriptInterface
+        public void speak(final String text, final String accent) {
+            if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Locale loc = "en-GB".equalsIgnoreCase(accent) ? Locale.UK : Locale.US;
+                        int res = tts.setLanguage(loc);
+                        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            tts.setLanguage(Locale.ENGLISH);
+                        }
+                        tts.setSpeechRate(0.95f);
+                        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word_" + System.currentTimeMillis());
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+    }
+}
