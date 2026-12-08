@@ -31,6 +31,8 @@ const SCENE_META = {
 };
 
 let VISUAL_MAP = null;
+let WORD_ART_MANIFEST = null;
+const customOnlineCache = new Map();
 let immActiveSlot = "A";
 let immCurrentUrl = "";
 let immCanvasRaf = null;
@@ -38,19 +40,88 @@ let immCanvasMode = null;
 let immCanvasPhase = 0;
 let immRenderSeq = 0;
 
+function getWordSceneBaseUrl() {
+  // Priority 1: Desktop local server (reads external word_scenes/ next to .exe live!)
+  if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) return "/api/word-scene/";
+  // Priority 2: Connected Cloud Sync Server (hosts high-res official word_scenes/ without bloating APK!)
+  if (typeof window.getSyncAssetBaseUrl === "function") {
+    const u = window.getSyncAssetBaseUrl();
+    if (u) return u;
+  }
+  // Priority 3: Local relative path (bundled word_scenes/ if present)
+  return "word_scenes/";
+}
+
 async function ensureVisualMapLoaded() {
-  if (VISUAL_MAP) return VISUAL_MAP;
-  try {
-    if (ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
-      const raw = window.AndroidBridge.readData("visual_map");
-      if (raw) { VISUAL_MAP = JSON.parse(raw); return VISUAL_MAP; }
-    }
-    const url = SERVER_MODE ? "/api/data/visual_map" : "data/visual_map.json";
-    const r = await fetch(url, { cache: "force-cache" });
-    if (r.ok) { VISUAL_MAP = await r.json(); return VISUAL_MAP; }
-  } catch (e) {}
-  VISUAL_MAP = {};
+  if (VISUAL_MAP && WORD_ART_MANIFEST) return VISUAL_MAP;
+  if (!VISUAL_MAP) {
+    try {
+      if (ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
+        const raw = window.AndroidBridge.readData("visual_map");
+        if (raw) VISUAL_MAP = JSON.parse(raw);
+      }
+      if (!VISUAL_MAP) {
+        const url = SERVER_MODE ? "/api/data/visual_map" : "data/visual_map.json";
+        const r = await fetch(url, { cache: "force-cache" });
+        if (r.ok) VISUAL_MAP = await r.json();
+      }
+    } catch (e) {}
+    if (!VISUAL_MAP) VISUAL_MAP = {};
+  }
+  if (!WORD_ART_MANIFEST) {
+    try {
+      // Try live server/cloud manifest first, then Android asset / local file
+      const urls = [];
+      if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) urls.push("/api/data/word_art_manifest");
+      if (typeof window.getSyncManifestUrl === "function") {
+        const cu = window.getSyncManifestUrl();
+        if (cu) urls.push(cu);
+      }
+      urls.push("data/word_art_manifest.json");
+      for (const u of urls) {
+        try {
+          const r = await fetch(u, { cache: "no-store" });
+          if (r.ok) { WORD_ART_MANIFEST = await r.json(); break; }
+        } catch (e) {}
+      }
+      if (!WORD_ART_MANIFEST && ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
+        const raw = window.AndroidBridge.readData("word_art_manifest");
+        if (raw) WORD_ART_MANIFEST = JSON.parse(raw);
+      }
+    } catch (e) {}
+    if (!WORD_ART_MANIFEST) WORD_ART_MANIFEST = {};
+  }
   return VISUAL_MAP;
+}
+
+async function fetchWikimediaOnlineScene(query) {
+  const q = String(query || "").trim();
+  if (!q) return null;
+  const k = q.toLowerCase();
+  if (customOnlineCache.has(k)) return customOnlineCache.get(k);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  try {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 3200) : null;
+    const api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
+      + "&gsrsearch=" + encodeURIComponent(q + " filetype:bitmap")
+      + "&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json&origin=*";
+    const resp = await fetch(api, ctrl ? { signal: ctrl.signal } : undefined);
+    if (timer) clearTimeout(timer);
+    if (!resp.ok) { customOnlineCache.set(k, null); return null; }
+    const data = await resp.json();
+    const pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+    for (const p of pages) {
+      const info = p && p.imageinfo && p.imageinfo[0];
+      if (!info) continue;
+      if (!/^image\/(jpeg|webp|png)$/i.test(info.mime || "")) continue;
+      if ((info.width || 0) < 420 || (info.height || 0) < 300) continue;
+      const url = info.thumburl || info.url;
+      if (url) { customOnlineCache.set(k, url); return url; }
+    }
+  } catch (e) {}
+  customOnlineCache.set(k, null);
+  return null;
 }
 
 function classifyFallbackScene(item) {
@@ -86,21 +157,41 @@ function classifyFallbackScene(item) {
   return "24_default";
 }
 
-function resolveWordVisual(item) {
-  if (!item) return { sid: "24_default", url: "scenes/24_default.webp", officialHit: false, label: "晨光海面" };
-  // 1. User-supplied custom image URL in custom JSON deck takes top priority
+function resolveWordVisual(item, isCustom) {
+  if (!item) return { sid: "24_default", url: "scenes/24_default.webp", officialHit: false, dedicatedArt: false, label: "晨光海面" };
+  // Tier 1: User-supplied custom image URL in custom JSON deck takes top priority
   if (item.img && /^https?:\/\//i.test(item.img)) {
-    return { sid: "custom", url: item.img, fallback: "scenes/24_default.webp", officialHit: false, label: item.scene || "自定义图景" };
+    return { sid: "custom", url: item.img, fallback: "scenes/24_default.webp", officialHit: false, dedicatedArt: false, label: item.scene || "自定义图景" };
   }
-  // 2. Check official 1,310-word visual map (also auto-matches user custom decks!)
   const key = String(item.w || "").trim().toLowerCase();
   const hitSid = VISUAL_MAP && VISUAL_MAP[key];
   const sid = hitSid || classifyFallbackScene(item);
   const meta = SCENE_META[sid] || SCENE_META["24_default"];
+  const fallbackSceneUrl = `scenes/${sid}.webp`;
+
+  // Tier 2: Official Dedicated Per-Word Artwork (generated locally via RTX 5070 Ti or hosted on Cloud Server!)
+  const artFile = WORD_ART_MANIFEST && WORD_ART_MANIFEST[key];
+  if (artFile) {
+    const url = /^https?:\/\//i.test(artFile) ? artFile : (getWordSceneBaseUrl() + encodeURIComponent(artFile));
+    return {
+      sid,
+      url,
+      fallback: fallbackSceneUrl,
+      officialHit: true,
+      dedicatedArt: true,
+      label: item.w,
+      en: meta.en,
+    };
+  }
+
+  // Tier 3/4: Official curated semantic scene pack (with optional online fetch for unmatched custom deck words)
   return {
     sid,
-    url: `scenes/${sid}.webp`,
+    url: fallbackSceneUrl,
+    fallback: "scenes/24_default.webp",
     officialHit: !!hitSid,
+    dedicatedArt: false,
+    allowOnlineCustom: !!(isCustom && !hitSid && state.onlineCustomBg !== false),
     label: meta.cn,
     en: meta.en,
   };
@@ -351,15 +442,31 @@ async function updateImmersiveBackdrop(opts) {
     if (cv) cv.style.display = "none";
     if (wm) wm.innerHTML = "";
 
-    const vis = resolveWordVisual(opts.item);
+    const vis = resolveWordVisual(opts.item, !!opts.isCustom);
     setImmersivePhoto(vis.url, vis.fallback || "scenes/24_default.webp");
     if (opts.queue) preloadUpcomingScenes(opts.queue);
 
     const cap = document.getElementById("immSceneCaption");
     if (cap) {
-      cap.textContent = vis.officialHit && opts.isCustom
-        ? `官方图库命中 · ${vis.label}`
-        : `SCENE · ${vis.label}`;
+      if (vis.dedicatedArt) {
+        cap.textContent = opts.isCustom ? `官方专属原图 · ${vis.label}` : `原图记忆 · ${vis.label}`;
+      } else if (vis.officialHit && opts.isCustom) {
+        cap.textContent = `官方图库命中 · ${vis.label}`;
+      } else {
+        cap.textContent = `SCENE · ${vis.label}`;
+      }
+    }
+
+    // Tier 3: Custom deck unmatched word — non-blocking online photo fetch (gracefully upgrades local fallback)
+    if (vis.allowOnlineCustom) {
+      const onlineQuery = opts.item.scene || opts.item.w;
+      fetchWikimediaOnlineScene(onlineQuery).then(onlineUrl => {
+        if (!onlineUrl || seq !== immRenderSeq) return;
+        if (!document.body.classList.contains("immersive")) return;
+        setImmersivePhoto(onlineUrl, vis.url);
+        const cap2 = document.getElementById("immSceneCaption");
+        if (cap2) cap2.textContent = `在线补图 · ${onlineQuery}`;
+      });
     }
   } else if (opts && opts.kind === "quiz") {
     if (photoWrap) photoWrap.style.display = "none";

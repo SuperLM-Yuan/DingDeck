@@ -1,0 +1,819 @@
+/* DingDeck (叮卡) — Dual-Engine Sync Client (v2.2.0)
+ * Engine A: Native App <-> Desktop LAN Direct Sync (HTTP + SSE + Android UDP Auto-Discovery, zero mobile browser needed!)
+ * Engine B: Cloud Account Real-Time Sync (Register/Login + JWT + Smart Merge + SSE real-time push)
+ * Settings Status Row: Avatar + Login/Connection state + newline Data Sync state
+ */
+const SYNC_CFG_KEY = "dingdeck_sync_cfg_v1";
+
+function genDeviceId() {
+  return "dd_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
+}
+
+let syncCfg = {
+  mode: "none",       // "none" | "lan" | "cloud"
+  lanUrl: "",         // e.g. "http://10.52.200.222:18765"
+  lanHost: "",
+  cloudUrl: "",       // e.g. "https://sync.yourdomain.com" or "http://1.2.3.4:18770"
+  token: "",
+  user: null,         // { id, username, nickname, avatarColor }
+  lastRev: 0,
+  lastSyncAt: 0,
+  deviceId: genDeviceId(),
+};
+
+let syncRuntime = {
+  conn: "offline",       // "offline" | "connecting" | "connected" | "error"
+  dataStatus: "local",   // "local" | "synced" | "syncing" | "pending" | "error"
+  errorMsg: "",
+  activeTab: "cloud",    // "cloud" | "lan"
+  authMode: "login",     // "login" | "register"
+  dirty: false,
+};
+
+let syncEventSource = null;
+let syncPushTimer = null;
+let syncReconnectTimer = null;
+let syncInFlight = false;
+let localDesktopSse = null;
+
+function loadSyncCfg() {
+  try {
+    const raw = localStorage.getItem(SYNC_CFG_KEY);
+    if (raw) {
+      const obj = JSON.parse(raw);
+      syncCfg = Object.assign(syncCfg, obj);
+      if (!syncCfg.deviceId) syncCfg.deviceId = genDeviceId();
+    }
+  } catch (e) {}
+}
+
+function saveSyncCfg() {
+  try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(syncCfg)); } catch (e) {}
+}
+
+function normalizeBaseUrl(raw) {
+  let u = String(raw || "").trim();
+  if (!u) return "";
+  if (!/^https?:\/\//i.test(u)) u = "http://" + u;
+  u = u.replace(/\/index\.html.*$/i, "").replace(/\/+$/, "");
+  return u;
+}
+
+function formatSyncTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const diff = Date.now() - ts;
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  if (diff < 60000) return `刚刚 (${hh}:${mm})`;
+  return `${hh}:${mm}`;
+}
+
+/* Expose optional high-res word_scenes base URL to immersive.js */
+window.getSyncAssetBaseUrl = function () {
+  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl) {
+    return normalizeBaseUrl(syncCfg.cloudUrl) + "/assets/word_scenes/";
+  }
+  if (syncCfg.mode === "lan" && syncCfg.lanUrl && syncRuntime.conn === "connected") {
+    return normalizeBaseUrl(syncCfg.lanUrl) + "/api/word-scene/";
+  }
+  return "";
+};
+
+window.getSyncManifestUrl = function () {
+  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl) {
+    return normalizeBaseUrl(syncCfg.cloudUrl) + "/assets/word_art_manifest.json";
+  }
+  if (syncCfg.mode === "lan" && syncCfg.lanUrl && syncRuntime.conn === "connected") {
+    return normalizeBaseUrl(syncCfg.lanUrl) + "/api/data/word_art_manifest";
+  }
+  return "";
+};
+
+/* Smart client-side monotonic merge (preserves local device prefs like volume/layout/dark!) */
+function applyRemoteStateSafely(remoteState) {
+  if (!remoteState || typeof remoteState !== "object") return false;
+  const prevSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily });
+
+  // Preserve per-device UI prefs (dark, volume, volKey, layout, uiStyle, sfx)
+  const localPrefs = {
+    dark: state.dark,
+    uiStyle: state.uiStyle,
+    sfx: state.sfx,
+    volKey: state.volKey,
+    volume: state.volume,
+    layout: state.layout ? Object.assign({}, state.layout) : undefined,
+    onlineCustomBg: state.onlineCustomBg,
+  };
+
+  // Monotonic merge of vocabProg
+  if (remoteState.vocabProg && typeof remoteState.vocabProg === "object") {
+    Object.keys(remoteState.vocabProg).forEach(sid => {
+      const inc = remoteState.vocabProg[sid] || {};
+      const cur = state.vocabProg[sid] || { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+      const mastered = Object.assign({}, cur.mastered || {}, inc.mastered || {});
+      const fuzzy = Object.assign({}, cur.fuzzy || {}, inc.fuzzy || {});
+      const wrong = Object.assign({}, cur.wrong || {}, inc.wrong || {});
+      Object.keys(mastered).forEach(k => { if (inc.mastered && inc.mastered[k] && !(inc.wrong && inc.wrong[k])) delete wrong[k]; });
+      const dayDone = {};
+      const allDays = new Set([...Object.keys(cur.dayDone || {}), ...Object.keys(inc.dayDone || {})]);
+      allDays.forEach(dk => {
+        dayDone[dk] = Object.assign({}, (cur.dayDone || {})[dk] || {}, (inc.dayDone || {})[dk] || {});
+      });
+      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone };
+    });
+  }
+
+  // Monotonic merge of quizProg
+  if (remoteState.quizProg && typeof remoteState.quizProg === "object") {
+    Object.keys(remoteState.quizProg).forEach(sid => {
+      const inc = remoteState.quizProg[sid] || {};
+      const cur = state.quizProg[sid] || { done: {}, wrong: {} };
+      const done = Object.assign({}, cur.done || {}, inc.done || {});
+      const wrong = Object.assign({}, cur.wrong || {}, inc.wrong || {});
+      Object.keys(done).forEach(k => { if (inc.done && inc.done[k] && !(inc.wrong && inc.wrong[k])) delete wrong[k]; });
+      state.quizProg[sid] = { done, wrong };
+    });
+  }
+
+  // Merge custom decks by id
+  if (Array.isArray(remoteState.customDecks) && remoteState.customDecks.length) {
+    const byId = new Map((state.customDecks || []).map(d => [d.id, d]));
+    remoteState.customDecks.forEach(d => {
+      if (d && d.id) {
+        byId.set(d.id, d);
+        if (!state.vocabUI[d.id]) state.vocabUI[d.id] = { day: "d1", sub: "all", mode: "card" };
+        if (!state.vocabProg[d.id]) state.vocabProg[d.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+      }
+    });
+    state.customDecks = Array.from(byId.values());
+  }
+
+  if (remoteState.daily && Number.isFinite(Number(remoteState.daily))) {
+    state.daily = Number(remoteState.daily);
+  }
+
+  Object.assign(state, localPrefs);
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  if (ANDROID_MODE) {
+    try { window.AndroidBridge.saveProgress(JSON.stringify(state)); } catch (e) {}
+  }
+
+  const nextSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily });
+  return prevSnap !== nextSnap;
+}
+
+function buildSyncStatePayload() {
+  const copy = JSON.parse(JSON.stringify(state));
+  copy._syncMeta = {
+    rev: syncCfg.lastRev || 0,
+    updatedAt: Date.now(),
+    deviceId: syncCfg.deviceId,
+  };
+  return copy;
+}
+
+/* ==================== RENDER SETTINGS STATUS CARD + HEADER BADGE ==================== */
+function getSyncStatusViewModel() {
+  const hasCloudAccount = !!(syncCfg.token && syncCfg.user);
+  const nick = hasCloudAccount ? (syncCfg.user.nickname || syncCfg.user.username) : "";
+  const uname = hasCloudAccount ? syncCfg.user.username : "";
+  const avatarText = hasCloudAccount ? nick.slice(0, 1).toUpperCase() : "";
+  const avatarColor = hasCloudAccount ? (syncCfg.user.avatarColor || "#2563EB") : "#1F4E79";
+
+  let dotCls = "";
+  let line1 = "";
+  let line2 = "";
+  let line2Cls = "";
+  let badgeText = "";
+
+  if (syncCfg.mode === "cloud" && hasCloudAccount) {
+    if (syncRuntime.conn === "connected") {
+      dotCls = "ok";
+      line1 = `账号已登录（@${uname}）· 云端已连接`;
+      badgeText = `云端已同步 · @${uname}`;
+    } else if (syncRuntime.conn === "connecting") {
+      dotCls = "warn";
+      line1 = `账号已登录（@${uname}）· 正在连接…`;
+      badgeText = `云端连接中 · @${uname}`;
+    } else {
+      dotCls = "err";
+      line1 = `账号已登录（@${uname}）· 连接失败`;
+      badgeText = `云端连接失败 · @${uname}`;
+    }
+  } else if (syncCfg.mode === "lan" && syncCfg.lanUrl) {
+    const shortHost = syncCfg.lanHost || syncCfg.lanUrl.replace(/^https?:\/\//i, "");
+    if (syncRuntime.conn === "connected") {
+      dotCls = "ok";
+      line1 = `本地局域网已连接（${shortHost}）`;
+      badgeText = `局域网已连接 · ${shortHost}`;
+    } else if (syncRuntime.conn === "connecting") {
+      dotCls = "warn";
+      line1 = `本地局域网正在连接…`;
+      badgeText = `局域网连接中…`;
+    } else {
+      dotCls = "err";
+      line1 = `本地局域网连接失败`;
+      badgeText = `局域网连接失败`;
+    }
+  } else if (SERVER_MODE) {
+    dotCls = "ok";
+    line1 = "本地局域网服务已就绪 · 未登录云账号";
+    badgeText = "磁盘持久化 · 局域网待连";
+  } else {
+    dotCls = "";
+    line1 = "未登录 · 仅本地存储";
+    badgeText = ANDROID_MODE ? "原生离线存储 · 音量键盲刷" : "本地浏览器持久记忆";
+  }
+
+  // Line 2: Data Sync Status (newline!)
+  if (syncRuntime.dataStatus === "syncing") {
+    line2 = "↻ 正在同步数据…";
+    line2Cls = "warn";
+  } else if (syncRuntime.dataStatus === "synced") {
+    const tStr = formatSyncTime(syncCfg.lastSyncAt);
+    line2 = `✓ 数据已同步${tStr ? " · " + tStr : ""}${syncCfg.lastRev ? " (v" + syncCfg.lastRev + ")" : ""}`;
+    line2Cls = "ok";
+  } else if (syncRuntime.dataStatus === "pending") {
+    line2 = "● 数据未同步（有本地新进度待上传）";
+    line2Cls = "warn";
+  } else if (syncRuntime.dataStatus === "error") {
+    const shortErr = syncRuntime.errorMsg ? `（${syncRuntime.errorMsg.slice(0, 26)}）` : "";
+    line2 = `✕ 数据同步失败${shortErr}`;
+    line2Cls = "err";
+  } else if (SERVER_MODE) {
+    line2 = "本机磁盘已实时保存 · 点击登录云账号跨网同步";
+    line2Cls = "";
+  } else {
+    line2 = "数据未云端同步 · 点击连接局域网或登录账号";
+    line2Cls = "";
+  }
+
+  return { hasCloudAccount, avatarText, avatarColor, dotCls, line1, line2, line2Cls, badgeText };
+}
+
+function renderSettingsSyncStatus() {
+  const vm = getSyncStatusViewModel();
+  const card = document.getElementById("settingsSyncCard");
+  if (card) {
+    const avatarHtml = vm.hasCloudAccount
+      ? `<div class="sync-avatar" style="background:${esc(vm.avatarColor)}">${esc(vm.avatarText)}</div>`
+      : `<div class="sync-avatar"><img src="icon.png" alt="叮卡"></div>`;
+    const canQuickSync = (syncCfg.mode === "cloud" && vm.hasCloudAccount) || (syncCfg.mode === "lan" && syncCfg.lanUrl);
+    card.innerHTML = `
+      <div class="sync-avatar-wrap">
+        ${avatarHtml}
+        <span class="sync-avatar-dot ${vm.dotCls}"></span>
+      </div>
+      <div class="sync-status-body">
+        <div class="sync-status-line1">${esc(vm.line1)}</div>
+        <div class="sync-status-line2 ${vm.line2Cls}">${esc(vm.line2)}</div>
+      </div>
+      <div class="sync-status-actions" onclick="event.stopPropagation()">
+        ${canQuickSync ? `<button class="sync-mini-btn" title="立即同步" onclick="syncNow('manual')">↻</button>` : ""}
+        <button class="sync-mini-btn primary" onclick="openSyncModal()">${vm.hasCloudAccount ? "账号/同步" : "登录/同步"}</button>
+      </div>`;
+  }
+
+  // Update header & sidebar badges
+  const sb = document.getElementById("syncBadge");
+  if (sb && vm.badgeText) sb.textContent = vm.badgeText;
+  const dsb = document.getElementById("deskSyncBadge");
+  if (dsb && vm.badgeText) dsb.textContent = vm.badgeText;
+}
+
+/* ==================== CORE SYNC OPERATIONS (LAN & CLOUD) ==================== */
+async function syncFetchJson(url, opts = {}, timeoutMs = 8000) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const resp = await fetch(url, Object.assign({}, opts, ctrl ? { signal: ctrl.signal } : {}));
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, status: resp.status, data };
+  } catch (e) {
+    return { ok: false, status: 0, error: e.name === "AbortError" ? "连接超时" : "无法连接服务器" };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function syncNow(reason = "auto") {
+  if (syncInFlight) return false;
+  if (syncCfg.mode === "none") {
+    renderSettingsSyncStatus();
+    return false;
+  }
+  syncInFlight = true;
+  if (syncRuntime.conn !== "connected") syncRuntime.conn = "connecting";
+  syncRuntime.dataStatus = "syncing";
+  syncRuntime.errorMsg = "";
+  renderSettingsSyncStatus();
+
+  try {
+    if (syncCfg.mode === "cloud") {
+      if (!syncCfg.cloudUrl || !syncCfg.token) {
+        syncRuntime.conn = "offline";
+        syncRuntime.dataStatus = "local";
+        return false;
+      }
+      const base = normalizeBaseUrl(syncCfg.cloudUrl);
+      const headers = { "Content-Type": "application/json", "Authorization": "Bearer " + syncCfg.token };
+
+      // 1. Pull latest from cloud if we haven't pulled yet or triggered by remote SSE
+      if (reason === "sse" || reason === "init" || !syncRuntime.dirty) {
+        const pull = await syncFetchJson(base + "/api/sync/pull", { headers });
+        if (!pull.ok) {
+          if (pull.status === 401) {
+            syncRuntime.conn = "error";
+            syncRuntime.dataStatus = "error";
+            syncRuntime.errorMsg = "登录已过期，请重新登录";
+            return false;
+          }
+          throw new Error(pull.error || pull.data?.error || "拉取失败");
+        }
+        syncRuntime.conn = "connected";
+        const rRev = Number(pull.data.rev || 0);
+        if (pull.data.state && Object.keys(pull.data.state).length) {
+          const changed = applyRemoteStateSafely(pull.data.state);
+          syncCfg.lastRev = Math.max(syncCfg.lastRev || 0, rRev);
+          if (changed && typeof rebuildCurrentQueue === "function" && reason === "sse") {
+            buildBottomCarousel();
+            rebuildCurrentQueue(false);
+            showKeyToast("已自动同步其他设备的最新进度", "ok");
+          }
+        }
+        // If cloud is empty (rev 0) or local has unsynced edits, push now!
+        if (rRev === 0 || syncRuntime.dirty || reason === "manual") {
+          const push = await syncFetchJson(base + "/api/sync/push", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              baseRev: syncCfg.lastRev || 0,
+              deviceId: syncCfg.deviceId,
+              state: buildSyncStatePayload(),
+            }),
+          });
+          if (!push.ok) throw new Error(push.error || push.data?.error || "上传失败");
+          syncCfg.lastRev = Number(push.data.rev || syncCfg.lastRev);
+          if (push.data.merged && push.data.state) {
+            applyRemoteStateSafely(push.data.state);
+          }
+        }
+      } else {
+        // Push local changes directly (server auto-merges if baseRev is behind!)
+        const push = await syncFetchJson(base + "/api/sync/push", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            baseRev: syncCfg.lastRev || 0,
+            deviceId: syncCfg.deviceId,
+            state: buildSyncStatePayload(),
+          }),
+        });
+        if (!push.ok) throw new Error(push.error || push.data?.error || "上传失败");
+        syncRuntime.conn = "connected";
+        syncCfg.lastRev = Number(push.data.rev || syncCfg.lastRev);
+        if (push.data.merged && push.data.state) {
+          applyRemoteStateSafely(push.data.state);
+        }
+      }
+
+      syncRuntime.dirty = false;
+      syncRuntime.dataStatus = "synced";
+      syncCfg.lastSyncAt = Date.now();
+      saveSyncCfg();
+      if (reason === "manual") showKeyToast("云端数据双向同步完成！", "ok");
+      return true;
+    }
+
+    if (syncCfg.mode === "lan") {
+      const base = normalizeBaseUrl(syncCfg.lanUrl);
+      if (!base) return false;
+      const push = await syncFetchJson(base + "/api/sync/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceId: syncCfg.deviceId,
+          state: buildSyncStatePayload(),
+        }),
+      }, 5000);
+      if (!push.ok || !push.data.ok) {
+        throw new Error(push.error || push.data?.error || "请确认电脑已打开叮卡且在同一 Wi-Fi");
+      }
+      syncRuntime.conn = "connected";
+      syncCfg.lastRev = Number(push.data.rev || syncCfg.lastRev);
+      if (push.data.state && Object.keys(push.data.state).length) {
+        const changed = applyRemoteStateSafely(push.data.state);
+        if (changed && typeof rebuildCurrentQueue === "function" && (reason === "sse" || reason === "manual")) {
+          buildBottomCarousel();
+          rebuildCurrentQueue(false);
+        }
+      }
+      syncRuntime.dirty = false;
+      syncRuntime.dataStatus = "synced";
+      syncCfg.lastSyncAt = Date.now();
+      saveSyncCfg();
+      if (reason === "manual") showKeyToast("局域网双向同步完成！", "ok");
+      return true;
+    }
+  } catch (e) {
+    syncRuntime.conn = "error";
+    syncRuntime.dataStatus = "error";
+    syncRuntime.errorMsg = e.message || "网络异常";
+    if (reason === "manual") showKeyToast("同步失败：" + syncRuntime.errorMsg, "no");
+    return false;
+  } finally {
+    syncInFlight = false;
+    renderSettingsSyncStatus();
+  }
+}
+
+/* ==================== REAL-TIME SSE STREAM (CLOUD + LAN + DESKTOP SELF-LISTEN) ==================== */
+function stopRealtimeStream() {
+  if (syncEventSource) {
+    try { syncEventSource.close(); } catch (e) {}
+    syncEventSource = null;
+  }
+  clearTimeout(syncReconnectTimer);
+}
+
+function startRealtimeStream() {
+  stopRealtimeStream();
+  if (typeof EventSource === "undefined") return;
+
+  let sseUrl = "";
+  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl && syncCfg.token) {
+    sseUrl = normalizeBaseUrl(syncCfg.cloudUrl) + "/api/sync/events?token=" + encodeURIComponent(syncCfg.token);
+  } else if (syncCfg.mode === "lan" && syncCfg.lanUrl) {
+    sseUrl = normalizeBaseUrl(syncCfg.lanUrl) + "/api/sync/events";
+  } else {
+    return;
+  }
+
+  try {
+    const es = new EventSource(sseUrl);
+    syncEventSource = es;
+    es.addEventListener("ready", () => {
+      syncRuntime.conn = "connected";
+      renderSettingsSyncStatus();
+    });
+    es.addEventListener("sync", ev => {
+      try {
+        const msg = JSON.parse(ev.data || "{}");
+        if (msg.deviceId && msg.deviceId === syncCfg.deviceId) return;
+        syncNow("sse");
+      } catch (e) {}
+    });
+    es.onerror = () => {
+      if (syncEventSource !== es) return;
+      try { es.close(); } catch (e) {}
+      syncEventSource = null;
+      syncRuntime.conn = "error";
+      if (syncRuntime.dirty) syncRuntime.dataStatus = "pending";
+      renderSettingsSyncStatus();
+      clearTimeout(syncReconnectTimer);
+      syncReconnectTimer = setTimeout(() => {
+        if (syncCfg.mode !== "none") startRealtimeStream();
+      }, 6000);
+    };
+  } catch (e) {}
+}
+
+function startDesktopLocalLanListener() {
+  if (!SERVER_MODE || typeof EventSource === "undefined" || localDesktopSse) return;
+  try {
+    const es = new EventSource("/api/sync/events");
+    localDesktopSse = es;
+    es.addEventListener("sync", async ev => {
+      try {
+        const msg = JSON.parse(ev.data || "{}");
+        if (msg.deviceId && msg.deviceId === syncCfg.deviceId) return;
+        const r = await fetch("/api/progress", { cache: "no-store" });
+        if (r.ok) {
+          const disk = await r.json();
+          const changed = applyRemoteStateSafely(disk);
+          if (changed && typeof rebuildCurrentQueue === "function") {
+            buildBottomCarousel();
+            rebuildCurrentQueue(false);
+            showKeyToast("已实时收到手机端局域网同步进度！", "ok");
+          }
+        }
+      } catch (e) {}
+    });
+  } catch (e) {}
+}
+
+/* Called by app.js saveState() */
+window.onLocalStateSaved = function () {
+  if (syncCfg.mode === "none") return;
+  syncRuntime.dirty = true;
+  if (syncRuntime.dataStatus !== "syncing") {
+    syncRuntime.dataStatus = "pending";
+    renderSettingsSyncStatus();
+  }
+  clearTimeout(syncPushTimer);
+  syncPushTimer = setTimeout(() => { syncNow("push"); }, 900);
+};
+
+/* Called by app.js boot() after initPersistence() */
+window.initSyncEngine = async function () {
+  loadSyncCfg();
+  if (SERVER_MODE) startDesktopLocalLanListener();
+  if (syncCfg.mode === "cloud" && syncCfg.cloudUrl && syncCfg.token) {
+    renderSettingsSyncStatus();
+    await syncNow("init");
+    startRealtimeStream();
+  } else if (syncCfg.mode === "lan" && syncCfg.lanUrl) {
+    renderSettingsSyncStatus();
+    await syncNow("init");
+    startRealtimeStream();
+  } else {
+    renderSettingsSyncStatus();
+  }
+};
+
+window.addEventListener("online", () => {
+  if (syncCfg.mode !== "none") {
+    syncNow("auto");
+    startRealtimeStream();
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && syncCfg.mode !== "none") {
+    syncNow("auto");
+  }
+});
+
+/* ==================== UNIFIED SYNC CENTER MODAL UI ==================== */
+function openSyncModal(defaultTab) {
+  closeSettings();
+  if (defaultTab) syncRuntime.activeTab = defaultTab;
+  else if (syncCfg.mode === "lan") syncRuntime.activeTab = "lan";
+  else syncRuntime.activeTab = "cloud";
+  renderSyncModalBody();
+  document.getElementById("syncModal").classList.add("open");
+}
+
+function closeSyncModal() {
+  document.getElementById("syncModal").classList.remove("open");
+}
+
+function switchSyncTab(tab) {
+  syncRuntime.activeTab = tab;
+  renderSyncModalBody();
+}
+
+function setSyncMsg(text, cls = "muted") {
+  const el = document.getElementById("syncModalMsg");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "sync-msg " + cls;
+}
+
+function renderSyncModalBody() {
+  const box = document.getElementById("syncModalBody");
+  if (!box) return;
+  const tab = syncRuntime.activeTab;
+  const tabsHtml = `
+    <div class="sync-tabs">
+      <button class="sync-tab ${tab==='cloud'?'active':''}" onclick="switchSyncTab('cloud')">☁️ 云端账号实时同步</button>
+      <button class="sync-tab ${tab==='lan'?'active':''}" onclick="switchSyncTab('lan')">📶 局域网直连（免网页）</button>
+    </div>`;
+
+  if (tab === "cloud") {
+    const loggedIn = !!(syncCfg.token && syncCfg.user);
+    if (loggedIn) {
+      const vm = getSyncStatusViewModel();
+      box.innerHTML = tabsHtml + `
+        <div class="sync-box">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+            <div class="sync-avatar" style="background:${esc(vm.avatarColor)};width:38px;height:38px;font-size:15px">${esc(vm.avatarText)}</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:800;font-size:14px">${esc(syncCfg.user.nickname)} <span style="font-weight:500;color:var(--muted)">@${esc(syncCfg.user.username)}</span></div>
+              <div style="font-size:12px;color:var(--muted);word-break:break-all">${esc(syncCfg.cloudUrl)}</div>
+            </div>
+            <span class="sync-live-pill ${syncRuntime.conn==='connected'?'':(syncRuntime.conn==='error'?'err':'warn')}">
+              ${syncRuntime.conn==='connected'?'已连接':(syncRuntime.conn==='error'?'连接失败':'连接中')}
+            </span>
+          </div>
+          <div style="font-size:12.5px;color:var(--muted)">${esc(vm.line2)}</div>
+        </div>
+        <div id="syncModalMsg" class="sync-msg muted"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="primary-btn" style="flex:1;margin:0" onclick="syncNow('manual')">↻ 立即双向同步</button>
+          <button class="pill-btn" style="padding:8px 13px;color:var(--red);border-color:var(--red)" onclick="cloudLogout()">退出登录</button>
+        </div>`;
+    } else {
+      const isReg = syncRuntime.authMode === "register";
+      box.innerHTML = tabsHtml + `
+        <div class="sync-field">
+          <label>云端服务器地址（自建阿里云/腾讯云/Docker 均可）</label>
+          <div style="display:flex;gap:6px">
+            <input id="inCloudUrl" class="sync-input" placeholder="例如 https://sync.xxx.com 或 http://IP:18770" value="${esc(syncCfg.cloudUrl || '')}">
+            <button class="pill-btn" style="white-space:nowrap;padding:0 11px" onclick="testCloudServer()">测试连接</button>
+          </div>
+        </div>
+        <div class="sync-field">
+          <label>用户名（3–24 位字母/数字/下划线）</label>
+          <input id="inAuthUser" class="sync-input" autocomplete="username" placeholder="例如 yuan2027">
+        </div>
+        ${isReg ? `
+        <div class="sync-field">
+          <label>昵称（可选，用于显示头像）</label>
+          <input id="inAuthNick" class="sync-input" placeholder="例如 袁同学">
+        </div>` : ""}
+        <div class="sync-field">
+          <label>密码（至少 6 位）</label>
+          <input id="inAuthPass" type="password" class="sync-input" autocomplete="${isReg?'new-password':'current-password'}" placeholder="请输入密码">
+        </div>
+        <div id="syncModalMsg" class="sync-msg muted">提示：部署 server/dingdeck_server.py 到任意小服务器即可接入跨网实时同步。</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <button class="primary-btn" style="flex:1;margin:0" onclick="submitCloudAuth()">${isReg ? "注册并开启云同步" : "登录并实时同步"}</button>
+          <button class="pill-btn" style="padding:8px 12px" onclick="syncRuntime.authMode='${isReg?'login':'register'}';renderSyncModalBody()">${isReg ? "已有账号？去登录" : "没有账号？去注册"}</button>
+        </div>`;
+    }
+  } else {
+    // LAN Direct Sync Tab
+    if (SERVER_MODE && !ANDROID_MODE) {
+      const lanBase = (LAN_URL || "").replace(/\/index\.html.*$/i, "");
+      box.innerHTML = tabsHtml + `
+        <div class="sync-box">
+          <div style="font-weight:800;margin-bottom:4px">本机电脑局域网同步服务已启动</div>
+          <div style="color:var(--muted);margin-bottom:8px">
+            手机与电脑连在同一个 Wi-Fi 时，直接打开<b>手机叮卡 App → 设置 → 局域网直连</b>，点击「自动发现电脑」或填入下方地址，<b>无需打开手机浏览器</b>即可与电脑实时双向同步！
+          </div>
+          <div style="background:var(--card);border:1px solid var(--border);border-radius:9px;padding:9px 11px;font-family:Consolas,monospace;font-size:14.5px;font-weight:800;color:var(--primary);word-break:break-all;text-align:center">${esc(lanBase || LAN_URL)}</div>
+          <div style="display:flex;gap:8px;margin-top:9px">
+            <button class="primary-btn" style="flex:1;margin:0" onclick="copyTextGeneric('${esc(lanBase || LAN_URL)}','已复制局域网直连地址！')">复制 App 直连地址</button>
+            <button class="pill-btn" style="padding:8px 11px" onclick="copyTextGeneric('${esc(LAN_URL)}','已复制手机浏览器网址！')">复制网页版地址</button>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.55">
+          • 电脑端已自动开启 <b>UDP 同网发现 (18769)</b> 与 <b>SSE 实时接收</b>，手机一刷词电脑进度条立刻跟着走。
+        </div>`;
+    } else {
+      const isLanOn = syncCfg.mode === "lan" && !!syncCfg.lanUrl;
+      box.innerHTML = tabsHtml + `
+        <div class="sync-box">
+          <div style="font-weight:800;margin-bottom:4px">同 Wi-Fi 电脑直连（无需开手机浏览器）</div>
+          <div style="color:var(--muted)">
+            确保电脑已打开叮卡桌面版且手机与电脑在同一 Wi-Fi 下，点击下方自动发现或填入电脑地址，手机 App 即可在后台与电脑双向同步进度。
+          </div>
+        </div>
+        <div class="sync-field">
+          <label>电脑局域网地址</label>
+          <div style="display:flex;gap:6px">
+            <input id="inLanUrl" class="sync-input" placeholder="例如 http://10.52.200.222:18765" value="${esc(syncCfg.lanUrl || '')}">
+            ${ANDROID_MODE ? `<button class="pill-btn" style="white-space:nowrap;padding:0 11px" onclick="discoverLanDesktop()">🔍 自动发现</button>` : ""}
+          </div>
+        </div>
+        <div id="syncModalMsg" class="sync-msg muted">${isLanOn ? "当前已配置局域网直连：" + esc(syncCfg.lanUrl) : ""}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="primary-btn" style="flex:1;margin:0" onclick="connectLanDesktop()">连接电脑并立即同步</button>
+          ${isLanOn ? `<button class="pill-btn" style="padding:8px 12px;color:var(--red);border-color:var(--red)" onclick="disconnectSync()">断开局域网</button>` : ""}
+        </div>`;
+    }
+  }
+}
+
+function copyTextGeneric(txt, toast) {
+  if (!txt) return;
+  if (ANDROID_MODE && typeof window.AndroidBridge.copyText === "function") {
+    window.AndroidBridge.copyText(txt);
+    showKeyToast(toast || "已复制", "ok");
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt).then(() => showKeyToast(toast || "已复制", "ok"));
+  } else {
+    alert(txt);
+  }
+}
+
+async function testCloudServer() {
+  const raw = document.getElementById("inCloudUrl")?.value || "";
+  const base = normalizeBaseUrl(raw);
+  if (!base) { setSyncMsg("请先填写云端服务器地址", "err"); return; }
+  setSyncMsg("正在探测服务器连通性…", "muted");
+  const r = await syncFetchJson(base + "/api/health", {}, 5000);
+  if (r.ok && r.data && r.data.ok) {
+    syncCfg.cloudUrl = base;
+    saveSyncCfg();
+    setSyncMsg(`✓ 连接成功！服务：${r.data.service || 'DingDeck'} v${r.data.version || ''}`, "ok");
+  } else {
+    setSyncMsg(`✕ 连接失败（${r.error || '请检查地址、端口及防火墙放行'}）`, "err");
+  }
+}
+
+async function submitCloudAuth() {
+  const base = normalizeBaseUrl(document.getElementById("inCloudUrl")?.value || "");
+  const username = (document.getElementById("inAuthUser")?.value || "").trim();
+  const password = document.getElementById("inAuthPass")?.value || "";
+  const nickname = (document.getElementById("inAuthNick")?.value || "").trim();
+  if (!base) { setSyncMsg("请先填写云端服务器地址", "err"); return; }
+  if (!username || !password) { setSyncMsg("请输入用户名和密码", "err"); return; }
+
+  const endpoint = syncRuntime.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+  setSyncMsg(syncRuntime.authMode === "register" ? "正在注册账号…" : "正在登录…", "muted");
+  const r = await syncFetchJson(base + endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password, nickname }),
+  }, 8000);
+  if (!r.ok || !r.data || !r.data.ok) {
+    setSyncMsg("✕ " + (r.data?.error || r.error || "操作失败"), "err");
+    return;
+  }
+  syncCfg.mode = "cloud";
+  syncCfg.cloudUrl = base;
+  syncCfg.token = r.data.token;
+  syncCfg.user = r.data.user;
+  syncCfg.lastRev = Number(r.data.rev || 0);
+  saveSyncCfg();
+  syncRuntime.conn = "connected";
+  await syncNow("manual");
+  startRealtimeStream();
+  renderSyncModalBody();
+}
+
+function cloudLogout() {
+  if (!confirm("确定退出当前云端账号吗？（本机已有进度会完整保留）")) return;
+  stopRealtimeStream();
+  syncCfg.mode = "none";
+  syncCfg.token = "";
+  syncCfg.user = null;
+  syncCfg.lastRev = 0;
+  saveSyncCfg();
+  syncRuntime.conn = "offline";
+  syncRuntime.dataStatus = "local";
+  syncRuntime.dirty = false;
+  renderSettingsSyncStatus();
+  renderSyncModalBody();
+  showKeyToast("已退出云端账号", "");
+}
+
+function discoverLanDesktop() {
+  if (!ANDROID_MODE || typeof window.AndroidBridge.discoverLanHostAsync !== "function") {
+    setSyncMsg("当前环境不支持 UDP 自动发现，请手动填入电脑显示的局域网地址。", "muted");
+    return;
+  }
+  setSyncMsg("🔍 正在扫描同 Wi-Fi 下的叮卡电脑端…", "muted");
+  window.AndroidBridge.discoverLanHostAsync();
+}
+
+window.__onLanDiscovered = function (jsonStr) {
+  if (!jsonStr) {
+    setSyncMsg("未自动发现电脑（请确认电脑已打开叮卡且防火墙未拦截局域网 UDP 18769，也可直接手填 IP）。", "err");
+    return;
+  }
+  try {
+    const info = JSON.parse(jsonStr);
+    const inp = document.getElementById("inLanUrl");
+    if (inp && info.url) inp.value = info.url;
+    syncCfg.lanHost = info.host || info.ip || "";
+    setSyncMsg(`✓ 已发现电脑：${info.host || ""}（${info.url}），正在自动连接…`, "ok");
+    connectLanDesktop();
+  } catch (e) {
+    setSyncMsg("发现结果解析失败，请手动输入地址。", "err");
+  }
+};
+
+async function connectLanDesktop() {
+  const base = normalizeBaseUrl(document.getElementById("inLanUrl")?.value || "");
+  if (!base) { setSyncMsg("请填写电脑局域网地址，例如 http://10.52.200.222:18765", "err"); return; }
+  setSyncMsg("正在连接电脑端…", "muted");
+  const ping = await syncFetchJson(base + "/api/sync/ping", {}, 4500);
+  if (!ping.ok || !ping.data || !ping.data.ok) {
+    syncCfg.mode = "lan";
+    syncCfg.lanUrl = base;
+    saveSyncCfg();
+    syncRuntime.conn = "error";
+    syncRuntime.dataStatus = "error";
+    syncRuntime.errorMsg = ping.error || "连接失败";
+    renderSettingsSyncStatus();
+    setSyncMsg("✕ 连接失败：请确认电脑已打开叮卡且与手机连接同一 Wi-Fi（并放行 Windows 防火墙）", "err");
+    return;
+  }
+  syncCfg.mode = "lan";
+  syncCfg.lanUrl = base;
+  syncCfg.lanHost = ping.data.host || ping.data.lan_ip || "";
+  saveSyncCfg();
+  syncRuntime.conn = "connected";
+  await syncNow("manual");
+  startRealtimeStream();
+  setSyncMsg(`✓ 已连接电脑「${syncCfg.lanHost}」并完成双向同步！`, "ok");
+  renderSettingsSyncStatus();
+}
+
+function disconnectSync() {
+  stopRealtimeStream();
+  syncCfg.mode = "none";
+  saveSyncCfg();
+  syncRuntime.conn = "offline";
+  syncRuntime.dataStatus = "local";
+  syncRuntime.dirty = false;
+  renderSettingsSyncStatus();
+  renderSyncModalBody();
+  showKeyToast("已断开局域网同步", "");
+}

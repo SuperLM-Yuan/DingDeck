@@ -146,6 +146,7 @@ function showKeyToast(text, cls) {
 let state = {
   subject: "cet6",
   uiStyle: "card", // 'card' | 'immersive'
+  onlineCustomBg: true,
   dark: false,
   sfx: true,
   volKey: true,
@@ -262,7 +263,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "onlineCustomBg", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -341,6 +342,8 @@ function applyVisualPrefs() {
   document.body.classList.toggle("immersive", state.uiStyle === "immersive");
   const selStyle = document.getElementById("selUiStyle");
   if (selStyle) selStyle.value = state.uiStyle || "card";
+  const btnOcb = document.getElementById("btnOnlineCustomBg");
+  if (btnOcb) btnOcb.textContent = state.onlineCustomBg !== false ? "已开启" : "已关闭";
   document.getElementById("btnTheme").textContent = state.dark ? "日间" : "夜间";
   document.getElementById("btnSfx").textContent = state.sfx ? "音效开" : "静音";
   const dt = document.getElementById("deskBtnTheme");
@@ -428,14 +431,17 @@ function saveState() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
   if (ANDROID_MODE) {
     try { window.AndroidBridge.saveProgress(JSON.stringify(state)); } catch (e) {}
+    if (typeof window.onLocalStateSaved === "function") window.onLocalStateSaved();
     return;
   }
   if (SERVER_MODE) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state) }).catch(() => {});
+      const payload = (typeof buildSyncStatePayload === "function") ? buildSyncStatePayload() : state;
+      fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => {});
     }, 200);
   }
+  if (typeof window.onLocalStateSaved === "function") window.onLocalStateSaved();
 }
 
 async function loadSubjectData(id) {
@@ -1451,6 +1457,7 @@ function renderVocabSubject(data) {
 
   const st = document.getElementById("stage");
   applyMobileLayoutVars(st);
+  st.classList.toggle("imm-desk-vocab-stage", ui.mode === "card" && (queue.length > 0 || historyCursor >= 0));
   if (ui.mode === "reading") {
     if (!activeReadingPaper) activeReadingPaper = buildReadingExamPaper(data, tab, filtered, prog);
     st.innerHTML = renderReadingExamHtml(activeReadingPaper);
@@ -1709,6 +1716,7 @@ function renderQuizSubject(data, pickedKey) {
       </div>` : ""}`;
 
   const st = document.getElementById("stage");
+  st.classList.remove("imm-desk-vocab-stage");
   if (ui.view === "cheatsheet") {
     document.getElementById("progWrap").style.display = "none";
     st.innerHTML = `<div class="cheat-box">${renderMd(data.cheatsheet_md || "暂无速查表")}</div>`;
@@ -1815,6 +1823,12 @@ function changeUiStyle(style) {
   renderCurrentSubject();
   showKeyToast(state.uiStyle === "immersive" ? "已开启电影级沉浸视觉模式" : "已切回经典极简卡片风", "ok");
 }
+function toggleOnlineCustomBg() {
+  state.onlineCustomBg = (state.onlineCustomBg === false);
+  applyVisualPrefs();
+  saveState();
+  showKeyToast(state.onlineCustomBg ? "自定义词库未命中时将自动联网补图" : "已关闭自定义词库联网补图（纯离线）", "");
+}
 function toggleSfx() { state.sfx = !state.sfx; applyVisualPrefs(); saveState(); if (state.sfx) playSfx("ok"); }
 function toggleVolKey() {
   state.volKey = !state.volKey;
@@ -1833,10 +1847,13 @@ function changeDaily(v) {
   saveState();
   if (isVocabSubject()) rebuildCurrentQueue(false);
 }
-function openSettings() { document.getElementById("settingsModal").classList.add("open"); }
+function openSettings() {
+  if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
+  document.getElementById("settingsModal").classList.add("open");
+}
 function closeSettings() { document.getElementById("settingsModal").classList.remove("open"); }
-function openLanModal() { document.getElementById("lanUrlBox").textContent = LAN_URL; document.getElementById("lanModal").classList.add("open"); }
-function closeLanModal() { document.getElementById("lanModal").classList.remove("open"); }
+function openLanModal() { if (typeof openSyncModal === "function") openSyncModal("lan"); }
+function closeLanModal() { if (typeof closeSyncModal === "function") closeSyncModal(); }
 function copyLanUrl() { if (navigator.clipboard) navigator.clipboard.writeText(LAN_URL).then(() => alert("网址已复制！")); }
 
 function resetSubjectProgress() {
@@ -2182,4 +2199,5 @@ function deleteCustomDeck(id) {
   await initPersistence();
   buildBottomCarousel();
   await switchSubject(state.subject || "cet6", true, true);
+  if (typeof window.initSyncEngine === "function") window.initSyncEngine();
 })();

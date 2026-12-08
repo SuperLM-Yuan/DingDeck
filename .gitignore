@@ -20,6 +20,18 @@ user_progress.json
 *.keystore
 *.local.properties
 .env
+.jwt_secret
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Heavy visual scene packs & archives (host via GitHub Releases / Cloud Server, not Git!)
+word_scenes/
+web/word_scenes/
+server/data/
+server/word_scenes/
+*.zip
 
 # IDE & OS clutter
 .vscode/

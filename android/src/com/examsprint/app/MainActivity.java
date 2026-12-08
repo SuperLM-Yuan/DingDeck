@@ -36,6 +36,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -558,6 +561,52 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             } catch (Exception ignored) {
             }
             return "";
+        }
+
+        @JavascriptInterface
+        public void discoverLanHostAsync() {
+            sfxExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String foundJson = "";
+                    DatagramSocket sock = null;
+                    try {
+                        sock = new DatagramSocket();
+                        sock.setBroadcast(true);
+                        sock.setSoTimeout(1500);
+                        byte[] probe = "DINGDECK_DISCOVER".getBytes(StandardCharsets.UTF_8);
+                        DatagramPacket pkt = new DatagramPacket(
+                                probe, probe.length, InetAddress.getByName("255.255.255.255"), 18769
+                        );
+                        sock.send(pkt);
+                        byte[] buf = new byte[1024];
+                        DatagramPacket resp = new DatagramPacket(buf, buf.length);
+                        sock.receive(resp);
+                        foundJson = new String(resp.getData(), 0, resp.getLength(), StandardCharsets.UTF_8);
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (sock != null) {
+                            try { sock.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                    final String safeJson = foundJson
+                            .replace("\\", "\\\\")
+                            .replace("'", "\\'")
+                            .replace("\n", "")
+                            .replace("\r", "");
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (webView != null) {
+                                webView.evaluateJavascript(
+                                        "window.__onLanDiscovered && window.__onLanDiscovered('" + safeJson + "');",
+                                        null
+                                );
+                            }
+                        }
+                    });
+                }
+            });
         }
 
         @JavascriptInterface
