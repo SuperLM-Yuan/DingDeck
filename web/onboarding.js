@@ -151,9 +151,26 @@ function getOnboardingSteps() {
   ];
 }
 
+function hasAnyStudyHistory() {
+  try {
+    for (const k of Object.keys(state.vocabProg || {})) {
+      const p = state.vocabProg[k];
+      if (p && (Object.keys(p.mastered || {}).length > 0 || Object.keys(p.wrong || {}).length > 0)) return true;
+    }
+    for (const k of Object.keys(state.quizProg || {})) {
+      const q = state.quizProg[k];
+      if (q && (Object.keys(q.done || {}).length > 0 || Object.keys(q.wrong || {}).length > 0)) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 function maybeStartFirstLaunchOnboarding() {
   try {
-    if (localStorage.getItem(ONBOARDING_KEY) === "1" || state.onboardingDone) return;
+    if (localStorage.getItem(ONBOARDING_KEY) === "1" || state.onboardingDone || hasAnyStudyHistory()) {
+      if (!state.onboardingDone) { state.onboardingDone = true; }
+      return;
+    }
   } catch (e) {}
   setTimeout(() => startOnboardingGuide(false), 500);
 }
@@ -199,9 +216,14 @@ function finishOnboardingGuide() {
     ov.setAttribute("aria-hidden", "true");
   }
   try { localStorage.setItem(ONBOARDING_KEY, "1"); } catch (e) {}
-  if (!state.onboardingDone) {
-    state.onboardingDone = true;
-    saveState();
+  state.onboardingDone = true;
+  saveState();
+  // Immediately flush to desktop disk so closing right after tutorial never loses onboardingDone!
+  if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) {
+    try {
+      const payload = (typeof buildSyncStatePayload === "function") ? buildSyncStatePayload() : state;
+      fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => {});
+    } catch (e) {}
   }
   playSfx("ok");
   showKeyToast("交互引导完成，开始高效冲刺吧！", "ok");

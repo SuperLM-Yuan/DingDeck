@@ -149,6 +149,7 @@ let state = {
   uiStyle: "card", // 'card' | 'immersive'
   autoFocusMode: true, // Desktop: auto-collapse surrounding rails & scale up study stage upon first rating/answer
   onlineCustomBg: true,
+  onboardingDone: false,
   dark: false,
   sfx: true,
   volKey: true,
@@ -265,7 +266,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -345,15 +346,20 @@ async function initPersistence() {
   applyVisualPrefs();
 }
 
+function setSwitchUI(id, isOn) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.toggle("on", !!isOn);
+  el.setAttribute("aria-checked", isOn ? "true" : "false");
+}
+
 function applyVisualPrefs() {
   document.body.classList.toggle("dark", !!state.dark);
   document.body.classList.toggle("immersive", state.uiStyle === "immersive");
   const selStyle = document.getElementById("selUiStyle");
   if (selStyle) selStyle.value = state.uiStyle || "card";
-  const btnOcb = document.getElementById("btnOnlineCustomBg");
-  if (btnOcb) btnOcb.textContent = state.onlineCustomBg !== false ? "已开启" : "已关闭";
-  const btnAf = document.getElementById("btnAutoFocus");
-  if (btnAf) btnAf.textContent = state.autoFocusMode !== false ? "已开启" : "已关闭";
+  setSwitchUI("btnOnlineCustomBg", state.onlineCustomBg !== false);
+  setSwitchUI("btnAutoFocus", state.autoFocusMode !== false);
   const rowAf = document.getElementById("rowAutoFocus");
   if (rowAf) rowAf.style.display = ANDROID_MODE ? "none" : "flex";
   document.getElementById("btnTheme").textContent = state.dark ? "日间" : "夜间";
@@ -362,11 +368,11 @@ function applyVisualPrefs() {
   if (dt) dt.textContent = state.dark ? "日间" : "夜间";
   const ds = document.getElementById("deskBtnSfx");
   if (ds) ds.textContent = state.sfx ? "音效开" : "静音";
-  document.getElementById("btnSfxSet").textContent = state.sfx ? "已开启" : "已关闭";
-  document.getElementById("btnVolKey").textContent = state.volKey ? "已开启" : "已关闭";
+  setSwitchUI("btnSfxSet", !!state.sfx);
+  setSwitchUI("btnVolKey", !!state.volKey);
   syncDailySelectUI();
   document.getElementById("selAccent").value = state.accent || "en-US";
-  document.getElementById("btnAutoSpeak").textContent = state.autoSpeak ? "已开启" : "已关闭";
+  setSwitchUI("btnAutoSpeak", !!state.autoSpeak);
   syncVolumeUI(state.volume ?? 75);
 }
 

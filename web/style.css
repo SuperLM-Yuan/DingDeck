@@ -416,24 +416,116 @@ body.dark .subj-card.active .sc-pill { color: #0F172A; }
 }
 body.dark .primary-btn { color: #0F172A; }
 .modal-bg {
-  position: fixed; inset: 0; background: rgba(0,0,0,.48);
+  position: fixed; inset: 0; background: rgba(10, 15, 28, 0.50);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   display: none; align-items: center; justify-content: center; padding: 16px; z-index: 99;
 }
 .modal-bg.open { display: flex; }
 .modal {
-  background: var(--card); color: var(--text); border-radius: 18px;
-  width: 100%; max-width: 440px; padding: 18px; box-shadow: var(--shadow);
-  max-height: 88vh; overflow-y: auto;
+  background: var(--card); color: var(--text); border-radius: 22px;
+  width: 100%; max-width: 460px; padding: 20px;
+  border: 1px solid var(--border);
+  box-shadow: 0 24px 64px rgba(10, 20, 40, 0.28);
+  max-height: 86vh; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.45) transparent;
+}
+.modal::-webkit-scrollbar, .set-sheet-body::-webkit-scrollbar { width: 6px; }
+.modal::-webkit-scrollbar-track, .set-sheet-body::-webkit-scrollbar-track { background: transparent; margin: 14px 0; }
+.modal::-webkit-scrollbar-thumb, .set-sheet-body::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.40); border-radius: 99px;
+}
+.modal::-webkit-scrollbar-thumb:hover, .set-sheet-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.65);
 }
 .modal h3 { margin: 0 0 12px; font-size: 17px; }
+
+/* Apple-Grade Framed Settings Sheet: 4 Uniform 22px Rounded Corners, Inner Scrollbar Never Clips Border! */
+.modal.settings-sheet {
+  max-width: 496px; padding: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.set-sheet-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px 13px; flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+.set-sheet-hdr h3 { margin: 0; font-size: 17px; font-weight: 850; letter-spacing: -0.2px; }
+.set-close-x {
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; cursor: pointer; transition: all .15s;
+}
+.set-close-x:hover { color: var(--text); border-color: var(--primary); background: var(--primary-soft); }
+.set-sheet-body {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 14px 20px 18px;
+  scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.45) transparent;
+}
+.set-sheet-ftr {
+  display: flex; justify-content: flex-end; align-items: center;
+  padding: 11px 20px 13px; flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+body.immersive .set-sheet-ftr { background: transparent; }
+
+.set-group-lbl {
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.4px;
+  color: var(--muted); margin: 14px 4px 6px; text-transform: uppercase;
+}
+.set-group {
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 15px; overflow: hidden;
+}
+body.immersive .set-group { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.13); }
+
 .set-row {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; gap: 10px;
+  padding: 11px 14px; border-bottom: 1px solid var(--border);
+  font-size: 13.5px; gap: 14px;
 }
-.set-row select, .set-row button {
-  border: 1px solid var(--border); background: var(--bg); color: var(--text);
-  border-radius: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
+.set-group .set-row:last-child { border-bottom: none; }
+.set-meta { flex: 1; min-width: 0; }
+.set-title { font-size: 13.5px; font-weight: 700; color: var(--text); line-height: 1.35; }
+.set-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
+
+.set-row select {
+  flex-shrink: 0; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  border-radius: 9px; padding: 6px 10px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; outline: none;
 }
+.set-row select:focus { border-color: var(--primary); }
+.set-pill-btn {
+  flex-shrink: 0; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  border-radius: 9px; padding: 6px 12px; font-size: 12.5px; font-weight: 700;
+  cursor: pointer; transition: all .15s ease;
+}
+.set-pill-btn:hover { border-color: var(--primary); color: var(--primary); }
+.set-pill-btn.accent { background: var(--primary-soft); color: var(--primary); border-color: rgba(31,78,121,0.32); }
+.set-pill-btn.solid { background: var(--primary); color: #fff; border-color: var(--primary); }
+.set-pill-btn.danger { color: var(--red); border-color: rgba(239,68,68,0.35); background: var(--red-soft); }
+
+/* Silky iOS/macOS Sliding Toggle Switch */
+.ios-switch {
+  position: relative; flex-shrink: 0;
+  width: 44px; height: 25px; border-radius: 999px;
+  border: none; padding: 0; cursor: pointer;
+  background: #CBD5E1;
+  transition: background .22s ease;
+}
+body.dark .ios-switch, body.immersive .ios-switch { background: rgba(255,255,255,0.22); }
+.ios-switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px;
+  width: 19px; height: 19px; border-radius: 50%;
+  background: #FFFFFF; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+  transition: transform .22s cubic-bezier(.22, 1, .36, 1);
+}
+.ios-switch.on, body.dark .ios-switch.on, body.immersive .ios-switch.on { background: #22C55E; }
+.ios-switch.on::after { transform: translateX(19px); }
+@media (min-width: 960px) { #rowLayoutEdit { display: none !important; } }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
 /* ==================== BASE SHELL DEFAULTS (MOBILE < 960px) ==================== */

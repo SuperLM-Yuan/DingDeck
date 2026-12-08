@@ -165,100 +165,158 @@
   </aside>
 </div>
 
-<!-- Settings Modal -->
+<!-- Settings Modal (Apple-Grade Framed Sheet with 4 Uniform Rounded Corners) -->
 <div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
-  <div class="modal">
-    <h3>计划设置与个性化</h3>
-    <!-- Account & Sync Status Row (Avatar + Connection/Login Status + Newline Data Sync Status) -->
-    <div class="sync-status-card" id="settingsSyncCard" onclick="openSyncModal()"></div>
-    <div class="set-row">
-      <span>界面风格（极简卡片 / 电影级沉浸视觉）</span>
-      <select id="selUiStyle" onchange="changeUiStyle(this.value)">
-        <option value="card">经典卡片风</option>
-        <option value="immersive">电影沉浸风（视觉记忆）</option>
-      </select>
+  <div class="modal settings-sheet">
+    <div class="set-sheet-hdr">
+      <h3>计划设置与个性化</h3>
+      <button class="set-close-x" onclick="closeSettings()" aria-label="关闭">✕</button>
     </div>
-    <div class="set-row">
-      <div>
-        <div>官方高清视觉资源包（一词一图）</div>
-        <div id="lblVisualPackStat" style="font-size:11.5px;color:var(--muted);margin-top:2px">未下载（当前使用轻量内置图库）</div>
+    <div class="set-sheet-body">
+      <!-- Account & Sync Status Row -->
+      <div class="sync-status-card" id="settingsSyncCard" onclick="openSyncModal()"></div>
+
+      <div class="set-group-lbl">外观与沉浸体验</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">界面风格</div>
+            <div class="set-sub">极简卡片风或电影级沉浸视觉记忆</div>
+          </div>
+          <select id="selUiStyle" onchange="changeUiStyle(this.value)">
+            <option value="card">经典卡片风</option>
+            <option value="immersive">电影沉浸风</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">官方高清视觉资源包</div>
+            <div class="set-sub" id="lblVisualPackStat">未下载（当前使用轻量内置图库）</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="closeSettings();openVisualPackModal(false)">下载/管理</button>
+        </div>
+        <div class="set-row" id="rowAutoFocus">
+          <div class="set-meta">
+            <div class="set-title">自动进入专注沉浸模式</div>
+            <div class="set-sub">刷词或刷题时自动收起四周栏并放大中心区</div>
+          </div>
+          <button class="ios-switch on" id="btnAutoFocus" role="switch" aria-checked="true" onclick="toggleAutoFocus()"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">自定义词库联网补图</div>
+            <div class="set-sub">官方词库未命中时自动拉取在线背景图</div>
+          </div>
+          <button class="ios-switch on" id="btnOnlineCustomBg" role="switch" aria-checked="true" onclick="toggleOnlineCustomBg()"></button>
+        </div>
+        <div class="set-row" id="rowLayoutEdit">
+          <div class="set-meta">
+            <div class="set-title">自定义手机主页布局</div>
+            <div class="set-sub">自由拖移底部三键高度与上一词位置</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="startLayoutEdit()">调整布局</button>
+        </div>
       </div>
-      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="closeSettings();openVisualPackModal(false)">下载/管理</button>
-    </div>
-    <div class="set-row" id="rowAutoFocus">
-      <span>自动进入专注沉浸模式（刷词/刷题时自动收起四周栏）</span>
-      <button id="btnAutoFocus" onclick="toggleAutoFocus()">已开启</button>
-    </div>
-    <div class="set-row">
-      <span>自定义词库联网补图（官方词库未命中时）</span>
-      <button id="btnOnlineCustomBg" onclick="toggleOnlineCustomBg()">已开启</button>
-    </div>
-    <div class="set-row" id="rowLayoutEdit">
-      <span>自定义手机主页布局（拖移三键与上一词位置）</span>
-      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="startLayoutEdit()">调整布局</button>
-    </div>
-    <div class="set-row">
-      <span>导入自定义单词表（支持 AI 一键转换）</span>
-      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="closeSettings();openImportDeckModal()">导入词表</button>
-    </div>
-    <div class="set-row" style="flex-wrap:wrap">
-      <span>每天新词量（隔天自动复前一天）</span>
-      <select id="selDaily" onchange="onDailySelectChange(this.value)">
-        <option value="10">10 词/天</option>
-        <option value="50">50 词/天</option>
-        <option value="100">100 词/天</option>
-        <option value="150">150 词/天</option>
-        <option value="200">200 词/天（推荐）</option>
-        <option value="250">250 词/天</option>
-        <option value="custom" id="optCustomDaily">自定义词数...</option>
-      </select>
-      <div id="customDailyRow" style="display:none;width:100%;margin-top:8px;gap:6px;align-items:center;justify-content:flex-end">
-        <input type="number" id="customDailyIn" min="5" max="1000" inputmode="numeric" placeholder="输入 5–1000 之间的词数" style="flex:1;max-width:190px;border:1.5px solid var(--primary);border-radius:8px;padding:5px 9px;font-size:13px;background:var(--bg);color:var(--text);outline:none">
-        <button style="background:var(--primary);color:#fff;border-color:var(--primary);font-weight:700" onclick="applyCustomDaily()">确定</button>
+
+      <div class="set-group-lbl">词库计划与语音音效</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">导入自定义单词表</div>
+            <div class="set-sub">支持 AI 一键转换任意词表为叮卡格式</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="closeSettings();openImportDeckModal()">导入词表</button>
+        </div>
+        <div class="set-row" style="flex-wrap:wrap">
+          <div class="set-meta">
+            <div class="set-title">每天新词量</div>
+            <div class="set-sub">隔天自动安排复习前一天已学新词</div>
+          </div>
+          <select id="selDaily" onchange="onDailySelectChange(this.value)">
+            <option value="10">10 词/天</option>
+            <option value="50">50 词/天</option>
+            <option value="100">100 词/天</option>
+            <option value="150">150 词/天</option>
+            <option value="200">200 词/天（推荐）</option>
+            <option value="250">250 词/天</option>
+            <option value="custom" id="optCustomDaily">自定义词数...</option>
+          </select>
+          <div id="customDailyRow" style="display:none;width:100%;margin-top:8px;gap:6px;align-items:center;justify-content:flex-end">
+            <input type="number" id="customDailyIn" min="5" max="1000" inputmode="numeric" placeholder="输入 5–1000 之间的词数" style="flex:1;max-width:190px;border:1.5px solid var(--primary);border-radius:9px;padding:6px 10px;font-size:13px;background:var(--card);color:var(--text);outline:none">
+            <button class="set-pill-btn solid" onclick="applyCustomDaily()">确定</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">按键节奏音效</div>
+            <div class="set-sub">秒懂清脆叮声、模糊双音与错词提醒</div>
+          </div>
+          <button class="ios-switch on" id="btnSfxSet" role="switch" aria-checked="true" onclick="toggleSfx()"></button>
+        </div>
+        <div class="set-row" id="rowVolKey">
+          <div class="set-meta">
+            <div class="set-title">音量键单手盲刷</div>
+            <div class="set-sub">下键 1/2/3 标难易 · 上键 1展/2隐/3上词</div>
+          </div>
+          <button class="ios-switch on" id="btnVolKey" role="switch" aria-checked="true" onclick="toggleVolKey()"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">背词自动英文朗读</div>
+            <div class="set-sub">切到新词时自动播放标准英文发音</div>
+          </div>
+          <button class="ios-switch on" id="btnAutoSpeak" role="switch" aria-checked="true" onclick="toggleAutoSpeak()"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">英文朗读口音</div>
+            <div class="set-sub">切换美式英语或英式英语朗读引擎</div>
+          </div>
+          <select id="selAccent" onchange="changeAccent(this.value)">
+            <option value="en-US">美式 (en-US)</option>
+            <option value="en-GB">英式 (en-GB)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="set-group-lbl">数据管理与帮助</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">打乱当前待刷队列</div>
+            <div class="set-sub">随机重排当前未刷完词条的出场顺序</div>
+          </div>
+          <button class="set-pill-btn" onclick="shuffleCurrentQueue();closeSettings()">立即乱序</button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">全科进度备份与恢复</div>
+            <div class="set-sub">导出或导入 JSON 格式学习进度档案</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="set-pill-btn" onclick="exportProgress()">导出</button>
+            <button class="set-pill-btn" onclick="triggerImportProgress()">恢复</button>
+          </div>
+          <input type="file" id="importFile" accept=".json" style="display:none" onchange="importProgress(event)">
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">新手交互引导教程</div>
+            <div class="set-sub">重温聚光灯按键盲刷与核心功能演示</div>
+          </div>
+          <button class="set-pill-btn" onclick="startOnboardingGuide(true)">重新查看</button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title" style="color:var(--red)">重置当前学科进度</div>
+            <div class="set-sub">清空当前学科的已掌握记录与错词本</div>
+          </div>
+          <button class="set-pill-btn danger" onclick="resetSubjectProgress()">重置本学科</button>
+        </div>
       </div>
     </div>
-    <div class="set-row">
-      <span>按键节奏音效（叮/双音/警音）</span>
-      <button id="btnSfxSet" onclick="toggleSfx()">已开启</button>
-    </div>
-    <div class="set-row" id="rowVolKey">
-      <span>音量键盲刷（下1/2/3标难易 · 上1展/2隐/3上词）</span>
-      <button id="btnVolKey" onclick="toggleVolKey()">已开启</button>
-    </div>
-    <div class="set-row">
-      <span>背词自动英文朗读</span>
-      <button id="btnAutoSpeak" onclick="toggleAutoSpeak()">已开启</button>
-    </div>
-    <div class="set-row">
-      <span>英文朗读口音</span>
-      <select id="selAccent" onchange="changeAccent(this.value)">
-        <option value="en-US">美式英语 (en-US)</option>
-        <option value="en-GB">英式英语 (en-GB)</option>
-      </select>
-    </div>
-    <div class="set-row">
-      <span>打乱当前待刷队列顺序</span>
-      <button onclick="shuffleCurrentQueue();closeSettings()">立即乱序</button>
-    </div>
-    <div class="set-row">
-      <span>导出全科进度备份（JSON）</span>
-      <button onclick="exportProgress()">导出备份</button>
-    </div>
-    <div class="set-row">
-      <span>恢复进度备份（导入JSON）</span>
-      <button onclick="triggerImportProgress()">导入恢复</button>
-      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importProgress(event)">
-    </div>
-    <div class="set-row">
-      <span>新手功能引导教程（按键盲刷与同步演示）</span>
-      <button onclick="startOnboardingGuide(true)">重新查看</button>
-    </div>
-    <div class="set-row">
-      <span style="color:var(--red)">重置当前学科学习进度</span>
-      <button style="color:var(--red)" onclick="resetSubjectProgress()">重置本学科</button>
-    </div>
-    <div style="text-align:right;margin-top:14px">
-      <button class="primary-btn" onclick="closeSettings()">完成</button>
+    <div class="set-sheet-ftr">
+      <button class="primary-btn" style="margin:0;padding:8px 24px;border-radius:11px" onclick="closeSettings()">完成</button>
     </div>
   </div>
 </div>
