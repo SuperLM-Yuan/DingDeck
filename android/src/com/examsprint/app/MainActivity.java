@@ -54,9 +54,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private AudioTrack activeTrack;
     private short[] pcmOk, pcmMid, pcmNo, pcmFlip;
 
-    // 音量下键单/双/三击识别状态机（320ms 连击判定窗口，三击立即触发零等待）
+    // 音量下键 & 音量上键 单/双/三击识别状态机（320ms 连击判定窗口，三击立即触发零等待）
     private volatile boolean volumeKeyEnabled = true;
     private int volDownTapCount = 0;
+    private int volUpTapCount = 0;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable volDownCommitRunnable = new Runnable() {
         @Override
@@ -66,6 +67,19 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             if (count > 0 && webView != null) {
                 webView.evaluateJavascript(
                         "window.__onVolumeDownTap && window.__onVolumeDownTap(" + count + ");",
+                        null
+                );
+            }
+        }
+    };
+    private final Runnable volUpCommitRunnable = new Runnable() {
+        @Override
+        public void run() {
+            final int count = volUpTapCount;
+            volUpTapCount = 0;
+            if (count > 0 && webView != null) {
+                webView.evaluateJavascript(
+                        "window.__onVolumeUpTap && window.__onVolumeUpTap(" + count + ");",
                         null
                 );
             }
@@ -183,8 +197,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             if (code == KeyEvent.KEYCODE_VOLUME_UP) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                    if (webView != null) {
-                        webView.evaluateJavascript("window.__onVolumeUpTap && window.__onVolumeUpTap();", null);
+                    volUpTapCount++;
+                    mainHandler.removeCallbacks(volUpCommitRunnable);
+                    if (volUpTapCount >= 3) {
+                        // 三击立即回看上一词，零延迟！
+                        mainHandler.post(volUpCommitRunnable);
+                    } else {
+                        mainHandler.postDelayed(volUpCommitRunnable, 320L);
                     }
                 }
                 return true;
@@ -383,6 +402,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacks(volDownCommitRunnable);
+        mainHandler.removeCallbacks(volUpCommitRunnable);
         sfxExecutor.shutdownNow();
         if (tts != null) {
             try {
@@ -461,6 +481,36 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         @JavascriptInterface
         public void setVolumeKeyEnabled(boolean enabled) {
             volumeKeyEnabled = enabled;
+        }
+
+        @JavascriptInterface
+        public int getMediaVolume() {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return 70;
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                if (max <= 0) return 70;
+                return Math.round(cur * 100f / max);
+            } catch (Exception ignored) {
+                return 70;
+            }
+        }
+
+        @JavascriptInterface
+        public int setMediaVolume(int pct) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return pct;
+                int clamped = Math.max(0, Math.min(100, pct));
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                if (max <= 0) return clamped;
+                int target = Math.round(clamped * max / 100f);
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+                return Math.round(target * 100f / max);
+            } catch (Exception ignored) {
+                return pct;
+            }
         }
 
         @JavascriptInterface

@@ -1,0 +1,472 @@
+/* DingDeck (叮卡) — Authentic CET-6 Style Post-Group Reading Comprehension Engine
+ * Generates Section A (Banked Cloze 选词填空) + Section C (Careful Reading 仔细阅读)
+ * Strictly weighted: 不认识 (Wrong) >> 模糊 (Fuzzy) > 秒懂 (Mastered)
+ */
+let activeReadingPaper = null;
+let activeBlankIdx = 0;
+
+function pickWeightedReadingWords(filtered, prog) {
+  const wrong = [], fuzzy = [], ok = [];
+  filtered.forEach(item => {
+    if (!item || !item.w) return;
+    if (prog.wrong[item.uid]) wrong.push(item);
+    else if (prog.fuzzy[item.uid]) fuzzy.push(item);
+    else ok.push(item);
+  });
+  function shuf(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  return { wrong: shuf(wrong), fuzzy: shuf(fuzzy), ok: shuf(ok) };
+}
+
+function getSentenceForWord(item) {
+  if (item.ex && item.ex.trim().length > 12) return item.ex.trim();
+  const w = item.w.trim();
+  return `Recent studies highlight the practical importance of ${w} in modern society.`;
+}
+
+function getCnForWord(item) {
+  if (item.ex_cn && item.ex_cn.trim().length > 4) return item.ex_cn.trim();
+  return `近期研究强调了“${item.m}”在现代社会中的实际意义。`;
+}
+
+function blankTargetInSentence(sentence, word) {
+  const base = String(word || "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!base) return null;
+  const stem = base.length > 4 && /[ey]$/i.test(base) ? base.slice(0, -1) : base;
+  try {
+    const re = new RegExp(`\\b(${base}[a-z]*|${stem}[a-z]{1,4})\\b`, "i");
+    const m = sentence.match(re);
+    if (!m) return null;
+    return {
+      matchedForm: m[1],
+      before: sentence.slice(0, m.index),
+      after: sentence.slice(m.index + m[0].length),
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+function buildReadingExamPaper(data, tab, filtered, prog) {
+  const { wrong, fuzzy, ok } = pickWeightedReadingWords(filtered, prog);
+  const allPool = [...wrong, ...fuzzy, ...ok];
+  if (allPool.length < 6) return null;
+
+  // Assign priority tier tag for transparent feedback
+  const tierOf = (item) => prog.wrong[item.uid] ? "no" : (prog.fuzzy[item.uid] ? "mid" : "ok");
+
+  // 1. Pick words for Section C (Careful Reading, 5 pivot questions) FIRST — prioritize 不认识!
+  const secCWords = [];
+  const usedUids = new Set();
+  for (const item of [...wrong, ...fuzzy, ...ok]) {
+    if (secCWords.length >= 5) break;
+    if (item.ex && !usedUids.has(item.uid)) {
+      usedUids.add(item.uid);
+      secCWords.push(item);
+    }
+  }
+  while (secCWords.length < 5 && secCWords.length < allPool.length) {
+    const cand = allPool.find(x => !usedUids.has(x.uid));
+    if (!cand) break;
+    usedUids.add(cand.uid);
+    secCWords.push(cand);
+  }
+
+  // 2. Pick words for Section A (Banked Cloze, up to 8 blanks) — prioritize remaining 不认识 > 模糊 > 秒懂
+  //    If wrong/fuzzy pool is small, allow reusing top wrong words in Section A too so they get double reinforcement!
+  const secAItems = [];
+  const secASeen = new Set();
+  const secACandidates = [
+    ...wrong.filter(x => !usedUids.has(x.uid)),
+    ...fuzzy.filter(x => !usedUids.has(x.uid)),
+    ...wrong,
+    ...fuzzy,
+    ...ok.filter(x => !usedUids.has(x.uid)),
+    ...ok,
+  ];
+  for (const item of secACandidates) {
+    if (secAItems.length >= 8) break;
+    if (secASeen.has(item.uid)) continue;
+    const sent = getSentenceForWord(item);
+    const hit = blankTargetInSentence(sent, item.w);
+    if (hit) {
+      secASeen.add(item.uid);
+      secAItems.push({
+        qnum: 26 + secAItems.length,
+        item,
+        tier: tierOf(item),
+        sentence: sent,
+        cn: getCnForWord(item),
+        matchedForm: hit.matchedForm,
+        before: hit.before,
+        after: hit.after,
+      });
+    }
+  }
+
+  // Build Section A Word Bank (all blank answers + 4 distractors from fuzzy/wrong/ok -> up to 12 choices A-L)
+  const bankWords = secAItems.map(b => ({ word: b.matchedForm, base: b.item.w, pos: formatPos(b.item), mean: b.item.m, uid: b.item.uid }));
+  const bankFormSet = new Set(bankWords.map(x => x.word.toLowerCase()));
+  const bankBaseSet = new Set(bankWords.map(x => x.base.toLowerCase()));
+  for (const cand of [...fuzzy, ...wrong, ...ok]) {
+    if (bankWords.length >= Math.min(12, secAItems.length + 4)) break;
+    const lw = cand.w.toLowerCase();
+    if (!bankFormSet.has(lw) && !bankBaseSet.has(lw)) {
+      bankFormSet.add(lw);
+      bankBaseSet.add(lw);
+      bankWords.push({ word: cand.w, base: cand.w, pos: formatPos(cand), mean: cand.m, uid: cand.uid });
+    }
+  }
+  for (let i = bankWords.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [bankWords[i], bankWords[j]] = [bankWords[j], bankWords[i]];
+  }
+  const LETTERS = "ABCDEFGHIJKLMNO";
+  bankWords.forEach((b, idx) => { b.letter = LETTERS[idx]; });
+  secAItems.forEach(b => {
+    const hit = bankWords.find(bw => bw.word.toLowerCase() === b.matchedForm.toLowerCase());
+    b.ansLetter = hit ? hit.letter : "A";
+  });
+
+  // Cohesive CET-6 academic paragraph connectors for Section A
+  const connectorsA = [
+    "", "In recent years, ", "Moreover, ", "At the same time, ",
+    "", "However, observers point out a further challenge: ", "Consequently, ", "Ultimately, "
+  ];
+  const secAParagraphs = [[], []];
+  secAItems.forEach((b, idx) => {
+    const pIdx = idx < Math.ceil(secAItems.length / 2) ? 0 : 1;
+    let lead = connectorsA[idx] || "";
+    let beforeTxt = b.before;
+    if (lead && beforeTxt && /^[A-Z][a-z]/.test(beforeTxt)) {
+      beforeTxt = beforeTxt[0].toLowerCase() + beforeTxt.slice(1);
+    }
+    secAParagraphs[pIdx].push({ idx, qnum: b.qnum, lead, before: beforeTxt, after: b.after });
+  });
+
+  // 3. Build Section C (Careful Reading, Passage One + Questions 46 to 50)
+  //    Group sentences into 3 clean CET-6 paragraphs and build comprehension questions that hinge on each pivot word!
+  const secCConnectors = [
+    "Contemporary scholars have closely examined how society adapts to rapid structural shifts. ",
+    "In addition, empirical evidence reinforces this view from another angle: ",
+    "Equally important is the practical impact observed across institutions. ",
+    "Nevertheless, critics caution that overlooking key details can carry hidden costs. ",
+    "Looking ahead, experts generally agree on one decisive takeaway: "
+  ];
+
+  const secCParagraphs = [];
+  const secCQuestions = [];
+  const distractorPool = [...wrong, ...fuzzy, ...ok];
+
+  secCWords.forEach((item, idx) => {
+    const sent = getSentenceForWord(item);
+    const cn = getCnForWord(item);
+    const tier = tierOf(item);
+    const lead = secCConnectors[idx] || "";
+    const paraNum = idx < 2 ? 1 : (idx < 4 ? 2 : 3);
+
+    if (!secCParagraphs[paraNum - 1]) secCParagraphs[paraNum - 1] = [];
+    secCParagraphs[paraNum - 1].push({ lead, sent, word: item.w, qnum: 46 + idx });
+
+    // Build 3 high-quality distractors from other words in the group
+    const others = distractorPool.filter(x => x.uid !== item.uid && x.m !== item.m);
+    const picks = [];
+    const seenM = new Set([item.m, cn]);
+    for (let guard = 0; picks.length < 3 && guard < 180 && others.length; guard++) {
+      const c = others[Math.floor(Math.random() * others.length)];
+      if (idx % 2 === 0) {
+        // Meaning-in-context comprehension question -> distractors use other words' exam Chinese meanings
+        if (!seenM.has(c.m)) { seenM.add(c.m); picks.push({ text: `${formatPos(c)} ${c.m}`, ok: false }); }
+      } else {
+        // Sentence-comprehension paraphrase question -> distractors use other words' authentic sentences' Chinese meanings!
+        const cCn = getCnForWord(c);
+        if (!seenM.has(cCn)) { seenM.add(cCn); picks.push({ text: cCn, ok: false }); }
+      }
+    }
+
+    let stem = "";
+    if (idx % 2 === 0) {
+      stem = `${46 + idx}. What does the word "<u>${esc(item.w)}</u>" in Paragraph ${paraNum} most likely mean in this context?`;
+      picks.push({ text: `${formatPos(item)} ${item.m}`, ok: true });
+    } else {
+      stem = `${46 + idx}. Based on the key sentence containing "<u>${esc(item.w)}</u>" in Paragraph ${paraNum}, which statement accurately reflects the author's point?`;
+      picks.push({ text: cn, ok: true });
+    }
+    for (let i = picks.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [picks[i], picks[j]] = [picks[j], picks[i]];
+    }
+    const ansIdx = picks.findIndex(p => p.ok);
+    secCQuestions.push({
+      qnum: 46 + idx,
+      paraNum,
+      item,
+      tier,
+      stem,
+      options: picks.map((p, oi) => ({ letter: ["A", "B", "C", "D"][oi], text: p.text, ok: p.ok })),
+      ansLetter: ["A", "B", "C", "D"][ansIdx],
+      sent,
+      cn,
+    });
+  });
+
+  // Compute composition counts for transparent badge display
+  const testedAll = [...secAItems.map(x => x.tier), ...secCQuestions.map(x => x.tier)];
+  const stats = {
+    no: testedAll.filter(t => t === "no").length,
+    mid: testedAll.filter(t => t === "mid").length,
+    ok: testedAll.filter(t => t === "ok").length,
+  };
+
+  return {
+    subjectName: data.name,
+    tabTitle: tab.title,
+    secAItems,
+    secAParagraphs,
+    bankWords,
+    secCParagraphs,
+    secCQuestions,
+    stats,
+    wrongWords: wrong.slice(0, 15).map(x => x.w),
+    fuzzyWords: fuzzy.slice(0, 12).map(x => x.w),
+    answersA: {},   // qnum -> letter
+    answersC: {},   // qnum -> letter
+    submitted: false,
+  };
+}
+
+function startGroupReadingExam(forceNew) {
+  const data = DATA_CACHE[state.subject];
+  if (!data || !isVocabSubject()) return;
+  const prog = state.vocabProg[state.subject];
+  const { tab, filtered } = getVocabFiltered(data);
+  if (forceNew || !activeReadingPaper || activeReadingPaper.tabTitle !== tab.title || activeReadingPaper.subjectName !== data.name) {
+    activeReadingPaper = buildReadingExamPaper(data, tab, filtered, prog);
+    activeBlankIdx = 0;
+  }
+  state.vocabUI[state.subject].mode = "reading";
+  saveState();
+  renderCurrentSubject();
+}
+
+function selectReadingBlank(idx) {
+  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+  const b = activeReadingPaper.secAItems[idx];
+  if (!b) return;
+  // Tapping an already-filled active blank clears it; otherwise activates it
+  if (activeBlankIdx === idx && activeReadingPaper.answersA[b.qnum]) {
+    delete activeReadingPaper.answersA[b.qnum];
+    playSfx("flip");
+  } else {
+    activeBlankIdx = idx;
+    playSfx("flip");
+  }
+  renderCurrentSubject();
+}
+
+function pickBankWord(letter) {
+  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+  const items = activeReadingPaper.secAItems;
+  if (!items.length) return;
+  if (activeBlankIdx < 0 || activeBlankIdx >= items.length) activeBlankIdx = 0;
+  const target = items[activeBlankIdx];
+  // If this letter was used in another blank, move it cleanly
+  for (const k of Object.keys(activeReadingPaper.answersA)) {
+    if (activeReadingPaper.answersA[k] === letter) delete activeReadingPaper.answersA[k];
+  }
+  activeReadingPaper.answersA[target.qnum] = letter;
+  playSfx("flip");
+  haptic(10);
+  // Auto-advance cursor to next unfilled blank
+  const nextEmpty = items.findIndex((it, i) => i > activeBlankIdx && !activeReadingPaper.answersA[it.qnum]);
+  if (nextEmpty >= 0) activeBlankIdx = nextEmpty;
+  else {
+    const anyEmpty = items.findIndex(it => !activeReadingPaper.answersA[it.qnum]);
+    if (anyEmpty >= 0) activeBlankIdx = anyEmpty;
+  }
+  renderCurrentSubject();
+}
+
+function pickReadingChoice(qnum, letter) {
+  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+  activeReadingPaper.answersC[qnum] = letter;
+  playSfx("flip");
+  haptic(10);
+  renderCurrentSubject();
+}
+
+function submitReadingExam() {
+  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+  activeReadingPaper.submitted = true;
+  const prog = state.vocabProg[state.subject];
+  let right = 0, total = activeReadingPaper.secAItems.length + activeReadingPaper.secCQuestions.length;
+  activeReadingPaper.secAItems.forEach(b => {
+    if (activeReadingPaper.answersA[b.qnum] === b.ansLetter) right++;
+    else prog.wrong[b.item.uid] = 1;
+  });
+  activeReadingPaper.secCQuestions.forEach(q => {
+    if (activeReadingPaper.answersC[q.qnum] === q.ansLetter) right++;
+    else prog.wrong[q.item.uid] = 1;
+  });
+  activeReadingPaper.score = { right, total, pct: total ? Math.round(right * 100 / total) : 0 };
+  playSfx(activeReadingPaper.score.pct >= 70 ? "ok" : "mid");
+  haptic(25);
+  saveState();
+  renderCurrentSubject();
+  const sc = document.querySelector(".stage-scroll");
+  if (sc) sc.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function copyAiReadingPrompt() {
+  if (!activeReadingPaper) return;
+  const noList = activeReadingPaper.wrongWords.join(", ") || "（暂无）";
+  const midList = activeReadingPaper.fuzzyWords.join(", ") || "（暂无）";
+  const prompt = `请你仿照大学英语六级（CET-6）真题 Part III Reading Comprehension 的出题风格，为我创作一套包含「Section A 选词填空（8空+12词库）」和「Section C 仔细阅读（1篇短文+5道四选一选择题）」的英语阅读巩固卷：\n1. 重点考察以下【不认识单词】（务必放在决定句意与解题的关键理解点，不认识就无法做对题目）：${noList}\n2. 次重点融入以下【模糊单词】：${midList}\n3. 文末附标准答案、中文逐段译文与重点词汇语境精析。`;
+  if (ANDROID_MODE && typeof window.AndroidBridge.copyText === "function") {
+    window.AndroidBridge.copyText(prompt);
+    showKeyToast("已复制 AI 定制阅读指令！", "ok");
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(prompt).then(() => showKeyToast("已复制 AI 定制阅读指令！", "ok"));
+  } else {
+    alert(prompt);
+  }
+}
+
+function renderReadingExamHtml(paper) {
+  if (!paper) {
+    return `<div class="done-box"><h2>词量不足，暂无法生成阅读卷</h2><p>请先背诵或切换到包含至少 6 个单词的词表分组。</p></div>`;
+  }
+  const usedLetters = new Set(Object.values(paper.answersA));
+  const sub = paper.submitted;
+
+  const scoreHtml = sub ? `
+    <div class="cet-score-banner">
+      <div class="cet-score-big">${paper.score.right} / ${paper.score.total}（${paper.score.pct}%）</div>
+      <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px">
+        本卷做错的词汇已自动加入「错词本」以便回炉强化！
+      </div>
+      <button class="primary-btn" onclick="startGroupReadingExam(true)">再出一套新阅读卷</button>
+      <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷卡</button>
+    </div>` : "";
+
+  const secAParaHtml = paper.secAParagraphs.map(para => {
+    if (!para.length) return "";
+    const body = para.map(seg => {
+      const b = paper.secAItems[seg.idx];
+      const picked = paper.answersA[b.qnum];
+      let cls = "cet-blank";
+      let label = `___${b.qnum}___`;
+      if (sub) {
+        const isOk = picked === b.ansLetter;
+        cls += isOk ? " ok" : " bad";
+        label = isOk ? `${b.qnum}. ${b.ansLetter}) ${b.matchedForm}` : `${b.qnum}. ${picked || "空"} → ${b.ansLetter}) ${b.matchedForm}`;
+      } else if (picked) {
+        const bw = paper.bankWords.find(x => x.letter === picked);
+        cls += (activeBlankIdx === seg.idx ? " active" : " filled");
+        label = `${b.qnum}. ${picked}) ${bw ? bw.word : ""}`;
+      } else if (activeBlankIdx === seg.idx) {
+        cls += " active";
+      }
+      return `${esc(seg.lead)}${esc(seg.before)}<span class="${cls}" onclick="selectReadingBlank(${seg.idx})">${esc(label)}</span>${esc(seg.after)}`;
+    }).join(" ");
+    return `<p>${body}</p>`;
+  }).join("");
+
+  const bankHtml = `
+    <div class="cet-bank">
+      ${paper.bankWords.map(bw => `
+        <div class="cet-bank-item ${!sub && usedLetters.has(bw.letter) ? 'used' : ''}" onclick="pickBankWord('${bw.letter}')">
+          <b>${bw.letter})</b>${esc(bw.word)}
+        </div>`).join("")}
+    </div>`;
+
+  const secAExpHtml = sub ? `
+    <div class="cet-exp" style="margin-bottom:14px">
+      <b>Section A 逐空词义精析：</b><br>
+      ${paper.secAItems.map(b => {
+        const ok = paper.answersA[b.qnum] === b.ansLetter;
+        const tTag = b.tier === "no" ? "【不认识重点】" : (b.tier === "mid" ? "【模糊巩固】" : "【已掌握】");
+        return `<div style="margin-top:5px"><b>${b.qnum}. ${b.ansLetter}) ${esc(b.matchedForm)}</b> ${ok ? "✅" : "❌"} <span style="color:var(--primary)">${tTag}</span> ${esc(formatPos(b.item))} ${esc(b.item.m)}<br><span style="color:var(--muted)">译：${esc(b.cn)}</span></div>`;
+      }).join("")}
+    </div>` : "";
+
+  const secCParaHtml = paper.secCParagraphs.map((para, pi) => {
+    if (!para || !para.length) return "";
+    const text = para.map(seg => {
+      const hi = highlightWordInEx(seg.sent, seg.word).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>');
+      return `${esc(seg.lead)}${hi}`;
+    }).join(" ");
+    return `<p><b>[P${pi + 1}]</b> ${text}</p>`;
+  }).join("");
+
+  const secCQHtml = paper.secCQuestions.map(q => {
+    const picked = paper.answersC[q.qnum];
+    const tierBadge = q.tier === "no" ? `<span class="badge wrong" style="margin-left:6px">重点·不认识词</span>`
+                    : (q.tier === "mid" ? `<span class="badge rev" style="margin-left:6px">强化·模糊词</span>` : "");
+    return `
+      <div class="cet-q-block">
+        <div class="cet-q-stem">${q.stem}${tierBadge}</div>
+        ${q.options.map(o => {
+          let cls = "cet-opt";
+          if (sub) {
+            if (o.ok) cls += " ok";
+            else if (picked === o.letter && !o.ok) cls += " bad";
+          } else if (picked === o.letter) cls += " sel";
+          return `<button class="${cls}" onclick="pickReadingChoice(${q.qnum}, '${o.letter}')"><b>${o.letter})</b> ${esc(o.text)}</button>`;
+        }).join("")}
+        ${sub ? `<div class="cet-exp">
+          <b>标准答案：${q.ansLetter}</b>（关键理解词：<b>${esc(q.item.w)}</b> ${esc(formatPos(q.item))} ${esc(q.item.m)}）<br>
+          <span style="color:var(--muted)">原句译文：${esc(q.cn)}</span>
+        </div>` : ""}
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="cet-paper">
+      <div class="cet-hdr">
+        <div class="cet-part">Part III &nbsp; Reading Comprehension</div>
+        <div class="cet-sub">${esc(paper.subjectName)} · ${esc(paper.tabTitle)} 专属巩固阅读卷（仿 CET-6 真题体例）</div>
+        <div class="cet-weight-bar">
+          <span class="badge wrong">不认识重点 ${paper.stats.no} 处</span>
+          <span class="badge rev">模糊强化 ${paper.stats.mid} 处</span>
+          <span class="badge new">已掌握串联 ${paper.stats.ok} 处</span>
+          <button class="pill-btn" style="padding:2px 9px;font-size:11px" onclick="copyAiReadingPrompt()">📋 复制 AI 定制阅读指令</button>
+        </div>
+      </div>
+
+      ${scoreHtml}
+
+      <div class="cet-sec-title">Section A &nbsp; Banked Cloze（选词填空 · 第 26–${25 + paper.secAItems.length} 题）</div>
+      <div class="cet-dir">
+        <b>Directions:</b> In this section, there is a passage with ${paper.secAItems.length} blanks. Select one word for each blank from the word bank below. Click any blank, then tap a choice letter (A–${paper.bankWords[paper.bankWords.length - 1]?.letter || "L"}) to fill it in.
+      </div>
+      <div class="cet-passage">${secAParaHtml}</div>
+      ${bankHtml}
+      ${secAExpHtml}
+
+      <div class="cet-sec-title">Section C &nbsp; Careful Reading（仔细阅读 · 第 46–${45 + paper.secCQuestions.length} 题）</div>
+      <div class="cet-dir">
+        <b>Directions:</b> Questions 46 to ${45 + paper.secCQuestions.length} are based on the following passage. Pay close attention to the highlighted pivot words — understanding them is the key to choosing the correct answer.
+      </div>
+      <div class="cet-passage">${secCParaHtml}</div>
+      ${secCQHtml}
+
+      ${!sub ? `
+        <div style="display:flex;gap:9px;margin-top:14px">
+          <button class="primary-btn" style="flex:1;padding:12px;margin:0;font-size:15px" onclick="submitReadingExam()">交卷并查看逐题精析</button>
+          <button class="pill-btn" style="padding:10px 14px" onclick="startGroupReadingExam(true)">换题</button>
+        </div>` : `
+        <div style="text-align:center;margin-top:12px">
+          <button class="primary-btn" onclick="startGroupReadingExam(true)">再出一套新阅读卷</button>
+          <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷词</button>
+        </div>`}
+    </div>`;
+}

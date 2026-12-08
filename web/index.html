@@ -5,13 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#FF7828">
-<title>叮卡 DingDeck｜真题高频闪卡 · 一按即「叮」的高效刷词刷题台</title>
+<title>叮卡 DingDeck｜真题词频降序 · 一按即「叮」的高效刷词刷题台</title>
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="key-toast" id="keyToast"></div>
+
+<!-- Floating Live Layout Edit Bar (shown only when customizing homepage layout) -->
+<div class="layout-edit-bar" id="layoutEditBar">
+  <div class="leb-title">自定义布局 · 上下拖动三键调位置</div>
+  <div class="leb-btns">
+    <button class="leb-btn" onclick="swapLayoutOrder()">⇅ 互换上下</button>
+    <button class="leb-btn" onclick="resetLayoutEdit()">重置</button>
+    <button class="leb-btn done" onclick="finishLayoutEdit()">✓ 完成</button>
+  </div>
+</div>
 
 <div class="workspace-shell">
   <!-- ==================== DESKTOP PRO LEFT SIDEBAR (>= 960px) ==================== -->
@@ -28,11 +38,20 @@
     </div>
 
     <div class="sb-scroll">
-      <div class="sb-section-lbl">学科工作台</div>
+      <div class="sb-section-row">
+        <span class="sb-section-lbl" style="padding:0;margin:0">学科与词库</span>
+        <button class="sb-add-btn" onclick="openImportDeckModal()" title="导入自定义词表">＋ 导入词表</button>
+      </div>
       <nav class="sb-nav" id="deskSubjNav"></nav>
 
       <div class="sb-section-lbl" id="deskPlanTitle">学习计划</div>
       <div class="sb-plan" id="deskPlanNav"></div>
+    </div>
+
+    <div class="sb-vol-wrap">
+      <span class="vol-ico">🔊</span>
+      <input type="range" class="vol-slider" id="deskVolSlider" min="0" max="100" value="75" oninput="onVolumeSliderInput(this.value)">
+      <span class="vol-pct" id="deskVolPct">75%</span>
     </div>
 
     <div class="sb-footer">
@@ -90,13 +109,23 @@
       </div>
     </div>
 
-    <!-- Mobile Bottom Slim Centered Snap-Carousel (< 960px) -->
+    <!-- Mobile Inline Volume Slider Strip (right above bottom subject bar!) -->
+    <div class="vol-strip mobile-only-block" id="mobileVolStrip">
+      <span class="vol-ico" onclick="toggleSfx()">🔊</span>
+      <input type="range" class="vol-slider" id="mobVolSlider" min="0" max="100" value="75" oninput="onVolumeSliderInput(this.value)">
+      <span class="vol-pct" id="mobVolPct">75%</span>
+    </div>
+
+    <!-- Mobile Bottom Slim Centered Snap-Carousel + Left "全部" Button (< 960px) -->
     <div class="bottom-carousel-wrap mobile-only-block">
       <div class="carousel-hdr">
         <span class="carousel-title">左右滑动切换学科 · 实时保存进度</span>
         <div class="carousel-dots" id="carouselDots"></div>
       </div>
-      <div class="subj-carousel" id="subjCarousel"></div>
+      <div class="carousel-row">
+        <button class="all-decks-btn" onclick="openAllDecksModal()">全部</button>
+        <div class="subj-carousel" id="subjCarousel"></div>
+      </div>
     </div>
   </main>
 
@@ -111,7 +140,15 @@
 <!-- Settings Modal -->
 <div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
   <div class="modal">
-    <h3>计划设置与按键节奏</h3>
+    <h3>计划设置与个性化</h3>
+    <div class="set-row" id="rowLayoutEdit">
+      <span>自定义手机主页布局（拖移三键与上一词位置）</span>
+      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="startLayoutEdit()">调整布局</button>
+    </div>
+    <div class="set-row">
+      <span>导入自定义单词表（支持 AI 一键转换）</span>
+      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="closeSettings();openImportDeckModal()">导入词表</button>
+    </div>
     <div class="set-row">
       <span>每天新词量（隔天自动复前一天）</span>
       <select id="selDaily" onchange="changeDaily(this.value)">
@@ -126,7 +163,7 @@
       <button id="btnSfxSet" onclick="toggleSfx()">已开启</button>
     </div>
     <div class="set-row" id="rowVolKey">
-      <span>音量下键快捷刷词（1秒懂/2模糊/3不认识）</span>
+      <span>音量键盲刷（下1/2/3标难易 · 上1展/2隐/3上词）</span>
       <button id="btnVolKey" onclick="toggleVolKey()">已开启</button>
     </div>
     <div class="set-row">
@@ -163,6 +200,66 @@
   </div>
 </div>
 
+<!-- All Decks & Subjects Overview Modal ("全部") -->
+<div class="modal-bg" id="allDecksModal" onclick="if(event.target===this)closeAllDecksModal()">
+  <div class="modal" style="max-width:480px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0">全部学科与词库</h3>
+      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openImportDeckModal()">＋ 导入自定义词表</button>
+    </div>
+    <div id="allDecksList" class="all-decks-list"></div>
+    <div style="text-align:right;margin-top:12px">
+      <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="closeAllDecksModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Custom Wordlist Importer + AI Prompt Guide Modal -->
+<div class="modal-bg" id="importDeckModal" onclick="if(event.target===this)closeImportDeckModal()">
+  <div class="modal" style="max-width:540px">
+    <h3 style="margin-bottom:6px">导入自定义词表（3 步极速录词）</h3>
+    <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;line-height:1.55">
+      无需手打格式！把你的任意词表（PDF、Excel、截图、笔记文本）发给任意 AI，用下方指令一键转成叮卡 JSON 即可自动录词，支持刷卡、音量键盲刷、四选一、扫词表与课后阅读卷！
+    </p>
+    <div class="guide-steps">
+      <div class="gs-item"><b>第 1 步</b>：把你的单词表发给任意 AI（DeepSeek / 豆包 / Kimi / ChatGPT / Gemini）</div>
+      <div class="gs-item"><b>第 2 步</b>：点击下方按钮复制「AI 格式转换指令」发给 AI，等待它输出 JSON 代码块</div>
+      <div class="gs-item"><b>第 3 步</b>：复制 AI 输出的 JSON 粘贴到下方输入框（或选择 `.json` 文件），点击「立即导入」</div>
+    </div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;margin:9px 0">
+      <button class="primary-btn" style="margin:0;flex:1;min-width:150px" onclick="copyAiDeckPrompt()">📋 一键复制 AI 转换指令</button>
+      <button class="pill-btn" style="padding:8px 12px" onclick="pasteDeckFromClipboard()">粘贴剪贴板</button>
+      <button class="pill-btn" style="padding:8px 12px" onclick="document.getElementById('importDeckFile').click()">选文件(.json)</button>
+      <input type="file" id="importDeckFile" accept=".json,.txt" style="display:none" onchange="onImportDeckFile(event)">
+    </div>
+    <details class="fmt-details">
+      <summary>查看标准 JSON 格式示例（供手动编写或核对）</summary>
+      <pre class="fmt-pre">{
+  "name": "雅思高频词200",
+  "meta": "自定义词表 · 词频降序",
+  "vocab": [
+    {
+      "r": 1,
+      "w": "mitigate",
+      "p": "v.",
+      "f": "高频",
+      "m": "缓和；减轻；缓解",
+      "c": "mitigate climate risks 缓解气候风险",
+      "ex": "Coastal wetlands help mitigate severe flood damage.",
+      "ex_cn": "滨海湿地有助于减轻严重的洪涝灾害。"
+    }
+  ]
+}</pre>
+    </details>
+    <textarea id="importDeckInput" class="deck-textarea" placeholder="在此粘贴 AI 输出的 JSON 文本（带 ```json 代码块标记也可以，会自动识别）..."></textarea>
+    <div id="importDeckErr" style="color:var(--red);font-size:12px;margin-top:4px;display:none"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
+      <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="closeImportDeckModal()">取消</button>
+      <button class="primary-btn" onclick="submitImportDeck()">立即导入并开始背词</button>
+    </div>
+  </div>
+</div>
+
 <!-- LAN Sync Modal (Desktop EXE mode) -->
 <div class="modal-bg" id="lanModal" onclick="if(event.target===this)closeLanModal()">
   <div class="modal" style="text-align:center">
@@ -178,6 +275,7 @@
 
 <script src="vendor/katex/katex.min.js"></script>
 <script src="vendor/katex/auto-render.min.js"></script>
+<script src="reading.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
