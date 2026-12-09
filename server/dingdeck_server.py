@@ -209,7 +209,28 @@ def smart_merge_states(server_st: dict, client_st: dict) -> dict:
             sub_d = dict((cur_p.get("dayDone") or {}).get(dk) or {})
             sub_d.update((inc_p.get("dayDone") or {}).get(dk) or {})
             dd_map[dk] = sub_d
-        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map}
+        h_map = {}
+        cur_h = cur_p.get("history") if isinstance(cur_p.get("history"), dict) else {}
+        inc_h = inc_p.get("history") if isinstance(inc_p.get("history"), dict) else {}
+        for dk in set(list(cur_h.keys()) + list(inc_h.keys())):
+            merged_h = []
+            seen_h = {}
+            for src_list in (cur_h.get(dk) or [], inc_h.get(dk) or []):
+                if not isinstance(src_list, list):
+                    continue
+                for e in src_list:
+                    if not isinstance(e, dict) or not e.get("uid"):
+                        continue
+                    uid = str(e["uid"])
+                    lvl = str(e.get("level") or "ok")
+                    if uid in seen_h:
+                        merged_h[seen_h[uid]] = {"uid": uid, "level": lvl}
+                    else:
+                        seen_h[uid] = len(merged_h)
+                        merged_h.append({"uid": uid, "level": lvl})
+            if merged_h:
+                h_map[dk] = merged_h[-2500:]
+        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map, "history": h_map}
     merged["vocabProg"] = vp_out
 
     # Merge quizProg monotonically

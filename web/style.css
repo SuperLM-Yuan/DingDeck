@@ -237,7 +237,7 @@ body.dark .seg button.active { color: #0F172A; }
   border: none; border-radius: 13px; padding: 12px 6px; font-size: 14.5px; font-weight: 700; cursor: pointer;
   transition: transform .08s, box-shadow .15s, background .15s, color .15s, opacity .15s;
 }
-.act-btn:active { transform: scale(0.96); }
+.act-btn:active, .act-btn.key-hit { transform: scale(0.955); filter: brightness(1.06); }
 .act-btn small { display: block; font-size: 10.5px; font-weight: 500; opacity: 0.85; margin-top: 2px; }
 .btn-no { background: var(--red-soft); color: var(--red); border: 1.5px solid rgba(217,56,58,.28); }
 .btn-mid { background: var(--orange-soft); color: var(--orange); border: 1.5px solid rgba(217,119,6,.28); }
@@ -270,6 +270,50 @@ body.dark .btn-no.chosen, body.dark .btn-mid.chosen, body.dark .btn-ok.chosen { 
 .hist-jump-btn {
   border: 1px solid var(--primary); background: var(--primary-soft); color: var(--primary);
   border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+/* Jump-to-Latest Action Bar (shown right below the 3 rating buttons whenever browsing past words, Mobile + Desktop!) */
+.back-latest-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; margin-top: 9px; padding: 10px 15px; border-radius: 13px;
+  border: 1.5px solid rgba(31, 78, 121, 0.28);
+  background: var(--primary-soft); color: var(--primary);
+  font-size: 13.5px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(31, 78, 121, 0.08);
+  transition: transform .14s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease;
+  animation: glassRise .22s cubic-bezier(.2,.9,.3,1);
+}
+.back-latest-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--primary);
+  box-shadow: 0 7px 18px rgba(31, 78, 121, 0.14);
+}
+.back-latest-btn:active { transform: scale(0.985); }
+.back-latest-btn .blb-main { display: inline-flex; align-items: center; gap: 6px; }
+.back-latest-btn .blb-meta {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 700; opacity: 0.84;
+}
+.back-latest-btn .blb-kbd { font-size: 10.5px; padding: 1px 6px; }
+body.dark .back-latest-btn {
+  border-color: rgba(96, 165, 250, 0.36);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+body.immersive .back-latest-btn {
+  background: rgba(56, 189, 248, 0.22);
+  color: #E0F2FE;
+  border-color: rgba(125, 211, 252, 0.48);
+  backdrop-filter: var(--imm-glass-blur); -webkit-backdrop-filter: var(--imm-glass-blur);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+body.immersive .back-latest-btn:hover {
+  background: rgba(56, 189, 248, 0.30);
+  border-color: rgba(186, 230, 253, 0.72);
+}
+body.immersive .back-latest-btn .blb-kbd {
+  background: rgba(255, 255, 255, 0.14);
+  color: #F8FAFC;
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: none;
 }
 .card.history-card { border-color: var(--primary); }
 .card.swiping { transition: none !important; user-select: none; }
@@ -619,6 +663,7 @@ body.dark .hold-next-btn { color: #0F172A; }
   .stage.layout-prev-top > .dock-spacer-top { order: 3; flex: var(--dock-top-grow, 0.42) 1 8px; }
   .stage.layout-prev-top > .dock,
   .stage.layout-prev-top > .hold-next-wrap { order: 4; margin-top: 0; }
+  .stage.layout-prev-top > .back-latest-btn { order: 4; margin-top: 8px; }
   .stage.layout-prev-top > .vol-hint-bar { order: 5; margin-top: 6px; }
   .stage.layout-prev-top > .dock-spacer-bot { order: 6; flex: var(--dock-bot-grow, 0.58) 1 4px; }
 
@@ -626,6 +671,7 @@ body.dark .hold-next-btn { color: #0F172A; }
   .stage.layout-dock-top > .dock-spacer-top { order: 2; flex: var(--dock-top-grow, 0) 1 8px; }
   .stage.layout-dock-top > .dock,
   .stage.layout-dock-top > .hold-next-wrap { order: 3; margin-top: 0; }
+  .stage.layout-dock-top > .back-latest-btn { order: 3; margin-top: 8px; }
   .stage.layout-dock-top > .vol-hint-bar { order: 4; margin-top: 6px; }
   .stage.layout-dock-top > .dock-spacer-bot { order: 5; flex: var(--dock-bot-grow, 0) 1 6px; }
   .stage.layout-dock-top > .prev-word-card { order: 6; margin-top: 4px; }
@@ -1103,8 +1149,9 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
 
   /* Keyboard Shortcuts Card */
   .ins-keys { padding: 10px 12px; }
-  .key-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
-  .key-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+  .key-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+  .key-item { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .key-item .kbd { padding: 1px 5px; font-size: 10.5px; }
 }
 
 /* ==================== VISIONOS CINEMA IMMERSIVE MODE ==================== */
@@ -1655,8 +1702,12 @@ body.dark .gsc-num, body.immersive .gsc-num { color: #0F172A; }
 .store-prog-txt { font-size: 11.5px; color: var(--primary); margin-top: 4px; font-weight: 600; }
 
 /* ==================== UNIFIED AUTO-ZEN FOCUS MODE (MOBILE + DESKTOP SILKY COLLAPSE & SCALE-UP) ==================== */
+body.no-zen-trans, body.no-zen-trans * {
+  transition: none !important;
+  animation: none !important;
+}
 .zen-exit-pill {
-  display: none;
+  display: inline-flex;
   position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 14px; z-index: 95;
   align-items: center; gap: 6px;
   padding: 5px 11px; border-radius: 999px;
@@ -1664,9 +1715,10 @@ body.dark .gsc-num, body.immersive .gsc-num { color: #0F172A; }
   border: 1px solid var(--border);
   box-shadow: 0 6px 20px rgba(15, 35, 65, 0.14);
   font-size: 11.5px; font-weight: 700; cursor: pointer;
-  opacity: 0.72; transition: opacity .22s ease, transform .22s ease, border-color .22s ease;
+  opacity: 0; pointer-events: none; transform: translateY(-6px);
+  transition: opacity .32s ease, transform .34s cubic-bezier(0.22, 1, 0.36, 1), border-color .22s ease;
 }
-.zen-exit-pill:hover { opacity: 1; border-color: var(--primary); transform: translateY(-1px); }
+.zen-exit-pill:hover { opacity: 1 !important; border-color: var(--primary); transform: translateY(-1px); }
 .zen-pill-desk, .zen-pill-kbd { display: none; }
 .zen-pill-mob { display: inline; }
 body.immersive .zen-exit-pill {
@@ -1674,7 +1726,9 @@ body.immersive .zen-exit-pill {
   border-color: var(--imm-glass-border);
   backdrop-filter: var(--imm-glass-blur); -webkit-backdrop-filter: var(--imm-glass-blur);
 }
-body.desk-zen .zen-exit-pill { display: inline-flex; }
+body.desk-zen:not(.desk-zen-pre) .zen-exit-pill {
+  opacity: 0.72; pointer-events: auto; transform: translateY(0);
+}
 
 /* Mobile (< 960px): Smoothly hide top chrome & bottom subject switcher, glide volume bar to very bottom, enlarge center card! */
 @media (max-width: 959px) {
@@ -1774,93 +1828,135 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
 .dze-handle.se { bottom: -8px; right: -8px; cursor: nwse-resize; }
 
 @media (min-width: 960px) {
-  .zen-exit-pill { top: 14px; right: 18px; padding: 6px 12px; font-size: 12px; opacity: 0.45; }
+  .zen-exit-pill { top: 14px; right: 18px; padding: 6px 12px; font-size: 12px; }
+  body.desk-zen:not(.desk-zen-pre) .zen-exit-pill { opacity: 0.48; }
   body.immersive .zen-exit-pill {
     background: rgba(12, 18, 32, 0.58);
     backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
   }
   .zen-pill-desk, .zen-pill-kbd { display: inline; }
   .zen-pill-mob { display: none; }
-  body.desk-zen .workspace-shell {
+
+  /* Smooth typography & dock morph transitions during Desktop Zen enter/exit */
+  .stage > .card {
+    transition: padding .46s cubic-bezier(0.22, 1, 0.36, 1), min-height .46s cubic-bezier(0.22, 1, 0.36, 1), background-color .38s ease, border-color .34s ease, box-shadow .42s ease;
+  }
+  .word-text, .meaning, .brief-mean, .ex-en, .ex-cn, .pos-pill, .speak-btn, .reveal-hint, .act-btn, .act-btn small, .dock {
+    transition: font-size .46s cubic-bezier(0.22, 1, 0.36, 1), padding .46s cubic-bezier(0.22, 1, 0.36, 1), gap .44s cubic-bezier(0.22, 1, 0.36, 1), margin .44s cubic-bezier(0.22, 1, 0.36, 1), border-radius .42s ease, transform .14s ease, box-shadow .18s ease, background .18s ease, border-color .18s ease;
+  }
+
+  /* Surrounding rails collapse in lockstep with stage FLIP expansion */
+  body.desk-zen:not(.desk-zen-pre) .workspace-shell,
+  body.desk-zen-exiting-start .workspace-shell {
     grid-template-columns: 0px minmax(0, 1fr) !important;
   }
-  body.desk-zen .desk-sidebar {
-    opacity: 0; transform: translateX(-28px);
+  body.desk-zen:not(.desk-zen-pre) .desk-sidebar,
+  body.desk-zen-exiting-start .desk-sidebar {
+    opacity: 0; transform: translateX(-34px);
     border-right-color: transparent !important;
     pointer-events: none;
   }
-  body.desk-zen .desk-topbar {
+  body.desk-zen:not(.desk-zen-pre) .desk-topbar,
+  body.desk-zen-exiting-start .desk-topbar {
     height: 0 !important; opacity: 0; overflow: hidden;
-    transform: translateY(-14px);
+    transform: translateY(-16px);
     border-bottom-color: transparent !important;
     pointer-events: none;
   }
-  /* Viewport-proportional customizable Desktop Zen Stage (default 82vw x 78vh, freely movable/resizable!) */
-  body.desk-zen .stage {
+
+  /* Viewport-proportional customizable Desktop Zen Stage (FLIP-morphed smoothly on BOTH enter and exit!) */
+  body.desk-zen .stage,
+  body.desk-zen-exiting .stage {
     position: fixed !important;
     left: var(--zen-x, 9vw);
     top: var(--zen-y, 10vh);
-    width: var(--zen-w, 82vw) !important;
-    height: var(--zen-h, 78vh) !important;
+    width: var(--zen-w, 82vw);
+    height: var(--zen-h, 78vh);
     max-width: none !important;
     margin: 0 !important;
     z-index: 25;
     display: flex; flex-direction: column; justify-content: space-between;
     overflow-y: auto;
     scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.35) transparent;
-    transition: left .24s cubic-bezier(0.22, 1, 0.36, 1), top .24s cubic-bezier(0.22, 1, 0.36, 1), width .24s cubic-bezier(0.22, 1, 0.36, 1), height .24s cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+      left .46s cubic-bezier(0.22, 1, 0.36, 1),
+      top .46s cubic-bezier(0.22, 1, 0.36, 1),
+      width .46s cubic-bezier(0.22, 1, 0.36, 1),
+      height .46s cubic-bezier(0.22, 1, 0.36, 1),
+      padding .46s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius .42s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color .38s ease,
+      border-color .38s ease,
+      box-shadow .42s ease;
+    will-change: left, top, width, height;
+  }
+  body.desk-zen-pre .stage,
+  body.desk-zen-animating .stage,
+  body.desk-zen-exiting .stage {
+    overflow: hidden !important;
   }
   body.desk-layout-editing .stage {
     transition: none !important;
     overflow: visible !important;
   }
-  body.desk-zen .stage > .card {
+  body.desk-zen:not(.desk-zen-pre) .stage > .card,
+  body.desk-zen-exiting-start .stage > .card {
     flex: 1 1 auto; min-height: 0;
     padding: clamp(14px, calc(2.4vh * var(--zen-scale, 1)), 38px) clamp(16px, calc(2.8vw * var(--zen-scale, 1)), 48px);
     display: flex; flex-direction: column; justify-content: space-between;
   }
   /* Classic (Non-Immersive) Zen Stage adopts the EXACT unified outer frame + inset reveal card + centered-lower optical gravity of Immersive Mode! */
-  body:not(.immersive).desk-zen .stage.imm-desk-vocab-stage {
+  body:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
+  body:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage {
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 26px;
     padding: clamp(16px, calc(2.4vh * var(--zen-scale, 1)), 36px) clamp(18px, calc(2.6vw * var(--zen-scale, 1)), 44px) !important;
     box-shadow: 0 22px 58px rgba(15, 35, 65, 0.09);
   }
-  body.dark:not(.immersive).desk-zen .stage.imm-desk-vocab-stage {
+  body.dark:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
+  body.dark:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage {
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
   }
-  body:not(.immersive).desk-zen .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
+  body:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card,
+  body:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
     min-height: 0 !important;
     padding: 4px 4px 6px !important;
   }
-  body.desk-zen .stage.imm-desk-vocab-stage {
+  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
+  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage {
     padding: clamp(14px, calc(2.4vh * var(--zen-scale, 1)), 36px) clamp(16px, calc(2.6vw * var(--zen-scale, 1)), 44px) !important;
   }
-  body.desk-zen .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
+  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card,
+  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
     min-height: 0 !important;
     padding: 4px 4px 6px !important;
   }
   /* Optical vertical centering (shifted slightly lower) for BOTH Classic & Immersive Zen Mode! */
-  body.desk-zen .stage.imm-desk-vocab-stage > .card.imm-vocab-card > div:first-child {
+  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card > div:first-child,
+  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card > div:first-child {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
   }
-  body.desk-zen .stage.imm-desk-vocab-stage .word-area {
+  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .word-area,
+  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage .word-area {
     margin: auto 0 0;
     padding: clamp(20px, calc(3.6vh * var(--zen-scale, 1)), 48px) 4px clamp(4px, calc(0.9vh * var(--zen-scale, 1)), 12px);
   }
-  body.desk-zen .stage.imm-desk-vocab-stage .reveal-hint {
+  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .reveal-hint,
+  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage .reveal-hint {
     margin: clamp(10px, calc(1.8vh * var(--zen-scale, 1)), 22px) auto auto;
     width: 88%; max-width: 1080px;
   }
   /* Inset framed Reveal / Brief Box with generous left-right margins (matching Immersive Mode's exact visual proportions!) */
-  body:not(.immersive).desk-zen .stage.imm-desk-vocab-stage .reveal-box,
-  body:not(.immersive).desk-zen .stage.imm-desk-vocab-stage .brief-box {
+  body:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .reveal-box,
+  body:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .brief-box,
+  body:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage .reveal-box,
+  body:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage .brief-box {
     width: 88%; max-width: 1080px;
     margin: clamp(14px, calc(2.2vh * var(--zen-scale, 1)), 26px) auto auto;
     border-top: none;
@@ -1870,71 +1966,98 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
     padding: clamp(14px, calc(2.1vh * var(--zen-scale, 1)), 24px) clamp(18px, calc(2.4vw * var(--zen-scale, 1)), 30px);
     box-shadow: 0 6px 22px rgba(15, 35, 65, 0.05);
   }
-  body.immersive.desk-zen .stage.imm-desk-vocab-stage .reveal-box,
-  body.immersive.desk-zen .stage.imm-desk-vocab-stage .brief-box {
+  body.immersive.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .reveal-box,
+  body.immersive.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .brief-box,
+  body.immersive.desk-zen-exiting-start .stage.imm-desk-vocab-stage .reveal-box,
+  body.immersive.desk-zen-exiting-start .stage.imm-desk-vocab-stage .brief-box {
     width: 88%; max-width: 1080px;
     margin: clamp(14px, calc(2.2vh * var(--zen-scale, 1)), 26px) auto auto;
   }
-  body.desk-zen .word-area {
+  body.desk-zen:not(.desk-zen-pre) .word-area,
+  body.desk-zen-exiting-start .word-area {
     margin: auto 0;
     padding: clamp(4px, calc(1.2vh * var(--zen-scale, 1)), 18px) 4px;
   }
-  body.desk-zen .word-text {
+  body.desk-zen:not(.desk-zen-pre) .word-text,
+  body.desk-zen-exiting-start .word-text {
     font-size: clamp(32px, calc(5.0vw * var(--zen-scale, 1)), 96px);
   }
-  body.immersive.desk-zen .imm-vocab-card .word-text {
+  body.immersive.desk-zen:not(.desk-zen-pre) .imm-vocab-card .word-text,
+  body.immersive.desk-zen-exiting-start .imm-vocab-card .word-text {
     font-size: clamp(36px, calc(6.0vw * var(--zen-scale, 1)), 112px);
   }
-  body.desk-zen .word-sub {
+  body.desk-zen:not(.desk-zen-pre) .word-sub,
+  body.desk-zen-exiting-start .word-sub {
     margin-top: clamp(6px, calc(1.2vh * var(--zen-scale, 1)), 16px);
     gap: clamp(8px, calc(1vw * var(--zen-scale, 1)), 14px);
   }
-  body.desk-zen .pos-pill {
+  body.desk-zen:not(.desk-zen-pre) .pos-pill,
+  body.desk-zen-exiting-start .pos-pill {
     font-size: clamp(11.5px, calc(1.05vw * var(--zen-scale, 1)), 16px);
     padding: 3px 12px;
   }
-  body.desk-zen .speak-btn {
+  body.desk-zen:not(.desk-zen-pre) .speak-btn,
+  body.desk-zen-exiting-start .speak-btn {
     font-size: clamp(11.5px, calc(1.05vw * var(--zen-scale, 1)), 16px);
     padding: 4px 16px;
   }
-  body.desk-zen .meaning, body.desk-zen .brief-mean {
+  body.desk-zen:not(.desk-zen-pre) .meaning,
+  body.desk-zen:not(.desk-zen-pre) .brief-mean,
+  body.desk-zen-exiting-start .meaning,
+  body.desk-zen-exiting-start .brief-mean {
     font-size: clamp(16px, calc(1.9vw * var(--zen-scale, 1)), 30px);
   }
-  body.desk-zen .ex-en {
+  body.desk-zen:not(.desk-zen-pre) .ex-en,
+  body.desk-zen-exiting-start .ex-en {
     font-size: clamp(12.5px, calc(1.25vw * var(--zen-scale, 1)), 20px);
   }
-  body.desk-zen .ex-cn {
+  body.desk-zen:not(.desk-zen-pre) .ex-cn,
+  body.desk-zen-exiting-start .ex-cn {
     font-size: clamp(11.5px, calc(1.1vw * var(--zen-scale, 1)), 18px);
   }
-  body.desk-zen .reveal-hint {
+  body.desk-zen:not(.desk-zen-pre) .reveal-hint,
+  body.desk-zen-exiting-start .reveal-hint {
     font-size: clamp(12px, calc(1.1vw * var(--zen-scale, 1)), 16px);
   }
-  body.desk-zen .dock {
+  body.desk-zen:not(.desk-zen-pre) .dock,
+  body.desk-zen-exiting-start .dock {
     flex-shrink: 0;
     gap: clamp(8px, calc(1.3vw * var(--zen-scale, 1)), 20px);
     margin-top: clamp(10px, calc(1.8vh * var(--zen-scale, 1)), 24px);
   }
-  body.desk-zen .act-btn {
+  body.desk-zen:not(.desk-zen-pre) .act-btn,
+  body.desk-zen-exiting-start .act-btn {
     padding: clamp(10px, calc(1.7vh * var(--zen-scale, 1)), 24px) clamp(8px, calc(1.2vw * var(--zen-scale, 1)), 20px);
     font-size: clamp(13.5px, calc(1.35vw * var(--zen-scale, 1)), 22px);
     border-radius: clamp(12px, calc(1.2vw * var(--zen-scale, 1)), 18px);
   }
-  body.desk-zen .act-btn small {
+  body.desk-zen:not(.desk-zen-pre) .act-btn small,
+  body.desk-zen-exiting-start .act-btn small {
     font-size: clamp(10px, calc(0.95vw * var(--zen-scale, 1)), 14px);
     margin-top: 3px;
   }
-  body.desk-zen .vol-hint-bar {
+  body.desk-zen:not(.desk-zen-pre) .back-latest-btn,
+  body.desk-zen-exiting-start .back-latest-btn {
+    margin-top: clamp(8px, calc(1.2vh * var(--zen-scale, 1)), 16px);
+    padding: clamp(9px, calc(1.3vh * var(--zen-scale, 1)), 16px) clamp(14px, calc(1.6vw * var(--zen-scale, 1)), 24px);
+    font-size: clamp(12.5px, calc(1.15vw * var(--zen-scale, 1)), 16px);
+    border-radius: clamp(11px, calc(1vw * var(--zen-scale, 1)), 16px);
+  }
+  body.desk-zen:not(.desk-zen-pre) .vol-hint-bar,
+  body.desk-zen-exiting-start .vol-hint-bar {
     flex-shrink: 0;
     margin-top: clamp(6px, calc(1vh * var(--zen-scale, 1)), 12px);
     font-size: clamp(10.5px, calc(0.9vw * var(--zen-scale, 1)), 13px);
   }
 }
 @media (min-width: 1160px) {
-  body.desk-zen .workspace-shell {
+  body.desk-zen:not(.desk-zen-pre) .workspace-shell,
+  body.desk-zen-exiting-start .workspace-shell {
     grid-template-columns: 0px minmax(0, 1fr) 0px !important;
   }
-  body.desk-zen .desk-inspector {
-    opacity: 0; transform: translateX(28px);
+  body.desk-zen:not(.desk-zen-pre) .desk-inspector,
+  body.desk-zen-exiting-start .desk-inspector {
+    opacity: 0; transform: translateX(34px);
     padding: 0 !important;
     border-left-color: transparent !important;
     pointer-events: none;

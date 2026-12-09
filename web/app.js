@@ -1,4 +1,4 @@
-/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.1 */
+/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.3 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
@@ -33,6 +33,8 @@ let cardEnterAnim = ""; // '' | 'anim-from-left' | 'anim-from-right'
 let waitingNext = null; // null | { level: 'mid' | 'no' } — 模糊/不认识常驻释义，待再次单击音量下键切下一词！
 let layoutEditMode = false;
 let deskLayoutEditMode = false;
+let zenAnimTimer = null;
+let zenAnimSeq = 0;
 
 function getAllSubjects() {
   const custom = (state.customDecks || []).map(d => ({
@@ -207,14 +209,14 @@ let state = {
     kaoyan_en2_full: { day: "all", sub: "all", mode: "card" },
   },
   vocabProg: {
-    cet6: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    cet6_merged_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    cet6_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    cet6_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    cet4_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    kaoyan_en1: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    kaoyan_en1_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
-    kaoyan_en2_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    cet6: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    cet6_merged_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    cet6_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    cet6_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    cet4_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    kaoyan_en1: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    kaoyan_en1_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
+    kaoyan_en2_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
   },
   quizUI: {
     math1: { view: "practice", setFilter: "all", types: { choice: true, fill: true, big: false } },
@@ -241,7 +243,8 @@ function ensureVocabState(id) {
   const s = getAllSubjects().find(x => x.id === id);
   const defDay = (s && s.fullMode) ? "all" : "d1";
   if (!state.vocabUI[id]) state.vocabUI[id] = { day: defDay, sub: "all", mode: "card" };
-  if (!state.vocabProg[id]) state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+  if (!state.vocabProg[id]) state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
+  if (!state.vocabProg[id].history || typeof state.vocabProg[id].history !== "object") state.vocabProg[id].history = {};
 }
 
 function esc(s) {
@@ -335,11 +338,11 @@ function mergeState(saved) {
     state.customDecks = saved.customDecks;
     saved.customDecks.forEach(d => {
       if (!state.vocabUI[d.id]) state.vocabUI[d.id] = { day: "d1", sub: "all", mode: "card" };
-      if (!state.vocabProg[d.id]) state.vocabProg[d.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+      if (!state.vocabProg[d.id]) state.vocabProg[d.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
     });
   }
   if (saved.vocabUI) Object.keys(saved.vocabUI).forEach(k => state.vocabUI[k] = Object.assign(state.vocabUI[k] || {}, saved.vocabUI[k]));
-  if (saved.vocabProg) Object.keys(saved.vocabProg).forEach(k => state.vocabProg[k] = Object.assign({ mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} }, saved.vocabProg[k]));
+  if (saved.vocabProg) Object.keys(saved.vocabProg).forEach(k => state.vocabProg[k] = Object.assign({ mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} }, saved.vocabProg[k]));
   SUBJECT_LIST.filter(s => s.type === "vocab").forEach(s => ensureVocabState(s.id));
   if (saved.quizUI) Object.keys(saved.quizUI).forEach(k => state.quizUI[k] = Object.assign(state.quizUI[k] || {}, saved.quizUI[k]));
   if (saved.quizProg) Object.keys(saved.quizProg).forEach(k => state.quizProg[k] = Object.assign({ done: {}, wrong: {} }, saved.quizProg[k]));
@@ -895,6 +898,17 @@ function onVocabCardTap() {
   renderCurrentSubject();
 }
 
+function persistVocabHistory(doneKey) {
+  if (!isVocabSubject() || !doneKey) return;
+  const prog = state.vocabProg[state.subject];
+  if (!prog) return;
+  if (!prog.history || typeof prog.history !== "object") prog.history = {};
+  prog.history[doneKey] = vocabHistory.slice(-2500).map(r => ({
+    uid: r.item.uid,
+    level: r.level || "ok",
+  }));
+}
+
 function goHistoryBack(source = "touch") {
   flushPendingVocabCommit();
   if (!vocabHistory.length) {
@@ -906,7 +920,7 @@ function goHistoryBack(source = "touch") {
   } else if (historyCursor > 0) {
     historyCursor--;
   } else {
-    showKeyToast("已经滑到本轮最早一词啦", "");
+    showKeyToast("已经翻到最早刷过的一词啦", "");
     return;
   }
   cardMode = "brief"; // 默认只显示单词下方简明中文，卡片高度稳定不跳动！
@@ -918,7 +932,10 @@ function goHistoryBack(source = "touch") {
 
 function goHistoryForward(source = "touch") {
   flushPendingVocabCommit();
-  if (historyCursor < 0) return;
+  if (historyCursor < 0) {
+    showKeyToast(ANDROID_MODE ? "已在最新待刷词" : "已在最新待刷词 · 按 Q/W/E 标难易切下一词", "");
+    return;
+  }
   if (historyCursor < vocabHistory.length - 1) {
     historyCursor++;
     cardMode = "brief";
@@ -936,7 +953,9 @@ function exitHistoryMode() {
   if (historyCursor < 0) return;
   historyCursor = -1;
   cardMode = "hidden";
+  cardEnterAnim = "anim-from-right";
   playSfx("flip");
+  showKeyToast(queue.length ? "⏭ 已回到最新词" : "⏭ 已返回通关页", "ok");
   renderCurrentSubject();
 }
 
@@ -1058,7 +1077,8 @@ function renderDesktopVocabChrome(data, ctx) {
 
   const hc = document.getElementById("deskHistoryCard");
   if (hc) {
-    const revList = vocabHistory.map((rec, idx) => ({ rec, idx })).reverse();
+    const startIdx = Math.max(0, vocabHistory.length - 80);
+    const revList = vocabHistory.slice(startIdx).map((rec, i) => ({ rec, idx: startIdx + i })).reverse();
     hc.innerHTML = `
       <div class="ins-title-row">
         <span class="ins-title">最近刷词足迹 (${vocabHistory.length})</span>
@@ -1075,18 +1095,20 @@ function renderDesktopVocabChrome(data, ctx) {
             <button class="pw-btn" style="padding:1px 6px" onclick="event.stopPropagation();speakWord('${esc(rec.item.w).replace(/'/g,"\\'")}')">🔊</button>
           </div>
           <div class="hist-m">${esc(rec.item.m)}</div>
-        </div>`).join("")}</div>` : `<div class="hist-empty">每刷过一个单词都会实时记录在这里。<br>点击任意一条可随时回看例句或修改选项。</div>`}`;
+        </div>`).join("")}</div>` : `<div class="hist-empty">每刷过一个单词都会永久记录在这里。<br>点击任意一条可随时回看例句或修改选项。</div>`}`;
   }
 
   const kc = document.getElementById("deskKeysCard");
   if (kc) {
     kc.innerHTML = `
-      <div class="ins-title-row" style="margin-bottom:6px"><span class="ins-title">键盘快捷键</span></div>
+      <div class="ins-title-row" style="margin-bottom:6px"><span class="ins-title">🎮 电竞手感快捷键</span></div>
       <div class="key-grid">
-        <div class="key-item"><kbd class="kbd">Space</kbd> 显隐释义</div>
-        <div class="key-item"><kbd class="kbd">1</kbd><kbd class="kbd">2</kbd><kbd class="kbd">3</kbd> 标难易</div>
-        <div class="key-item"><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> 上词/返回</div>
-        <div class="key-item"><kbd class="kbd">R</kbd> 读词 · <kbd class="kbd">E</kbd> 读例句</div>
+        <div class="key-item"><kbd class="kbd">Q</kbd><kbd class="kbd">W</kbd><kbd class="kbd">E</kbd><span>标难易</span></div>
+        <div class="key-item"><kbd class="kbd">A</kbd><kbd class="kbd">D</kbd><span>上/下翻词</span></div>
+        <div class="key-item"><kbd class="kbd">S</kbd><kbd class="kbd">空格</kbd><span>显隐释义</span></div>
+        <div class="key-item"><kbd class="kbd">R</kbd><span>读词</span><kbd class="kbd">F</kbd><span>例句</span></div>
+        <div class="key-item"><kbd class="kbd">G</kbd><span>回到最新词</span></div>
+        <div class="key-item"><kbd class="kbd">Z</kbd><span>撤回</span><kbd class="kbd">Esc</kbd><span>侧栏</span></div>
       </div>`;
   }
 }
@@ -1233,10 +1255,17 @@ function rerateHistoryCard(newLevel, source = "touch") {
 
   // 1. 先恢复到本轮评分前的原始状态，并清除之前可能回炉插入队列的副本
   if (!prog.dayDone[rec.doneKey]) prog.dayDone[rec.doneKey] = {};
-  if (rec.prevDayDone) prog.dayDone[rec.doneKey][uid] = 1; else delete prog.dayDone[rec.doneKey][uid];
-  if (rec.prevMastered) prog.mastered[uid] = 1; else delete prog.mastered[uid];
-  if (rec.prevWrong) prog.wrong[uid] = 1; else delete prog.wrong[uid];
-  if (rec.prevFuzzy) prog.fuzzy[uid] = 1; else delete prog.fuzzy[uid];
+  if (rec.restored) {
+    delete prog.dayDone[rec.doneKey][uid];
+    delete prog.mastered[uid];
+    delete prog.wrong[uid];
+    delete prog.fuzzy[uid];
+  } else {
+    if (rec.prevDayDone) prog.dayDone[rec.doneKey][uid] = 1; else delete prog.dayDone[rec.doneKey][uid];
+    if (rec.prevMastered) prog.mastered[uid] = 1; else delete prog.mastered[uid];
+    if (rec.prevWrong) prog.wrong[uid] = 1; else delete prog.wrong[uid];
+    if (rec.prevFuzzy) prog.fuzzy[uid] = 1; else delete prog.fuzzy[uid];
+  }
   queue = queue.filter(x => x.uid !== uid);
 
   // 2. 应用新选项
@@ -1257,6 +1286,7 @@ function rerateHistoryCard(newLevel, source = "touch") {
 
   const lbl = newLevel === "ok" ? "已改为：秒懂过关" : (newLevel === "mid" ? "已改为：模糊（9张后再测）" : "已改为：不认识（4张后回炉）");
   showKeyToast(lbl, newLevel);
+  persistVocabHistory(rec.doneKey);
   saveState();
   renderCurrentSubject();
 }
@@ -1338,8 +1368,10 @@ function commitVocabCardNow(level, silent, source = "touch") {
     prevFuzzy: !!prog.fuzzy[item.uid],
   };
   lastVocabRecord = rec;
+  const dupIdx = vocabHistory.findIndex(r => r.item && r.item.uid === item.uid);
+  if (dupIdx >= 0) vocabHistory.splice(dupIdx, 1);
   vocabHistory.push(rec);
-  if (vocabHistory.length > 60) vocabHistory.shift();
+  if (vocabHistory.length > 2500) vocabHistory.shift();
   historyCursor = -1;
 
   if (level === "ok") {
@@ -1354,6 +1386,7 @@ function commitVocabCardNow(level, silent, source = "touch") {
     delete prog.mastered[item.uid];
     queue.splice(Math.min(queue.length, 4), 0, item);
   }
+  persistVocabHistory(doneKey);
   saveState();
   cardMode = "hidden";
   revealed = false;
@@ -1373,15 +1406,23 @@ function undoLastVocab() {
   historyCursor = -1;
   const prog = state.vocabProg[state.subject];
   if (!prog.dayDone[rec.doneKey]) prog.dayDone[rec.doneKey] = {};
-  if (rec.prevDayDone) prog.dayDone[rec.doneKey][rec.item.uid] = 1; else delete prog.dayDone[rec.doneKey][rec.item.uid];
-  if (rec.prevMastered) prog.mastered[rec.item.uid] = 1; else delete prog.mastered[rec.item.uid];
-  if (rec.prevWrong) prog.wrong[rec.item.uid] = 1; else delete prog.wrong[rec.item.uid];
-  if (rec.prevFuzzy) prog.fuzzy[rec.item.uid] = 1; else delete prog.fuzzy[rec.item.uid];
+  if (rec.restored) {
+    delete prog.dayDone[rec.doneKey][rec.item.uid];
+    delete prog.mastered[rec.item.uid];
+    delete prog.wrong[rec.item.uid];
+    delete prog.fuzzy[rec.item.uid];
+  } else {
+    if (rec.prevDayDone) prog.dayDone[rec.doneKey][rec.item.uid] = 1; else delete prog.dayDone[rec.doneKey][rec.item.uid];
+    if (rec.prevMastered) prog.mastered[rec.item.uid] = 1; else delete prog.mastered[rec.item.uid];
+    if (rec.prevWrong) prog.wrong[rec.item.uid] = 1; else delete prog.wrong[rec.item.uid];
+    if (rec.prevFuzzy) prog.fuzzy[rec.item.uid] = 1; else delete prog.fuzzy[rec.item.uid];
+  }
   queue = queue.filter(x => x.uid !== rec.item.uid);
   queue.unshift(rec.item);
   cardMode = "brief";
   playSfx("flip");
   haptic(14);
+  persistVocabHistory(rec.doneKey);
   saveState();
   prepareVocabQuizOpts(DATA_CACHE[state.subject]);
   renderCurrentSubject();
@@ -1503,10 +1544,55 @@ function rebuildCurrentQueue(resetDone) {
   if (isVocabSubject()) {
     const ui = state.vocabUI[state.subject];
     const prog = state.vocabProg[state.subject];
+    if (!prog.history || typeof prog.history !== "object") prog.history = {};
     const { tab, filtered } = getVocabFiltered(data);
     const doneKey = tab.id + "_" + ui.sub;
-    if (resetDone) { prog.dayDone[doneKey] = {}; saveState(); queue = filtered.slice(); }
-    else { const dm = prog.dayDone[doneKey] || {}; queue = filtered.filter(x => !dm[x.uid]); }
+    if (resetDone) {
+      prog.dayDone[doneKey] = {};
+      prog.history[doneKey] = [];
+      saveState();
+      queue = filtered.slice();
+    } else {
+      const dm = prog.dayDone[doneKey] || {};
+      queue = filtered.filter(x => !dm[x.uid]);
+      // Hydrate persistent study history across restarts (plus retroactively backfill previously studied words!)
+      const byUid = new Map(filtered.map(x => [x.uid, x]));
+      const savedHist = Array.isArray(prog.history[doneKey]) ? prog.history[doneKey] : [];
+      const savedUids = new Set(savedHist.map(e => e && e.uid).filter(Boolean));
+      const hydrated = [];
+      // 1) Retroactive backfill for words already completed before history persistence existed (in natural frequency order)
+      filtered.forEach(item => {
+        if (dm[item.uid] && !savedUids.has(item.uid)) {
+          const inferredLv = prog.wrong[item.uid] ? "no" : ((prog.fuzzy[item.uid] && !prog.mastered[item.uid]) ? "mid" : "ok");
+          hydrated.push({
+            item, level: inferredLv, doneKey, restored: true,
+            prevDayDone: false, prevMastered: false, prevWrong: false, prevFuzzy: false,
+          });
+        }
+      });
+      // 2) Saved exact chronological history (deduplicated, latest wins)
+      const seenIdx = new Map(hydrated.map((r, idx) => [r.item.uid, idx]));
+      savedHist.forEach(e => {
+        if (!e || !e.uid) return;
+        const item = byUid.get(e.uid);
+        if (!item) return;
+        const rec = {
+          item, level: e.level || "ok", doneKey, restored: true,
+          prevDayDone: false, prevMastered: false, prevWrong: false, prevFuzzy: false,
+        };
+        if (seenIdx.has(e.uid)) {
+          hydrated.splice(seenIdx.get(e.uid), 1);
+          hydrated.push(rec);
+          seenIdx.clear();
+          hydrated.forEach((r, idx) => seenIdx.set(r.item.uid, idx));
+        } else {
+          seenIdx.set(e.uid, hydrated.length);
+          hydrated.push(rec);
+        }
+      });
+      vocabHistory = hydrated;
+      lastVocabRecord = vocabHistory.length ? vocabHistory[vocabHistory.length - 1] : null;
+    }
     prepareVocabQuizOpts(data);
     renderCurrentSubject();
     if (ui.mode !== "list" && queue.length && state.autoSpeak) speakWord(queue[0].w);
@@ -1714,11 +1800,10 @@ function renderVocabSubject(data) {
     const chosenLv = inHistory ? histRec.level : "";
     const footHtml = inHistory
       ? `<div class="card-foot-bar">
-          <span>右滑更早 · 回看第 ${stepsBack}/${vocabHistory.length} 词 · 左滑返回</span>
-          <button class="hist-jump-btn" onclick="event.stopPropagation();exitHistoryMode()">返回当前词 →</button>
+          <span>正在回看 · 第 ${stepsBack} / ${vocabHistory.length} 词 · ${ANDROID_MODE ? "右滑更早 / 左滑较新" : "A / ← 更早 · D / → 较新"}</span>
         </div>`
       : `<div class="card-foot-bar">
-          <span>剩余待刷：${queue.length} 词${vocabHistory.length ? " · → 右滑回看上一词" : ""}</span>
+          <span>剩余待刷：${queue.length} 词${vocabHistory.length ? (ANDROID_MODE ? " · → 右滑回看上一词" : " · A / ← 回看上一词") : ""}</span>
         </div>`;
 
     const enterCls = cardEnterAnim;
@@ -1766,6 +1851,12 @@ function renderVocabSubject(data) {
         <button class="act-btn btn-ok ${chosenLv==='ok'?'chosen':''}" onclick="markVocabCard('ok')">${chosenLv==='ok'?'✓ 秒懂':'秒懂'}<small>${chosenLv==='ok'?'当前已选':(ANDROID_MODE?'叮！过关 · 1击':'叮！过关')}</small></button>
       </div>`;
 
+    const backLatestHtml = inHistory ? `
+      <button class="back-latest-btn" onclick="exitHistoryMode()">
+        <span class="blb-main">${queue.length ? "⏭ 回到最新词" : "⏭ 返回通关总结页"}</span>
+        <span class="blb-meta">${queue.length ? `距最新 ${stepsBack} 词` : `共 ${vocabHistory.length} 词`}<kbd class="kbd blb-kbd">G</kbd></span>
+      </button>` : "";
+
     st.innerHTML = `
       <div class="card imm-vocab-card ${inHistory ? 'history-card' : ''} ${enterCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
         <div>
@@ -1780,9 +1871,10 @@ function renderVocabSubject(data) {
       </div>
       <div class="dock-spacer-top"></div>
       ${dockBlock}
+      ${backLatestHtml}
       <div class="vol-hint-bar">${ANDROID_MODE && state.volKey
-        ? (inHistory ? "回看修改中：按音量下键1/2/3改选 · 双击上键继续上翻 · 左滑返回新词" : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1显隐 · 2上词")
-        : (inHistory ? "回看修改中：按 1/2/3 修改选项 · → 方向键返回当前新词" : "快捷键：空格显隐/继续 · ← 上一词 · 1不认识 · 2模糊 · 3秒懂 · R读词 · E读例句")}</div>
+        ? (inHistory ? "回看修改中：音量下键 1/2/3 改选 · 双击上键继续上翻 · 点上方「回到最新词」秒回" : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1显隐 · 2上词")
+        : (inHistory ? "回看修改中：Q/W/E 改选 · A/D 上下翻词 · G 回到最新词 · S/空格显隐" : "🎮 Q不认识 · W模糊 · E秒懂 ｜ A/D上下翻词 · S/空格显隐 · R读词 · F读例句 · Z撤回")}</div>
       <div class="dock-spacer-bot"></div>
       ${prevBlock}`;
     bindCardSwipe(document.getElementById("vocabCardEl"));
@@ -1981,18 +2073,127 @@ function toggleOnlineCustomBg() {
   saveState();
   showKeyToast(state.onlineCustomBg ? "自定义词库未命中时将自动联网补图" : "已关闭自定义词库联网补图（纯离线）", "");
 }
+function clearZenStageInline() {
+  const st = document.getElementById("stage");
+  if (st) {
+    st.style.transition = "";
+    st.style.left = "";
+    st.style.top = "";
+    st.style.width = "";
+    st.style.height = "";
+  }
+  document.body.classList.remove("desk-zen-pre", "desk-zen-animating", "desk-zen-exiting", "desk-zen-exiting-start", "no-zen-trans");
+}
+
 function triggerDesktopZenIfEnabled() {
   if (state.autoFocusMode === false) return;
-  if (layoutEditMode) return;
+  if (layoutEditMode || deskLayoutEditMode) return;
   if (typeof obActive !== "undefined" && obActive) return;
   if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
-  if (!document.body.classList.contains("desk-zen")) {
+  if (document.body.classList.contains("desk-zen")) return;
+
+  // Mobile (< 960px): smooth CSS max-height & padding collapse (already buttery!)
+  if (window.innerWidth < 960) {
     document.body.classList.add("desk-zen");
+    return;
   }
+
+  // Desktop (>= 960px): True FLIP Geometry Morph so stage smoothly expands from exact pre-Zen box in lockstep with rail collapse!
+  const st = document.getElementById("stage");
+  if (!st) {
+    document.body.classList.add("desk-zen");
+    return;
+  }
+  const mySeq = ++zenAnimSeq;
+  clearTimeout(zenAnimTimer);
+  const first = st.getBoundingClientRect();
+  clearZenStageInline();
+
+  // Frame 1: pin fixed stage at exact pre-Zen rect while rails & typography remain at normal size
+  document.body.classList.add("desk-zen", "desk-zen-pre", "desk-zen-animating");
+  st.style.transition = "none";
+  st.style.left = first.left + "px";
+  st.style.top = first.top + "px";
+  st.style.width = first.width + "px";
+  st.style.height = first.height + "px";
+
+  // Frame 2 (after any synchronous renderCurrentSubject): release inline box & pre-class together for 460ms synchronized morph!
+  requestAnimationFrame(() => {
+    if (mySeq !== zenAnimSeq) return;
+    void st.offsetWidth;
+    requestAnimationFrame(() => {
+      if (mySeq !== zenAnimSeq) return;
+      st.style.transition = "";
+      st.style.left = "";
+      st.style.top = "";
+      st.style.width = "";
+      st.style.height = "";
+      document.body.classList.remove("desk-zen-pre");
+      zenAnimTimer = setTimeout(() => {
+        if (mySeq !== zenAnimSeq) return;
+        document.body.classList.remove("desk-zen-animating");
+      }, 480);
+    });
+  });
 }
+
 function exitDesktopZen() {
   if (deskLayoutEditMode) finishDeskLayoutEdit();
-  document.body.classList.remove("desk-zen");
+  if (!document.body.classList.contains("desk-zen")) return;
+
+  if (window.innerWidth < 960) {
+    document.body.classList.remove("desk-zen");
+    return;
+  }
+
+  const st = document.getElementById("stage");
+  if (!st) {
+    clearZenStageInline();
+    document.body.classList.remove("desk-zen");
+    return;
+  }
+  const mySeq = ++zenAnimSeq;
+  clearTimeout(zenAnimTimer);
+
+  // 1) Measure exact live Zen rect (even if mid-animation)
+  const fromRect = st.getBoundingClientRect();
+
+  // 2) Synchronously measure exact resting normal-flow rect without painting a flash
+  document.body.classList.add("no-zen-trans");
+  document.body.classList.remove("desk-zen", "desk-zen-pre", "desk-zen-exiting", "desk-zen-exiting-start");
+  st.style.transition = "";
+  st.style.left = "";
+  st.style.top = "";
+  st.style.width = "";
+  st.style.height = "";
+  const toRect = st.getBoundingClientRect();
+
+  // 3) Re-pin at fromRect with collapsed rails & Zen typography before first paint
+  document.body.classList.add("desk-zen-exiting", "desk-zen-exiting-start");
+  st.style.transition = "none";
+  st.style.left = fromRect.left + "px";
+  st.style.top = fromRect.top + "px";
+  st.style.width = fromRect.width + "px";
+  st.style.height = fromRect.height + "px";
+  void st.offsetWidth;
+  document.body.classList.remove("no-zen-trans");
+  void st.offsetWidth;
+
+  // 4) Animate rails sliding back in + stage smoothly gliding/shrinking into exact normal-flow toRect!
+  requestAnimationFrame(() => {
+    if (mySeq !== zenAnimSeq) return;
+    document.body.classList.remove("desk-zen-exiting-start");
+    st.style.transition = "";
+    st.style.left = toRect.left + "px";
+    st.style.top = toRect.top + "px";
+    st.style.width = toRect.width + "px";
+    st.style.height = toRect.height + "px";
+
+    zenAnimTimer = setTimeout(() => {
+      if (mySeq !== zenAnimSeq) return;
+      clearZenStageInline();
+    }, 480);
+  });
 }
 function toggleAutoFocus() {
   state.autoFocusMode = (state.autoFocusMode === false);
@@ -2047,7 +2248,7 @@ function copyLanUrl() { if (navigator.clipboard) navigator.clipboard.writeText(L
 
 function resetSubjectProgress() {
   if (!confirm("确定清空当前学科的已背/已刷进度与错题本吗？")) return;
-  if (isVocabSubject()) state.vocabProg[state.subject] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+  if (isVocabSubject()) state.vocabProg[state.subject] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
   else state.quizProg[state.subject] = { done: {}, wrong: {} };
   saveState(); closeSettings(); rebuildCurrentQueue(false);
 }
@@ -2092,11 +2293,21 @@ function importProgress(ev) {
   rd.readAsText(f);
 }
 
+function flashActionBtn(sel) {
+  const b = document.querySelector(sel);
+  if (!b) return;
+  b.classList.add("key-hit");
+  setTimeout(() => b.classList.remove("key-hit"), 120);
+}
+
 document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = (e.key || "").toLowerCase();
+
   if (typeof obActive !== "undefined" && obActive) {
-    if (e.code === "Space") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_space"); }
-    else if (e.key === "3") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_3"); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_left"); }
+    if (e.code === "Space" || k === "s") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_space"); }
+    else if (e.key === "3" || k === "e") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_3"); }
+    else if (e.key === "ArrowLeft" || k === "a") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_left"); }
     else if (e.key === "Enter") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_enter"); }
     else if (e.key === "Escape") { e.preventDefault(); finishOnboardingGuide(); }
     return;
@@ -2112,27 +2323,114 @@ document.addEventListener("keydown", e => {
     return;
   }
   if (document.querySelector(".modal-bg.open") || layoutEditMode || deskLayoutEditMode) return;
-  if (!isVocabSubject()) return;
-  const ui = state.vocabUI[state.subject];
-  if (ui.mode !== "card" || (!queue.length && historyCursor < 0)) return;
-  if (waitingNext && historyCursor < 0) {
-    if (e.code === "Space" || e.code === "Enter" || e.key === "3") { e.preventDefault(); confirmWaitingNext(); }
-    else if (e.key === "1") { waitingNext.level = "no"; playSfx("no"); renderCurrentSubject(); }
-    else if (e.key === "2") { waitingNext.level = "mid"; playSfx("mid"); renderCurrentSubject(); }
+
+  // Never hijack typing inside search inputs / textareas / selects
+  const activeEl = document.activeElement;
+  if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT" || activeEl.isContentEditable)) {
     return;
   }
-  if (e.code === "Space") { e.preventDefault(); onVocabCardTap(); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); goHistoryBack(); }
-  else if (e.key === "ArrowRight") { e.preventDefault(); goHistoryForward(); }
-  else if (e.key === "1") markVocabCard("no");
-  else if (e.key === "2") markVocabCard("mid");
-  else if (e.key === "3") markVocabCard("ok");
-  else if (e.key.toLowerCase() === "r") {
+
+  // Non-vocab quiz subjects: gaming shortcuts for objective & subjective questions
+  if (!isVocabSubject()) {
+    const uiQ = state.quizUI[state.subject];
+    if (!uiQ || uiQ.view === "cheatsheet" || !queue.length) return;
+    const q = queue[0];
+    const isObj = (q.qtype === "choice" || q.qtype === "single" || q.qtype === "multi");
+    if (isObj) {
+      if (!quizAnswered && !e.repeat) {
+        const map = { "1": "A", "2": "B", "3": "C", "4": "D", a: "A", b: "B", c: "C", d: "D" };
+        if (map[k] && q.options && q.options[map[k]]) { e.preventDefault(); selectQuizOption(map[k]); }
+        else if (q.qtype === "multi" && (e.code === "Space" || e.key === "Enter")) { e.preventDefault(); submitMultiChoice(); }
+      } else if (quizAnswered && !e.repeat && (e.code === "Space" || e.key === "Enter" || k === "d" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        const nextBtn = document.querySelector(".dock .btn-full");
+        if (nextBtn && !nextBtn.disabled) nextBtn.click();
+      }
+    } else if (!e.repeat) {
+      if (!revealed && (e.code === "Space" || k === "s" || e.key === "Enter")) {
+        e.preventDefault(); revealed = true; playSfx("flip"); renderCurrentSubject();
+      } else if (revealed) {
+        if (k === "q" || e.key === "1") { e.preventDefault(); markSubjectiveQ(false); }
+        else if (k === "e" || e.key === "3" || e.code === "Space" || e.key === "Enter") { e.preventDefault(); markSubjectiveQ(true); }
+      }
+    }
+    return;
+  }
+
+  const ui = state.vocabUI[state.subject];
+  // Vocab 4-choice quiz mode shortcuts
+  if (ui.mode === "quiz" && queue.length) {
+    if (!quizAnswered && !e.repeat) {
+      const idxMap = { "1": 0, "2": 1, "3": 2, "4": 3, q: 0, w: 1, e: 2, r: 3, a: 0, b: 1, c: 2, d: 3 };
+      if (idxMap[k] !== undefined && quizOptions[idxMap[k]]) { e.preventDefault(); chooseVocabQuiz(idxMap[k]); }
+    } else if (quizAnswered && !e.repeat && (e.code === "Space" || e.key === "Enter")) {
+      const fbBtn = document.querySelector("#quizFeedback .primary-btn");
+      if (fbBtn) { e.preventDefault(); fbBtn.click(); }
+    }
+    return;
+  }
+
+  if (ui.mode !== "card" || (!queue.length && historyCursor < 0)) return;
+
+  // Blurry / Forgot persistent study state (waitingNext)
+  if (waitingNext && historyCursor < 0) {
+    if (e.code === "Space" || e.code === "Enter" || k === "e" || e.key === "3" || k === "d" || e.key === "ArrowRight") {
+      if (e.repeat) return;
+      e.preventDefault(); confirmWaitingNext();
+    } else if (k === "q" || e.key === "1") {
+      if (e.repeat) return;
+      e.preventDefault(); waitingNext.level = "no"; playSfx("no"); renderCurrentSubject();
+    } else if (k === "w" || e.key === "2") {
+      if (e.repeat) return;
+      e.preventDefault(); waitingNext.level = "mid"; playSfx("mid"); renderCurrentSubject();
+    } else if (k === "a" || e.key === "ArrowLeft") {
+      e.preventDefault(); goHistoryBack();
+    } else if (k === "r" && !e.repeat) {
+      if (queue[0]) speakWord(queue[0].w);
+    } else if (k === "f" && !e.repeat) {
+      if (queue[0] && queue[0].ex) speakWord(queue[0].ex);
+    }
+    return;
+  }
+
+  // Gamer Left-Hand Layout:
+  //   Q / 1 = 不认识 | W / 2 = 模糊 | E / 3 = 秒懂
+  //   A / ← = 上一词 | S / Space = 显隐释义 | D / → = 下一词
+  //   R = 读词 | F = 读例句 | G / End = 回到最新词 | Z = 撤回上词
+  if (e.code === "Space" || k === "s") {
+    if (e.repeat) return;
+    e.preventDefault(); onVocabCardTap();
+  } else if (e.key === "ArrowLeft" || k === "a") {
+    e.preventDefault(); goHistoryBack();
+  } else if (e.key === "ArrowRight" || k === "d") {
+    e.preventDefault(); goHistoryForward();
+  } else if (k === "q" || e.key === "1") {
+    if (e.repeat) return;
+    e.preventDefault(); flashActionBtn(".btn-no"); markVocabCard("no");
+  } else if (k === "w" || e.key === "2") {
+    if (e.repeat) return;
+    e.preventDefault(); flashActionBtn(".btn-mid"); markVocabCard("mid");
+  } else if (k === "e" || e.key === "3") {
+    if (e.repeat) return;
+    e.preventDefault(); flashActionBtn(".btn-ok"); markVocabCard("ok");
+  } else if (k === "r") {
+    if (e.repeat) return;
+    e.preventDefault();
     const cur = historyCursor >= 0 ? vocabHistory[historyCursor]?.item : queue[0];
-    if (cur) speakWord(cur.w);
-  } else if (e.key.toLowerCase() === "e") {
+    if (cur) { speakWord(cur.w); showKeyToast("🔊 朗读单词: " + cur.w, ""); }
+  } else if (k === "f") {
+    if (e.repeat) return;
+    e.preventDefault();
     const cur = historyCursor >= 0 ? vocabHistory[historyCursor]?.item : queue[0];
-    if (cur && cur.ex) speakWord(cur.ex);
+    if (cur && cur.ex) { speakWord(cur.ex); showKeyToast("🔊 朗读例句", ""); }
+    else showKeyToast("当前词暂无例句", "");
+  } else if (k === "g" || e.key === "End") {
+    if (e.repeat) return;
+    if (historyCursor >= 0) { e.preventDefault(); exitHistoryMode(); }
+  } else if (k === "z") {
+    if (e.repeat) return;
+    e.preventDefault();
+    if (vocabHistory.length) { undoLastVocab(); showKeyToast("↺ 已撤回上一词", ""); }
   }
 });
 
@@ -2284,6 +2582,9 @@ function startDeskLayoutEdit() {
   } else if (state.vocabUI[state.subject].mode !== "card") {
     state.vocabUI[state.subject].mode = "card";
   }
+  clearTimeout(zenAnimTimer);
+  zenAnimSeq++;
+  clearZenStageInline();
   waitingNext = null;
   deskLayoutEditMode = true;
   document.body.classList.add("desk-zen", "desk-layout-editing");

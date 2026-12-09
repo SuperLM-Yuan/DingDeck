@@ -164,7 +164,7 @@ function applyRemoteStateSafely(remoteState) {
   if (remoteState.vocabProg && typeof remoteState.vocabProg === "object") {
     Object.keys(remoteState.vocabProg).forEach(sid => {
       const inc = remoteState.vocabProg[sid] || {};
-      const cur = state.vocabProg[sid] || { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+      const cur = state.vocabProg[sid] || { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
       const mastered = Object.assign({}, cur.mastered || {}, inc.mastered || {});
       const fuzzy = Object.assign({}, cur.fuzzy || {}, inc.fuzzy || {});
       const wrong = Object.assign({}, cur.wrong || {}, inc.wrong || {});
@@ -174,7 +174,26 @@ function applyRemoteStateSafely(remoteState) {
       allDays.forEach(dk => {
         dayDone[dk] = Object.assign({}, (cur.dayDone || {})[dk] || {}, (inc.dayDone || {})[dk] || {});
       });
-      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone };
+      const history = {};
+      const allHistKeys = new Set([...Object.keys(cur.history || {}), ...Object.keys(inc.history || {})]);
+      allHistKeys.forEach(dk => {
+        const merged = [];
+        const seen = new Map();
+        const pushEntry = (e) => {
+          if (!e || !e.uid) return;
+          if (seen.has(e.uid)) {
+            const idx = seen.get(e.uid);
+            merged[idx] = { uid: e.uid, level: e.level || merged[idx].level || "ok" };
+          } else {
+            seen.set(e.uid, merged.length);
+            merged.push({ uid: e.uid, level: e.level || "ok" });
+          }
+        };
+        ((cur.history || {})[dk] || []).forEach(pushEntry);
+        ((inc.history || {})[dk] || []).forEach(pushEntry);
+        if (merged.length) history[dk] = merged.slice(-2500);
+      });
+      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone, history };
     });
   }
 
