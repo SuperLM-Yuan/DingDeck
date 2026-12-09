@@ -1,15 +1,21 @@
 # 叮卡 · DingDeck
 
+<p align="center">
+  <b><a href="#中文说明">中文说明</a></b> &nbsp;|&nbsp; <b><a href="#english">English</a></b>
+</p>
+
 > **历年真题全量词频降序 × 一按即「叮」的开源离线闪卡与全科刷题台**
 > *Frequency-ranked, key-tap rhythmic offline flashcard & multi-subject study studio*
+
+---
+
+## 中文说明
 
 **叮卡（DingDeck）** 是一套轻量、离线优先、完全解耦的**跨端记忆与刷题引擎**：
 - 所有词库与题库均采用标准开放的 JSON 数据结构，开箱内置 **1986–2026 历年全量真题词频大词库（覆盖六级卷面/听力/合并全量、四级听力全量、考研英一/英二全量）** 与 **考研数一 / 自控原理 816 / 考研政治全真题库**，同时支持图形化一键导入任意自定义词表；
 - 一套源码同步构建 **Windows 原生三栏桌面端（WebView2 `.exe`）** 与 **Android 原生单手盲刷 App（`.apk`）**，并附带**零依赖 Python + SQLite 多用户云端同步服务端**（支持面向公开发布的官方公网服务及极客私有自建）。
 
----
-
-## 下载即用（GitHub Releases）
+### 下载即用（GitHub Releases）
 
 前往 **[Releases](../../releases)** 页面直接下载最新正式版安装包（覆盖安装自动保留本地进度）：
 
@@ -18,11 +24,9 @@
 | **Windows 10/11 (x64)** | `DingDeck-v2.3.1-Windows-x64.exe` | 原生 WebView2 单窗口桌面端 · 三栏 Pro 工作台 · 自动专注沉浸模式 · 磁盘原子持久化 · 局域网/云端实时同步 |
 | **Android 5.0+** | `DingDeck-v2.3.1-Android.apk` | 原生离线 App（桌面名：**叮卡**）· 物理音量键盲刷 · 原生 PCM 节奏音效 · **三级情绪化震动与双独立开关** · 布局拖拽自定义 |
 
----
+### 核心特性
 
-## 核心特性
-
-### 1. 历年全量真题词频大词库 × 「全量降序 / 多天计划」双轨学习
+#### 1. 历年全量真题词频大词库 × 「全量降序 / 多天计划」双轨学习
 所有英语词库均基于历年真实考试语料做确定性词形还原与频次统计，按真实考频**严格降序排列**（0 缺失释义与词性），并同时提供**「全量降序连刷」**与**「每日词量分天冲刺（Day 1 ~ Day N + 隔天复习）」**两种节奏：
 
 | 分类 | 内置词库 / 题库 | 规模 | 数据来源与特色 |
@@ -41,12 +45,12 @@
 
 > **扫词表极速分页**：针对 6,000+ 词全量大词库采用分批渲染（首屏 150 词 + 按需加载）与全库实时无失焦检索，桌面端与手机端均毫秒级响应。
 
-### 2. 电影级沉浸视觉记忆 & 官方下载中心
+#### 2. 电影级沉浸视觉记忆 & 官方下载中心
 - **双视觉主题自由切换**：支持「经典极简卡片风」与「电影级沉浸视觉记忆风」（桌面端配备磨砂玻璃居中舞台，移动端保持通透全屏沉浸布局）。
 - **四级智能视觉引擎**：官方专属一词一图 → 按需下载的高清视觉资源包（不占主安装包体积）→ 自定义词库可选联网补图 → 24 组轻量离线精选场景优雅降级。
 - **内置官方下载中心**：支持在线拉取官方扩展词库与高清视觉包，内置「航空与低空高频词 · 视觉体验包（12 词一词一图）」供即刻体验。
 
-### 3. 双端深度打磨的专注交互体验
+#### 3. 双端深度打磨的专注交互体验
 - **Windows 桌面端 Pro 工作台**：
   - 左侧**上下双区独立滚动**（学科列表与学习计划同屏常驻）+ 右侧冲刺仪表盘与可点击回看的**最近刷词足迹**；
   - **自动进入专注沉浸模式（Zen Mode）**：开始刷词/刷题后四周侧栏丝滑收起、中心主卡片与单词排版同步放大，按 `Esc` 或点击右上角浮标随时展开；
@@ -62,18 +66,16 @@
     - 设置页提供 **「手按屏幕选择震动」** 与 **「音量键选择震动」** 两枚独立开关，互不干扰。
   - **可视化主页布局自定义**：支持实时拖拽调整三键高度与「上一词」组件顺序。
 
-### 4. 双引擎跨端实时同步 & 离线容灾
+#### 4. 双引擎跨端实时同步 & 离线容灾
 - **云端账号实时同步**：默认直连官方云服务器（普通用户仅需用户名+密码即可跨网实时同步），同时在「设置 → 自建服务器连接」保留极客私有节点入口与软件内图文部署教程。
 - **免网页原生局域网直连**：同 Wi-Fi 下通过 UDP 局域网自动发现 + HTTP/SSE 实时双向合并，无需公网服务器也可在电脑与手机间毫秒级同步进度。
 - **离线优先 + 本地双备份 + 三色健康灯**：本地存档与云端静默双备份，头像角标绿/黄/红三色直观呈现连接与存储健康状态，弱网/断网 10 秒超时自动优雅加载本地进度并在联网后无损单调合并。
 
-### 5. 课后阅读检验卷 & AI 自定义词表导入
+#### 5. 课后阅读检验卷 & AI 自定义词表导入
 - **仿六级真题风阅读检验卷**：每组刷完或点击「阅读卷」，严格按「不认识 >> 模糊 > 秒懂」加权自动生成含 **Section A 选词填空 + Section C 仔细阅读** 的检验卷。
 - **一键导入自定义词表**：内置 AI 格式转换提示词一键复制，支持粘贴或文件导入任意自定义 JSON 词表。
 
----
-
-## 仓库目录结构
+### 仓库目录结构
 
 ```text
 DingDeck/
@@ -106,49 +108,30 @@ DingDeck/
 └─ LICENSE
 ```
 
----
+### 从源码运行与自行编译
 
-## 从源码运行与自行编译
-
-### 环境准备
 ```bash
 git clone https://github.com/SuperLM-Yuan/DingDeck.git
 cd DingDeck
 pip install -r requirements.txt
-```
 
-### 1. 直接从源码启动桌面端
-```bash
+# 1. 直接从源码启动桌面端
 python src/desktop_app.py
-```
 
-### 2. 编译 Windows 原生 `.exe`
-```bash
+# 2. 编译 Windows 单文件原生 .exe -> dist/DingDeck-v2.3.1-Windows-x64.exe
 python scripts/build_exe.py
-# 产物输出至：dist/DingDeck-v2.3.1-Windows-x64.exe
+
+# 3. 编译并签名 Android .apk（需安装 JDK 8+ 与 Android SDK，无需 Gradle）
+#    -> dist/DingDeck-v2.3.1-Android.apk
+python scripts/build_apk.py
+
+# 4. 部署零依赖云端同步服务端（详见 server/DEPLOY_GUIDE.md）
+python3 server/dingdeck_server.py --host 0.0.0.0 --port 18770
 ```
 
-### 3. 编译并签名 Android `.apk`（无需 Gradle）
-前置要求：已安装 **JDK 8+**（`JAVA_HOME` 或 `javac/keytool` 在 `PATH`）与 **Android SDK**（设置 `ANDROID_HOME`，包含 `build-tools` 与 `platforms/android-30+`）。
-```bash
-# 可选：通过环境变量或 gitignored 的 android/signing.local.properties 指定签名口令
-# set DINGDECK_KS_PASS=your_secure_password
-python scripts/build_apk.py
-# 产物输出至：dist/DingDeck-v2.3.1-Android.apk
-```
 > 签名证书 `*.jks` 与本地配置 `android/signing.local.properties` 已被 `.gitignore` 严格排除，请自行妥善备份发布私钥以便后续覆盖升级。
 
-### 4. 部署云端同步服务器（可选 · 零第三方依赖）
-服务端仅依赖 Python 3.9+ 标准库与 SQLite3，详见 [server/DEPLOY_GUIDE.md](server/DEPLOY_GUIDE.md)：
-```bash
-python3 server/dingdeck_server.py --host 0.0.0.0 --port 18770
-# 或 Docker 一键启动：
-cd server && docker compose up -d
-```
-
----
-
-## Roadmap
+### Roadmap（开发路线图）
 
 - [x] 双端离线持久化（Windows 磁盘原子写入 + Android 原生存储 + 本地双备份健康监测）
 - [x] Windows 三栏 Pro 工作台 + 自动专注沉浸模式 + 交互式聚光灯新手引导
@@ -160,6 +143,110 @@ cd server && docker compose up -d
 - [ ] 官方公网云服务器正式上线与词库云端 OTA 热更新（免重装安装包拉取新词库）
 - [ ] 官方 1,310+ 词高清「一词一图」视觉记忆资源包正式发布
 - [ ] 客观/主观自定义题库图形化导入
+
+---
+
+## English
+
+**DingDeck (叮卡)** is a lightweight, offline-first, fully decoupled **cross-platform flashcard and multi-subject exam studio**:
+- Every vocabulary deck and question bank uses a clean, open JSON schema. It ships out of the box with **full-history frequency-ranked past-exam vocabulary decks (1986–2026 across CET-6 written/listening/merged, CET-4 listening, and Kaoyan English I & II)** plus structured multi-subject exam banks (Math I, Automatic Control 816, Politics), and supports one-click GUI import of custom decks.
+- One unified codebase compiles both a **native 3-column Windows Desktop Studio (WebView2 `.exe`)** and a **native one-handed Android Offline App (`.apk`)**, alongside a **zero-dependency Python + SQLite multi-user cloud sync server** ready for both public release hosting and private self-hosting.
+
+### Ready-to-Run Downloads (GitHub Releases)
+
+Grab the latest builds from **[Releases](../../releases)** (in-place upgrades automatically preserve all local study progress):
+
+| Platform | Latest Release Binary | Highlights |
+| :--- | :--- | :--- |
+| **Windows 10/11 (x64)** | `DingDeck-v2.3.1-Windows-x64.exe` | Native single-window WebView2 app · 3-column Pro studio · Auto-Focus Zen Mode · Atomic disk persistence · Cloud & LAN real-time sync |
+| **Android 5.0+** | `DingDeck-v2.3.1-Android.apk` | Native offline app · Hardware volume-key blind study · Low-latency PCM SFX · **Graded emotional haptics with dual toggles** · Live layout customizer |
+
+### Key Features
+
+#### 1. Full-History Frequency-Ranked Decks × Dual Study Modes
+All English decks are built via deterministic lemmatization and frequency counting over decades of real past exam papers and listening recordings (strictly sorted descending by real exam frequency, 0 missing definitions/POS), supporting both **Continuous Full-Frequency Descending** mode and **Multi-Day Paced Sprint Plans (`Day 1 – Day N` with next-day review)**:
+
+| Category | Built-In Deck / Bank | Size | Corpus & Details |
+| :--- | :--- | :--- | :--- |
+| **Curated Sprint** | **CET-6 Curated (5-Day)** | 800 words + 60 polysemy | Top high-yield core words re-ranked across 99 papers (1990–2026.06) with bilingual exam sentences & collocations |
+| **Curated Sprint** | **Kaoyan EN1 Curated (5-Day)** | 800 words + 50 polysemy | Top high-yield core words re-ranked across full history (1986–2026) with bilingual exam sentences & collocations |
+| **Full-History** | **CET-6 Merged (Paper + Listening)** | **6,958 words** + 60 polysemy | Deduplicated union of 99 CET-6 written papers + 103 listening sets with combined frequency breakdown |
+| **Full-History** | **CET-6 Complete Frequency** | **6,201 words** + 60 polysemy | All valid words from 99 CET-6 written papers (1990–2026.06) with syllabus tags & real exam quotes |
+| **Full-History** | **CET-6 Listening Complete** | **4,503 words** | All valid words from 103 CET-6 listening audio sets (1991–2026.06), announcer boilerplate stripped |
+| **Full-History** | **CET-4 Listening Complete** | **1,992 words** | All valid words from 42 CET-4 listening audio sets (1993–2026.06), descending by listening frequency |
+| **Full-History** | **Kaoyan EN1 Complete** | **4,033 words** + 50 polysemy | All valid words across 1986–2026 Kaoyan English I past exams |
+| **Full-History** | **Kaoyan EN2 Complete** | **2,259 words** | All valid words across 2010–2026 Kaoyan English II past exams |
+| **Exam Banks** | **Kaoyan Math I (301)** | 66 curated problems | Choice / Fill-in / Proof · Offline KaTeX math rendering & step-by-step hints |
+| **Exam Banks** | **Automatic Control (816)** | 63 curated problems | Choice / Short-answer / Bode & root-locus plots · 13 bundled engineering diagrams & cheatsheet |
+| **Exam Banks** | **Kaoyan Politics (101)** | 114 sprint items | Single-choice / Multi-choice / Essay with item-by-item scoring |
+
+> **Fast Paginated Word List**: Large 6,000+ word decks render smoothly with chunked pagination (150 items initial + load-more) and non-blurring full-deck instant search.
+
+#### 2. Cinema Immersive Visual Mode & Official Download Center
+- **Dual Visual Themes**: Switch between Minimalist Card Style and Cinema Immersive Mode (desktop frosted-glass center stage + full-bleed mobile canvas).
+- **4-Tier Visual Engine**: Direct per-word official art → on-demand downloadable HD visual resource packs (keeping core installers lightweight) → optional online fallback for custom decks → 24 curated offline fallback scenes.
+- **Built-In Official Download Center**: Discover and install official extension packs & visual packs directly inside the app (includes a ready-to-try 12-word Aviation one-word-one-image showcase deck).
+
+#### 3. Refined Desktop & Mobile Ergonomics
+- **Windows Desktop Pro Studio**:
+  - Independent **split-scroll sidebar** (subjects + study plans visible simultaneously) and clickable **Recent Study History** rail;
+  - **Auto-Focus Zen Mode**: Automatically collapses surrounding rails and scales up the center flashcard stage as soon as you start studying (`Esc` or top-right pill to restore);
+  - **Full Keyboard Workflow**: `Space` reveal/hide · `1/2/3` Unknown/Fuzzy/Known · `←/→` previous/return · `R` pronounce word · `E` pronounce sentence;
+  - **Interactive Spotlight Onboarding**: Coach-mark guided tour responding to real taps/keys, persisted once completed and replayable from Settings.
+- **Android One-Handed Blind-Study App**:
+  - **Physical Volume-Key Controls**: Volume-Down 1-tap Known / 2-tap Fuzzy (hold definition) / 3-tap Unknown (hold + wrong deck); Volume-Up 1-tap reveal / 2-tap hide / 3-tap previous word;
+  - **Native `AudioTrack` Low-Latency PCM Rhythm SFX** + draggable bottom media volume slider;
+  - **Graded Emotional Haptic Feedback (Native Android Waveforms)**:
+    - **Known / Correct**: Crisp, upbeat double bounce;
+    - **Fuzzy**: Slower, gently decaying double pulse;
+    - **Unknown / Wrong**: Heavy, descending three-beat sigh;
+    - Independent Settings switches for **On-Screen Touch Haptics** and **Volume-Key Haptics**.
+  - **Live Homepage Layout Customizer**: Drag to reposition the 3-button dock height and swap component order in real time.
+
+#### 4. Dual-Engine Real-Time Sync & Offline Resilience
+- **Cloud Account Sync**: Connects to the built-in official cloud server by default (username + password only), while preserving a dedicated Settings sub-page and in-app illustrated deployment guide for self-hosted private servers.
+- **Browser-Free Native LAN Sync**: Automatic UDP LAN discovery + HTTP/SSE conflict-free monotonic merge between Windows and Android over the same Wi-Fi—zero external server required.
+- **Offline-First & 3-Color Health Indicator**: Dual local + cloud persistence with green/yellow/red avatar status dot and 10-second weak-network fallback to local storage.
+
+#### 5. Post-Session Reading Comprehension Exam & Custom AI Deck Import
+- **Weighted CET-6 Style Reading Exam**: Generates Section A (Banked Cloze) + Section C (Careful Reading) prioritizing your `Unknown >> Fuzzy > Known` words.
+- **One-Click Custom Deck Import**: Includes a copyable AI formatting prompt to convert any raw word list into a DingDeck JSON deck via clipboard or file upload.
+
+### Build & Run from Source
+
+```bash
+git clone https://github.com/SuperLM-Yuan/DingDeck.git
+cd DingDeck
+pip install -r requirements.txt
+
+# 1. Run Desktop Studio directly from source
+python src/desktop_app.py
+
+# 2. Build standalone Windows .exe -> dist/DingDeck-v2.3.1-Windows-x64.exe
+python scripts/build_exe.py
+
+# 3. Compile & sign Android .apk (requires JDK 8+ & Android SDK; no Gradle needed)
+#    -> dist/DingDeck-v2.3.1-Android.apk
+python scripts/build_apk.py
+
+# 4. Run zero-dependency multi-user cloud sync server (see server/DEPLOY_GUIDE.md)
+python3 server/dingdeck_server.py --host 0.0.0.0 --port 18770
+```
+
+> Release signing keystores (`*.jks`) and `android/signing.local.properties` are strictly gitignored. Back up your release keystore safely to enable seamless in-place APK upgrades.
+
+### Roadmap
+
+- [x] Dual-platform offline persistence (atomic disk writes + Android local storage + storage health checks)
+- [x] Windows 3-column Pro studio + Auto-Focus Zen Mode + interactive spotlight onboarding
+- [x] Android volume-key blind study + native PCM SFX + graded emotional haptics with independent touch/volume-key switches
+- [x] Cinema Immersive Visual Mode + on-demand HD visual pack downloader + Official Download Center
+- [x] Dual-engine real-time sync (multi-user cloud server + browser-free UDP/SSE LAN sync)
+- [x] Full-history past-exam frequency decks (CET-6 merged 6,958 / written / CET-4 & CET-6 listening / Kaoyan EN1 & EN2)
+- [x] Weighted post-group reading comprehension exam + GUI custom deck importer
+- [ ] Official public cloud server launch & cloud OTA deck hot-updates (update decks without reinstalling)
+- [ ] Official 1,310+ word HD one-word-one-image visual memory pack release
+- [ ] GUI importer for custom objective/subjective quiz banks
 
 ---
 
