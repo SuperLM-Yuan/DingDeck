@@ -32,6 +32,7 @@ let cardSwipeDidMove = false;
 let cardEnterAnim = ""; // '' | 'anim-from-left' | 'anim-from-right'
 let waitingNext = null; // null | { level: 'mid' | 'no' } — 模糊/不认识常驻释义，待再次单击音量下键切下一词！
 let layoutEditMode = false;
+let deskLayoutEditMode = false;
 
 function getAllSubjects() {
   const custom = (state.customDecks || []).map(d => ({
@@ -189,6 +190,7 @@ let state = {
   hapticVol: true,
   volume: 75,
   layout: { order: "prev-top", dockPos: 38 },
+  deskZenLayout: { x: 9, y: 10, w: 82, h: 78 },
   daily: 200,
   autoSpeak: true,
   accent: "en-US",
@@ -326,6 +328,9 @@ function mergeState(saved) {
   if (saved.layout && typeof saved.layout === "object") {
     state.layout = Object.assign({ order: "prev-top", dockPos: 38 }, saved.layout);
   }
+  if (saved.deskZenLayout && typeof saved.deskZenLayout === "object") {
+    state.deskZenLayout = Object.assign({ x: 9, y: 10, w: 82, h: 78 }, saved.deskZenLayout);
+  }
   if (Array.isArray(saved.customDecks)) {
     state.customDecks = saved.customDecks;
     saved.customDecks.forEach(d => {
@@ -416,7 +421,7 @@ function applyVisualPrefs() {
   setSwitchUI("btnOnlineCustomBg", state.onlineCustomBg !== false);
   setSwitchUI("btnAutoFocus", state.autoFocusMode !== false);
   const rowAf = document.getElementById("rowAutoFocus");
-  if (rowAf) rowAf.style.display = ANDROID_MODE ? "none" : "flex";
+  if (rowAf) rowAf.style.display = "flex";
   document.getElementById("btnTheme").textContent = state.dark ? "日间" : "夜间";
   document.getElementById("btnSfx").textContent = state.sfx ? "音效开" : "静音";
   const dt = document.getElementById("deskBtnTheme");
@@ -431,6 +436,7 @@ function applyVisualPrefs() {
   document.getElementById("selAccent").value = state.accent || "en-US";
   setSwitchUI("btnAutoSpeak", !!state.autoSpeak);
   syncVolumeUI(state.volume ?? 75);
+  if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
 }
 
 const PRESET_DAILY = [10, 50, 100, 150, 200, 250];
@@ -485,7 +491,7 @@ function syncVolumeUI(val) {
       el.style.setProperty("--vol-pct", v + "%");
     }
   }
-  for (const id of ["mobVolPct", "deskVolPct"]) {
+  for (const id of ["mobVolPct", "mobZenVolPct", "deskVolPct"]) {
     const el = document.getElementById(id);
     if (el) el.textContent = v + "%";
   }
@@ -724,7 +730,7 @@ window.__onVolumeDownTap = function (count) {
   }
 };
 
-// 音量上键：1击=显示翻译，2击=关闭释义，3击=翻到上一词！
+// 音量上键：单击=显/隐释义来回切换，每双击一次=往回上翻一词！
 window.__onVolumeUpTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
@@ -732,22 +738,22 @@ window.__onVolumeUpTap = function (count) {
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
     const curItem = historyCursor >= 0 ? vocabHistory[historyCursor]?.item : queue[0];
     if (!curItem) return;
-    if (c === 1) {
-      cardMode = "full";
-      playSfx("flip"); haptic("flip", "vol");
-      showKeyToast("显示释义与例句", "");
-      renderCurrentSubject();
-    } else if (c === 2) {
-      cardMode = historyCursor >= 0 ? "brief" : "hidden";
-      playSfx("flip"); haptic("flip", "vol");
-      showKeyToast("已隐藏释义", "");
-      renderCurrentSubject();
-    } else if (c >= 3) {
+    if (c >= 2) {
       goHistoryBack("vol");
-      showKeyToast("← 翻到上一词", "");
+      showKeyToast("← 上翻一词", "");
+    } else {
+      if (cardMode === "full") {
+        cardMode = historyCursor >= 0 ? "brief" : "hidden";
+        showKeyToast("已隐藏释义", "");
+      } else {
+        cardMode = "full";
+        showKeyToast("显示释义与例句", "");
+      }
+      playSfx("flip"); haptic("flip", "vol");
+      renderCurrentSubject();
     }
   } else if (!isVocabSubject() && queue.length) {
-    revealed = (c === 1) ? true : (c === 2 ? false : !revealed);
+    revealed = !revealed;
     playSfx("flip"); haptic("flip", "vol");
     renderCurrentSubject();
   }
@@ -1775,12 +1781,13 @@ function renderVocabSubject(data) {
       <div class="dock-spacer-top"></div>
       ${dockBlock}
       <div class="vol-hint-bar">${ANDROID_MODE && state.volKey
-        ? (inHistory ? "回看修改中：按音量下键1/2/3改选 · 左滑卡片返回新词" : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1展 · 2隐 · 3上词")
+        ? (inHistory ? "回看修改中：按音量下键1/2/3改选 · 双击上键继续上翻 · 左滑返回新词" : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1显隐 · 2上词")
         : (inHistory ? "回看修改中：按 1/2/3 修改选项 · → 方向键返回当前新词" : "快捷键：空格显隐/继续 · ← 上一词 · 1不认识 · 2模糊 · 3秒懂 · R读词 · E读例句")}</div>
       <div class="dock-spacer-bot"></div>
       ${prevBlock}`;
     bindCardSwipe(document.getElementById("vocabCardEl"));
     if (layoutEditMode) bindLayoutDrag();
+    if (deskLayoutEditMode) mountDeskZenEditOverlay();
     if (typeof updateImmersiveBackdrop === "function") {
       const curSubj = getAllSubjects().find(s => s.id === state.subject);
       updateImmersiveBackdrop({
@@ -1950,6 +1957,7 @@ window.__closeAnyModal = function () {
   if (layoutEditMode) { finishLayoutEdit(); return true; }
   const openModals = document.querySelectorAll(".modal-bg.open");
   if (openModals.length > 0) { openModals.forEach(m => m.classList.remove("open")); return true; }
+  if (document.body.classList.contains("desk-zen")) { exitDesktopZen(); return true; }
   return false;
 };
 
@@ -1974,14 +1982,16 @@ function toggleOnlineCustomBg() {
   showKeyToast(state.onlineCustomBg ? "自定义词库未命中时将自动联网补图" : "已关闭自定义词库联网补图（纯离线）", "");
 }
 function triggerDesktopZenIfEnabled() {
-  if (ANDROID_MODE || window.innerWidth < 960) return;
   if (state.autoFocusMode === false) return;
+  if (layoutEditMode) return;
   if (typeof obActive !== "undefined" && obActive) return;
+  if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
   if (!document.body.classList.contains("desk-zen")) {
     document.body.classList.add("desk-zen");
   }
 }
 function exitDesktopZen() {
+  if (deskLayoutEditMode) finishDeskLayoutEdit();
   document.body.classList.remove("desk-zen");
 }
 function toggleAutoFocus() {
@@ -2091,12 +2101,17 @@ document.addEventListener("keydown", e => {
     else if (e.key === "Escape") { e.preventDefault(); finishOnboardingGuide(); }
     return;
   }
+  if (e.key === "Escape" && deskLayoutEditMode) {
+    e.preventDefault();
+    finishDeskLayoutEdit();
+    return;
+  }
   if (e.key === "Escape" && document.body.classList.contains("desk-zen")) {
     e.preventDefault();
     exitDesktopZen();
     return;
   }
-  if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
+  if (document.querySelector(".modal-bg.open") || layoutEditMode || deskLayoutEditMode) return;
   if (!isVocabSubject()) return;
   const ui = state.vocabUI[state.subject];
   if (ui.mode !== "card" || (!queue.length && historyCursor < 0)) return;
@@ -2136,6 +2151,7 @@ function applyMobileLayoutVars(stageEl) {
 }
 
 function startLayoutEdit() {
+  exitDesktopZen();
   closeSettings();
   if (!isVocabSubject()) {
     switchSubject("cet6", true, true);
@@ -2171,6 +2187,135 @@ function finishLayoutEdit() {
   saveState();
   playSfx("ok");
   showKeyToast("主页布局已保存！", "ok");
+  renderCurrentSubject();
+}
+
+/* ==================== DESKTOP ZEN BOX LIVE DRAG & RESIZE CUSTOMIZER ==================== */
+const DEFAULT_DESK_ZEN_LAYOUT = { x: 9, y: 10, w: 82, h: 78 };
+
+function applyDesktopZenLayoutVars() {
+  const raw = state.deskZenLayout || DEFAULT_DESK_ZEN_LAYOUT;
+  const w = Math.max(26, Math.min(96, Number(raw.w ?? 82)));
+  const h = Math.max(30, Math.min(92, Number(raw.h ?? 78)));
+  const x = Math.max(1, Math.min(99 - w, Number(raw.x ?? 9)));
+  const y = Math.max(2, Math.min(98 - h, Number(raw.y ?? 10)));
+  state.deskZenLayout = { x: +x.toFixed(1), y: +y.toFixed(1), w: +w.toFixed(1), h: +h.toFixed(1) };
+  const root = document.documentElement;
+  root.style.setProperty("--zen-x", state.deskZenLayout.x + "vw");
+  root.style.setProperty("--zen-y", state.deskZenLayout.y + "vh");
+  root.style.setProperty("--zen-w", state.deskZenLayout.w + "vw");
+  root.style.setProperty("--zen-h", state.deskZenLayout.h + "vh");
+  const sc = Math.max(0.54, Math.min(1.22, Math.min(w / 72, h / 66)));
+  root.style.setProperty("--zen-scale", sc.toFixed(3));
+  const badge = document.getElementById("deskZenDimBadge");
+  if (badge) badge.textContent = `${Math.round(w)}% × ${Math.round(h)}%`;
+}
+
+function mountDeskZenEditOverlay() {
+  const st = document.getElementById("stage");
+  if (!st) return;
+  let ov = st.querySelector(".desk-zen-edit-overlay");
+  if (!ov) {
+    ov = document.createElement("div");
+    ov.className = "desk-zen-edit-overlay";
+    ov.innerHTML = `
+      <div class="dze-drag-hint">✥ 按住任意空白处拖动位置 · 拉动四角调整大小</div>
+      <div class="dze-handle nw" data-dir="nw" title="缩放"></div>
+      <div class="dze-handle ne" data-dir="ne" title="缩放"></div>
+      <div class="dze-handle sw" data-dir="sw" title="缩放"></div>
+      <div class="dze-handle se" data-dir="se" title="缩放"></div>`;
+    st.appendChild(ov);
+
+    const startDrag = (ev, mode, dir) => {
+      if (!deskLayoutEditMode) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const vw = Math.max(320, window.innerWidth);
+      const vh = Math.max(320, window.innerHeight);
+      const sx = ev.clientX, sy = ev.clientY;
+      const init = Object.assign({}, state.deskZenLayout || DEFAULT_DESK_ZEN_LAYOUT);
+
+      const onMove = (me) => {
+        const dxPct = ((me.clientX - sx) / vw) * 100;
+        const dyPct = ((me.clientY - sy) / vh) * 100;
+        let { x, y, w, h } = init;
+        if (mode === "move") {
+          x = Math.max(1, Math.min(99 - w, init.x + dxPct));
+          y = Math.max(2, Math.min(98 - h, init.y + dyPct));
+        } else {
+          if (dir.includes("e")) w = Math.max(26, Math.min(99 - init.x, init.w + dxPct));
+          if (dir.includes("s")) h = Math.max(30, Math.min(98 - init.y, init.h + dyPct));
+          if (dir.includes("w")) {
+            const maxRight = init.x + init.w;
+            const nx = Math.max(1, Math.min(maxRight - 26, init.x + dxPct));
+            w = maxRight - nx;
+            x = nx;
+          }
+          if (dir.includes("n")) {
+            const maxBot = init.y + init.h;
+            const ny = Math.max(2, Math.min(maxBot - 30, init.y + dyPct));
+            h = maxBot - ny;
+            y = ny;
+          }
+        }
+        state.deskZenLayout = { x, y, w, h };
+        applyDesktopZenLayoutVars();
+      };
+      const onUp = () => {
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    };
+
+    ov.addEventListener("mousedown", (e) => {
+      const h = e.target.closest(".dze-handle");
+      if (h) startDrag(e, "resize", h.dataset.dir);
+      else startDrag(e, "move", "");
+    });
+  }
+}
+
+function startDeskLayoutEdit() {
+  closeSettings();
+  if (!isVocabSubject()) {
+    switchSubject("cet6", true, true);
+  } else if (state.vocabUI[state.subject].mode !== "card") {
+    state.vocabUI[state.subject].mode = "card";
+  }
+  waitingNext = null;
+  deskLayoutEditMode = true;
+  document.body.classList.add("desk-zen", "desk-layout-editing");
+  applyDesktopZenLayoutVars();
+  renderCurrentSubject();
+  mountDeskZenEditOverlay();
+  showKeyToast("拖动框体移动位置，拖动四角调整大小", "");
+}
+
+function applyDeskZenPreset(preset) {
+  if (preset === "tr") state.deskZenLayout = { x: 60, y: 4, w: 37, h: 46 };
+  else if (preset === "bl") state.deskZenLayout = { x: 3, y: 48, w: 38, h: 46 };
+  else state.deskZenLayout = Object.assign({}, DEFAULT_DESK_ZEN_LAYOUT);
+  playSfx("flip");
+  applyDesktopZenLayoutVars();
+}
+
+function resetDeskLayoutEdit() {
+  state.deskZenLayout = Object.assign({}, DEFAULT_DESK_ZEN_LAYOUT);
+  playSfx("flip");
+  applyDesktopZenLayoutVars();
+}
+
+function finishDeskLayoutEdit() {
+  deskLayoutEditMode = false;
+  document.body.classList.remove("desk-layout-editing");
+  const ov = document.querySelector(".desk-zen-edit-overlay");
+  if (ov) ov.remove();
+  applyDesktopZenLayoutVars();
+  saveState();
+  playSfx("ok");
+  showKeyToast("电脑端专注区位置与大小已保存！", "ok");
   renderCurrentSubject();
 }
 

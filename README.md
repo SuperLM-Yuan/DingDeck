@@ -7,7 +7,7 @@
 **历年真题全量词频降序 × 一按即「叮」的开源离线闪卡与全科刷题台**
 *Frequency-ranked, key-tap rhythmic offline flashcard & multi-subject study studio*
 
-[![Release](https://img.shields.io/badge/Release-v2.3.1-2563EB?style=flat-square&logo=github)](../../releases/latest)
+[![Release](https://img.shields.io/badge/Release-v2.3.2-2563EB?style=flat-square&logo=github)](../../releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-0EA5E9?style=flat-square)](#下载即用github-releases)
 [![Vocab](https://img.shields.io/badge/Built--in%20Vocab-20%2C500%2B%20Entries-10B981?style=flat-square)](#1-历年全量真题词频大词库--全量降序--多天计划双轨学习)
 [![Sync](https://img.shields.io/badge/Sync-Cloud%20%2B%20LAN%20SSE-8B5CF6?style=flat-square)](#4-双引擎跨端实时同步--离线容灾)
@@ -21,7 +21,12 @@
 
 <div align="center">
 
-### 📱 手机端主推：单手音量键全盲刷 × 三级情绪化震动反馈 · *Android One-Handed Blind Study & Graded Haptics*
+### 📱 手机端主推：自动专注沉浸模式 × 轻透微雾暗玻 × 贴底音量条 · *Mobile Auto-Focus Zen & Crystal Glass*
+<img src="assets/showcase/demo_v232_mobile_zen.gif" width="92%" alt="DingDeck Mobile Auto-Focus Zen & Crystal Glass Demo" />
+
+<br/><br/>
+
+### ⚡ 手机端单手音量键全盲刷 × 三级情绪化震动反馈 · *Android One-Handed Blind Study & Graded Haptics*
 <img src="assets/showcase/demo_mobile_blind_study.gif" width="92%" alt="DingDeck Android Blind Study & Emotional Haptics Demo" />
 
 <br/><br/>
@@ -50,8 +55,8 @@
 
 | 平台 | 最新 Release 文件 | 核心特性 |
 | :--- | :--- | :--- |
-| **Windows 10/11 (x64)** | `DingDeck-v2.3.1-Windows-x64.exe` | 原生 WebView2 单窗口桌面端 · 三栏 Pro 工作台 · 自动专注沉浸模式 · 磁盘原子持久化 · 局域网/云端实时同步 |
-| **Android 5.0+** | `DingDeck-v2.3.1-Android.apk` | 原生离线 App（桌面名：**叮卡**）· 物理音量键盲刷 · 原生 PCM 节奏音效 · **三级情绪化震动与双独立开关** · 布局拖拽自定义 |
+| **Windows 10/11 (x64)** | `DingDeck-v2.3.2-Windows-x64.exe` | 原生 WebView2 单窗口桌面端 · 三栏 Pro 工作台 · 专注区自由拖拽缩放 · 磁盘原子持久化 · 局域网/云端实时同步 |
+| **Android 5.0+** | `DingDeck-v2.3.2-Android.apk` | 原生离线 App（桌面名：**叮卡**）· **手机自动专注模式 & 贴底音量条** · 轻透微雾暗玻 · 音量键盲刷（上键单击显隐/双击上翻）· 三级情绪化震动 |
 
 ### 核心特性与实机展示
 
@@ -81,6 +86,9 @@
 电脑端同样提供完整三栏专业工作台、电影级磨砂玻璃沉浸舞台与自动进入专注沉浸模式（Zen Mode），首次启动通过聚光灯实操引导快速上手：
 
 <div align="center">
+  <img src="assets/showcase/demo_v232_desktop_zen_custom.gif" width="90%" alt="电脑端专注区自由拖拽缩放与普通模式升级演示" />
+  <p><sub>▲ Windows 桌面端 v2.3.2：普通模式全面对齐沉浸式一体化大舞台，专注区固定 82%×78% 视口比例，并支持自由拖到右上角等任意角落与四角缩放</sub></p>
+  <br/>
   <img src="assets/showcase/demo_zen_study.gif" width="90%" alt="桌面端自动专注沉浸模式演示" />
   <p><sub>▲ Windows 桌面端三栏 Pro 工作台：按「秒懂」自动收起四周侧栏进入专注沉浸模式（Zen Mode），按 Esc 随时展开</sub></p>
   <br/>
@@ -91,11 +99,13 @@
   <p><sub>▲ 聚光灯实操式 6 步新手引导：支持真实点击高亮区与键盘 Space / 3 / ← 响应</sub></p>
 </div>
 
-- **自动进入专注沉浸模式（Zen Mode）**：开始刷词/刷题后四周侧栏丝滑收起、中心主卡片与单词排版同步放大，按 `Esc` 或点击右上角浮标随时展开；
+- **自动进入专注沉浸模式（Zen Mode，双端统一默认开启）**：开始刷词/刷题后外围栏丝滑收起、中心单词区与字号同步放大；电脑端支持在设置中**自由拖动专注区到任意角落（如右上角）并拉动四角缩放尺寸**（附 `居中大屏 / 右上角 / 左下角` 预设），按 `Esc` 随时展开；
 - **全键盘无鼠标盲刷**：`Space` 显隐释义 · `1/2/3` 不认识/模糊/秒懂 · `←/→` 上一词/返回 · `R` 朗读单词 · `E` 朗读例句。
 
-#### 3. Android 单手盲刷 × 三级情绪化震动反馈与独立双开关
-- **物理音量键全盲刷**：音量下键 1 击秒懂 / 2 击模糊（常驻释义待续） / 3 击不认识（常驻释义+进错词本）；音量上键 1 击展释义 / 2 击隐释义 / 3 击回看上一词；
+#### 3. Android 单手盲刷 × 自动专注贴底音量条 × 轻透暗玻 × 三级情绪震动
+- **手机端自动专注模式**：点击选项或按音量键开刷后，顶部栏、模式条、进度条与底部切科栏丝滑隐藏，**底部音量条不做隐藏并丝滑下降至屏幕最底部**，单词区与上一词自然下移贴近三键，右上角提供 `⤢ 展开菜单`（并支持按安卓返回键退出专注）；
+- **轻透微雾暗玻沉浸卡**：手机沉浸模式采用通透的 `blur(6px)` 轻透晶体暗玻底板，保留背景摄影清晰层次，同时在亮色高对比照片上保证白字锐利可读；
+- **物理音量键全盲刷**：音量下键 1 击秒懂 / 2 击模糊（常驻释义待续） / 3 击不认识（常驻释义+进错词本）；**音量上键单击 1 次显/隐释义来回切换，每双击 1 次零延迟上翻一词**；
 - **原生低延迟 `AudioTrack` PCM 节奏音效** + 底部可拖动快捷音量条；
 - **三级情绪化震动反馈（Android 原生 `VibrationEffect` 振幅波形）**：
   - **秒懂 / 答对**：短促轻快上扬双轻弹，爽脆积极；
@@ -164,11 +174,11 @@ pip install -r requirements.txt
 # 1. 直接从源码启动桌面端
 python src/desktop_app.py
 
-# 2. 编译 Windows 单文件原生 .exe -> dist/DingDeck-v2.3.1-Windows-x64.exe
+# 2. 编译 Windows 单文件原生 .exe -> dist/DingDeck-v2.3.2-Windows-x64.exe
 python scripts/build_exe.py
 
 # 3. 编译并签名 Android .apk（需安装 JDK 8+ 与 Android SDK，无需 Gradle）
-#    -> dist/DingDeck-v2.3.1-Android.apk
+#    -> dist/DingDeck-v2.3.2-Android.apk
 python scripts/build_apk.py
 
 # 4. 部署零依赖云端同步服务端（详见 server/DEPLOY_GUIDE.md）
@@ -204,8 +214,8 @@ Grab the latest builds from **[Releases](../../releases)** (in-place upgrades au
 
 | Platform | Latest Release Binary | Highlights |
 | :--- | :--- | :--- |
-| **Windows 10/11 (x64)** | `DingDeck-v2.3.1-Windows-x64.exe` | Native single-window WebView2 app · 3-column Pro studio · Auto-Focus Zen Mode · Atomic disk persistence · Cloud & LAN real-time sync |
-| **Android 5.0+** | `DingDeck-v2.3.1-Android.apk` | Native offline app · Hardware volume-key blind study · Low-latency PCM SFX · **Graded emotional haptics with dual toggles** · Live layout customizer |
+| **Windows 10/11 (x64)** | `DingDeck-v2.3.2-Windows-x64.exe` | Native single-window WebView2 app · 3-column Pro studio · Customizable draggable/resizable Zen stage · Atomic disk persistence · Cloud & LAN sync |
+| **Android 5.0+** | `DingDeck-v2.3.2-Android.apk` | Native offline app · **Mobile Auto-Focus Zen Mode with pinned bottom volume slider** · Light-frosted crystal glass · Volume-key blind study (Up: 1-tap toggle / 2-tap prev) · Graded emotional haptics |
 
 ### Key Features
 
@@ -234,11 +244,12 @@ All English decks are built via deterministic lemmatization and frequency counti
 #### 3. Refined Desktop & Mobile Ergonomics
 - **Windows Desktop Pro Studio**:
   - Independent **split-scroll sidebar** (subjects + study plans visible simultaneously) and clickable **Recent Study History** rail;
-  - **Auto-Focus Zen Mode**: Automatically collapses surrounding rails and scales up the center flashcard stage as soon as you start studying (`Esc` or top-right pill to restore);
+  - **Auto-Focus Zen Mode & Free Drag/Resize Customizer**: Scales proportionally (`82vw × 78vh` default) across any window/monitor size with unified Classic & Immersive stage framing, and lets you freely drag the study box to any corner (e.g., top-right) and resize via 4 corner handles (`Esc` to restore);
   - **Full Keyboard Workflow**: `Space` reveal/hide · `1/2/3` Unknown/Fuzzy/Known · `←/→` previous/return · `R` pronounce word · `E` pronounce sentence;
   - **Interactive Spotlight Onboarding**: Coach-mark guided tour responding to real taps/keys, persisted once completed and replayable from Settings.
 - **Android One-Handed Blind-Study App**:
-  - **Physical Volume-Key Controls**: Volume-Down 1-tap Known / 2-tap Fuzzy (hold definition) / 3-tap Unknown (hold + wrong deck); Volume-Up 1-tap reveal / 2-tap hide / 3-tap previous word;
+  - **Mobile Auto-Focus Zen Mode & Crystal Smoke Glass**: Starting study hides top chrome and bottom subject tabs while gliding the volume bar cleanly to the bottom edge; light-frosted `blur(6px)` crystal glass ensures crisp readability over vivid photography;
+  - **Physical Volume-Key Controls**: Volume-Down 1-tap Known / 2-tap Fuzzy (hold definition) / 3-tap Unknown (hold + wrong deck); **Volume-Up 1-tap toggles reveal/hide, and every double-tap instantly flips back one previous word**;
   - **Native `AudioTrack` Low-Latency PCM Rhythm SFX** + draggable bottom media volume slider;
   - **Graded Emotional Haptic Feedback (Native Android Waveforms)**:
     - **Known / Correct**: Crisp, upbeat double bounce;
@@ -266,11 +277,11 @@ pip install -r requirements.txt
 # 1. Run Desktop Studio directly from source
 python src/desktop_app.py
 
-# 2. Build standalone Windows .exe -> dist/DingDeck-v2.3.1-Windows-x64.exe
+# 2. Build standalone Windows .exe -> dist/DingDeck-v2.3.2-Windows-x64.exe
 python scripts/build_exe.py
 
 # 3. Compile & sign Android .apk (requires JDK 8+ & Android SDK; no Gradle needed)
-#    -> dist/DingDeck-v2.3.1-Android.apk
+#    -> dist/DingDeck-v2.3.2-Android.apk
 python scripts/build_apk.py
 
 # 4. Run zero-dependency multi-user cloud sync server (see server/DEPLOY_GUIDE.md)

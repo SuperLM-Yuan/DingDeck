@@ -25,9 +25,9 @@
 <div class="key-toast" id="keyToast"></div>
 <div class="net-toast" id="netToast" onclick="this.classList.remove('show')"></div>
 
-<!-- Subtle Floating Exit Pill when Desktop Auto-Focus Zen Mode is active -->
+<!-- Subtle Floating Exit Pill when Auto-Focus Zen Mode is active (Desktop & Mobile) -->
 <button class="zen-exit-pill" id="zenExitPill" onclick="exitDesktopZen()" title="退出专注沉浸模式 (Esc)">
-  <span>⤢ 展开侧栏</span><kbd class="kbd">Esc</kbd>
+  <span class="zen-pill-desk">⤢ 展开侧栏</span><span class="zen-pill-mob">⤢ 展开菜单</span><kbd class="kbd zen-pill-kbd">Esc</kbd>
 </button>
 
 <!-- Interactive Spotlight Coach-Mark Onboarding Tour (Gliding Cutout Ring + Smart Popover) -->
@@ -40,13 +40,25 @@
   <div class="ob-pop" id="onboardingCard"></div>
 </div>
 
-<!-- Floating Live Layout Edit Bar (shown only when customizing homepage layout) -->
+<!-- Floating Live Layout Edit Bar (Mobile homepage dock layout) -->
 <div class="layout-edit-bar" id="layoutEditBar">
   <div class="leb-title">自定义布局 · 上下拖动三键调位置</div>
   <div class="leb-btns">
     <button class="leb-btn" onclick="swapLayoutOrder()">⇅ 互换上下</button>
     <button class="leb-btn" onclick="resetLayoutEdit()">重置</button>
     <button class="leb-btn done" onclick="finishLayoutEdit()">✓ 完成</button>
+  </div>
+</div>
+
+<!-- Floating Desktop Zen Box Customizer Bar (Free Drag Move + 4-Corner Resize!) -->
+<div class="desk-layout-edit-bar" id="deskLayoutEditBar">
+  <div class="leb-title">自定义专注区 · <span id="deskZenDimBadge">82% × 78%</span>（拖动框体移动 · 拖动四角缩放）</div>
+  <div class="leb-btns">
+    <button class="leb-btn" onclick="applyDeskZenPreset('center')">居中大屏</button>
+    <button class="leb-btn" onclick="applyDeskZenPreset('tr')">右上角</button>
+    <button class="leb-btn" onclick="applyDeskZenPreset('bl')">左下角</button>
+    <button class="leb-btn" onclick="resetDeskLayoutEdit()">重置</button>
+    <button class="leb-btn done" onclick="finishDeskLayoutEdit()">✓ 完成</button>
   </div>
 </div>
 
@@ -139,9 +151,11 @@
       </div>
     </div>
 
-    <!-- Mobile Divider-Merged Volume Slider (replaces top border — sleek & zero extra height!) -->
+    <!-- Mobile Divider-Merged Volume Slider (stays cleanly at bottom even in Zen Mode!) -->
     <div class="vol-divider-wrap mobile-only-block" id="mobileVolStrip">
+      <span class="zen-vol-ico" aria-hidden="true">🔊</span>
       <input type="range" class="vol-slider vol-divider" id="mobVolSlider" min="0" max="100" value="75" oninput="onVolumeSliderInput(this.value, true)">
+      <span class="zen-vol-pct" id="mobZenVolPct">75%</span>
     </div>
 
     <!-- Mobile Bottom Slim Centered Snap-Carousel + Left "全部" Button (< 960px) -->
@@ -198,7 +212,7 @@
         <div class="set-row" id="rowAutoFocus">
           <div class="set-meta">
             <div class="set-title">自动进入专注沉浸模式</div>
-            <div class="set-sub">刷词或刷题时自动收起四周栏并放大中心区</div>
+            <div class="set-sub">刷词或刷题时自动隐藏外围栏并放大单词区（手机保留底部音量条）</div>
           </div>
           <button class="ios-switch on" id="btnAutoFocus" role="switch" aria-checked="true" onclick="toggleAutoFocus()"></button>
         </div>
@@ -215,6 +229,13 @@
             <div class="set-sub">自由拖移底部三键高度与上一词位置</div>
           </div>
           <button class="set-pill-btn accent" onclick="startLayoutEdit()">调整布局</button>
+        </div>
+        <div class="set-row" id="rowDeskLayoutEdit">
+          <div class="set-meta">
+            <div class="set-title">自定义电脑端专注区位置与大小</div>
+            <div class="set-sub">自由拖动专注刷词框至任意角落，并拉动四角缩放尺寸</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="startDeskLayoutEdit()">调整位置与大小</button>
         </div>
       </div>
 
@@ -256,7 +277,7 @@
         <div class="set-row" id="rowVolKey">
           <div class="set-meta">
             <div class="set-title">音量键单手盲刷</div>
-            <div class="set-sub">下键 1/2/3 标难易 · 上键 1展/2隐/3上词</div>
+            <div class="set-sub">下键 1/2/3 标难易 · 上键 1显隐/2上词</div>
           </div>
           <button class="ios-switch on" id="btnVolKey" role="switch" aria-checked="true" onclick="toggleVolKey()"></button>
         </div>
