@@ -230,7 +230,51 @@ def smart_merge_states(server_st: dict, client_st: dict) -> dict:
                         merged_h.append({"uid": uid, "level": lvl})
             if merged_h:
                 h_map[dk] = merged_h[-2500:]
-        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map, "history": h_map}
+        # Merge SRS memory curve monotonically (prefer newer updatedAt per uid)
+        srs_map = dict(cur_p.get("srs") or {}) if isinstance(cur_p.get("srs"), dict) else {}
+        inc_srs = inc_p.get("srs") if isinstance(inc_p.get("srs"), dict) else {}
+        for uid, rec in inc_srs.items():
+            if not isinstance(rec, dict):
+                continue
+            prev_rec = srs_map.get(uid)
+            if not isinstance(prev_rec, dict) or int(rec.get("updatedAt") or 0) >= int(prev_rec.get("updatedAt") or 0):
+                srs_map[uid] = dict(rec)
+        # Merge dynamic day plan monotonically
+        cur_plan = cur_p.get("plan") if isinstance(cur_p.get("plan"), dict) else None
+        inc_plan = inc_p.get("plan") if isinstance(inc_p.get("plan"), dict) else None
+        if cur_plan and inc_plan:
+            m_days = {}
+            c_days = cur_plan.get("days") if isinstance(cur_plan.get("days"), dict) else {}
+            i_days = inc_plan.get("days") if isinstance(inc_plan.get("days"), dict) else {}
+            for dk in set(list(c_days.keys()) + list(i_days.keys())):
+                da = c_days.get(dk)
+                db = i_days.get(dk)
+                if not isinstance(da, dict):
+                    m_days[dk] = json.loads(json.dumps(db))
+                elif not isinstance(db, dict):
+                    m_days[dk] = json.loads(json.dumps(da))
+                else:
+                    base_d = json.loads(json.dumps(db if client_newer else da))
+                    nd = dict(da.get("newDone") or {})
+                    nd.update(db.get("newDone") or {})
+                    rd = dict(da.get("revDone") or {})
+                    rd.update(db.get("revDone") or {})
+                    base_d["newDone"] = nd
+                    base_d["revDone"] = rd
+                    base_d["sealed"] = bool(da.get("sealed") or db.get("sealed"))
+                    m_days[dk] = base_d
+            s_start = str(cur_plan.get("startDate") or "")
+            i_start = str(inc_plan.get("startDate") or "")
+            merged_plan = {
+                "startDate": min(s_start, i_start) if (s_start and i_start) else (s_start or i_start),
+                "dailyStep": (inc_plan.get("dailyStep") if client_newer else cur_plan.get("dailyStep")) or 200,
+                "baseDays": (inc_plan.get("baseDays") if client_newer else cur_plan.get("baseDays")) or 1,
+                "lastActiveDay": max(int(cur_plan.get("lastActiveDay") or 1), int(inc_plan.get("lastActiveDay") or 1)),
+                "days": m_days,
+            }
+        else:
+            merged_plan = json.loads(json.dumps(inc_plan or cur_plan)) if (inc_plan or cur_plan) else None
+        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map, "history": h_map, "srs": srs_map, "plan": merged_plan}
     merged["vocabProg"] = vp_out
 
     # Merge quizProg monotonically
@@ -246,7 +290,16 @@ def smart_merge_states(server_st: dict, client_st: dict) -> dict:
         for k, v in other_w.items():
             if k not in d_map:
                 w_map[k] = v
-        qp_out[sid] = {"done": d_map, "wrong": w_map}
+        q_srs = dict(cur_q.get("srs") or {}) if isinstance(cur_q.get("srs"), dict) else {}
+        for qid, rec in (inc_q.get("srs") or {}).items():
+            if not isinstance(rec, dict):
+                continue
+            prev_rec = q_srs.get(qid)
+            if not isinstance(prev_rec, dict) or int(rec.get("updatedAt") or 0) >= int(prev_rec.get("updatedAt") or 0):
+                q_srs[qid] = dict(rec)
+        cs = str(cur_q.get("startDate") or "")
+        is_ = str(inc_q.get("startDate") or "")
+        qp_out[sid] = {"done": d_map, "wrong": w_map, "srs": q_srs, "startDate": min(cs, is_) if (cs and is_) else (cs or is_)}
     merged["quizProg"] = qp_out
 
     return merged

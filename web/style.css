@@ -2257,3 +2257,220 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
     pointer-events: none;
   }
 }
+
+
+/* ==================== SRS MEMORY CURVE & 4-STATE DYNAMIC DAY PLAN ==================== */
+.day-ext-tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 800; line-height: 1;
+  padding: 2px 4px; border-radius: 4px;
+  background: #F97316; color: #FFFFFF;
+  margin-left: 4px; vertical-align: middle;
+  letter-spacing: 0;
+}
+.day-rollover-note {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11px; font-weight: 600; line-height: 1.4;
+  color: #C2410C; background: #FFF7ED;
+  border: 1px dashed #FB923C; border-radius: 9px;
+  padding: 6px 10px; margin-bottom: 8px;
+}
+body.dark .day-rollover-note,
+body.immersive .day-rollover-note {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(251, 146, 60, 0.65);
+  color: #FDBA74;
+}
+.day-rollover-note.sb-note {
+  margin: 0 0 6px; padding: 6px 8px; font-size: 10.8px;
+}
+
+/* 4-State Semantic Pills: Light Green (100% done), Light Yellow (50%-99% mid), Light Red (<50% low), Warm Orange Dashed (Overdue extension) */
+.day-pill.day-status-done,
+.day-toggle-btn.day-status-done,
+.sb-plan-item.day-status-done {
+  background: #ECFDF5 !important;
+  border-color: #6EE7B7 !important;
+  color: #047857 !important;
+}
+.day-pill.day-status-mid,
+.day-toggle-btn.day-status-mid,
+.sb-plan-item.day-status-mid {
+  background: #FEFCE8 !important;
+  border-color: #FACC15 !important;
+  color: #A16207 !important;
+}
+.day-pill.day-status-low,
+.day-toggle-btn.day-status-low,
+.sb-plan-item.day-status-low {
+  background: #FEF2F2 !important;
+  border-color: #FCA5A5 !important;
+  color: #B91C1C !important;
+}
+.day-pill.day-status-overdue,
+.day-toggle-btn.day-status-overdue,
+.sb-plan-item.day-status-overdue {
+  background: #FFF7ED !important;
+  border: 1.5px dashed #FB923C !important;
+  color: #C2410C !important;
+}
+
+/* Dark & Immersive 4-State Semantic Pills */
+body.dark .day-pill.day-status-done,
+body.dark .day-toggle-btn.day-status-done,
+body.dark .sb-plan-item.day-status-done,
+body.immersive .day-pill.day-status-done,
+body.immersive .day-toggle-btn.day-status-done,
+body.immersive .sb-plan-item.day-status-done {
+  background: rgba(16, 185, 129, 0.22) !important;
+  border-color: rgba(52, 211, 153, 0.6) !important;
+  color: #A7F3D0 !important;
+}
+body.dark .day-pill.day-status-mid,
+body.dark .day-toggle-btn.day-status-mid,
+body.dark .sb-plan-item.day-status-mid,
+body.immersive .day-pill.day-status-mid,
+body.immersive .day-toggle-btn.day-status-mid,
+body.immersive .sb-plan-item.day-status-mid {
+  background: rgba(234, 179, 8, 0.22) !important;
+  border-color: rgba(250, 204, 21, 0.62) !important;
+  color: #FEF08A !important;
+}
+body.dark .day-pill.day-status-low,
+body.dark .day-toggle-btn.day-status-low,
+body.dark .sb-plan-item.day-status-low,
+body.immersive .day-pill.day-status-low,
+body.immersive .day-toggle-btn.day-status-low,
+body.immersive .sb-plan-item.day-status-low {
+  background: rgba(239, 68, 68, 0.22) !important;
+  border-color: rgba(248, 113, 113, 0.62) !important;
+  color: #FECACA !important;
+}
+body.dark .day-pill.day-status-overdue,
+body.dark .day-toggle-btn.day-status-overdue,
+body.dark .sb-plan-item.day-status-overdue,
+body.immersive .day-pill.day-status-overdue,
+body.immersive .day-toggle-btn.day-status-overdue,
+body.immersive .sb-plan-item.day-status-overdue {
+  background: rgba(249, 115, 22, 0.20) !important;
+  border: 1.5px dashed rgba(251, 146, 60, 0.78) !important;
+  color: #FDBA74 !important;
+}
+
+/* Preserve semantic tint with crisp focus ring when active */
+.day-pill.active.day-status-done,
+.day-pill.active.day-status-mid,
+.day-pill.active.day-status-low,
+.day-pill.active.day-status-overdue,
+.sb-plan-item.active.day-status-done,
+.sb-plan-item.active.day-status-mid,
+.sb-plan-item.active.day-status-low,
+.sb-plan-item.active.day-status-overdue {
+  box-shadow: 0 0 0 2px currentColor;
+  font-weight: 800;
+}
+.sb-plan-item.day-status-done .sb-plan-badge,
+.sb-plan-item.day-status-mid .sb-plan-badge,
+.sb-plan-item.day-status-low .sb-plan-badge,
+.sb-plan-item.day-status-overdue .sb-plan-badge {
+  background: rgba(255, 255, 255, 0.65);
+  color: inherit;
+  font-weight: 700;
+}
+body.dark .sb-plan-item.day-status-done .sb-plan-badge,
+body.dark .sb-plan-item.day-status-mid .sb-plan-badge,
+body.dark .sb-plan-item.day-status-low .sb-plan-badge,
+body.dark .sb-plan-item.day-status-overdue .sb-plan-badge,
+body.immersive .sb-plan-item.day-status-done .sb-plan-badge,
+body.immersive .sb-plan-item.day-status-mid .sb-plan-badge,
+body.immersive .sb-plan-item.day-status-low .sb-plan-badge,
+body.immersive .sb-plan-item.day-status-overdue .sb-plan-badge {
+  background: rgba(0, 0, 0, 0.26);
+  color: inherit;
+}
+
+.day-pill .day-pill-head {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+}
+.day-pill small { font-weight: 600; opacity: 0.92; margin-top: 1px; }
+.day-toggle-btn { max-width: 100%; }
+.day-toggle-btn .dt-label {
+  display: inline-flex; align-items: center; gap: 3px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Desktop breadcrumb status pill */
+.crumb-status-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  margin-left: 4px;
+}
+.crumb-status-pill.day-status-done { background: #ECFDF5; border-color: #6EE7B7; color: #047857; }
+.crumb-status-pill.day-status-mid { background: #FEFCE8; border-color: #FACC15; color: #A16207; }
+.crumb-status-pill.day-status-low { background: #FEF2F2; border-color: #FCA5A5; color: #B91C1C; }
+.crumb-status-pill.day-status-overdue { background: #FFF7ED; border: 1.5px dashed #FB923C; color: #C2410C; }
+body.dark .crumb-status-pill.day-status-done,
+body.immersive .crumb-status-pill.day-status-done { background: rgba(16,185,129,.22); border-color: rgba(52,211,153,.55); color: #A7F3D0; }
+body.dark .crumb-status-pill.day-status-mid,
+body.immersive .crumb-status-pill.day-status-mid { background: rgba(234,179,8,.22); border-color: rgba(250,204,21,.55); color: #FEF08A; }
+body.dark .crumb-status-pill.day-status-low,
+body.immersive .crumb-status-pill.day-status-low { background: rgba(239,68,68,.22); border-color: rgba(248,113,113,.55); color: #FECACA; }
+body.dark .crumb-status-pill.day-status-overdue,
+body.immersive .crumb-status-pill.day-status-overdue { background: rgba(249,115,22,.20); border: 1.5px dashed rgba(251,146,60,.75); color: #FDBA74; }
+
+/* SRS Memory Curve Card Badge */
+.badge.tag-srs {
+  background: rgba(139, 92, 246, 0.13);
+  color: #6D28D9;
+}
+body.dark .badge.tag-srs,
+body.immersive .badge.tag-srs {
+  background: rgba(167, 139, 250, 0.22);
+  color: #DDD6FE;
+}
+
+/* Historical Read-Only Archive & Future Preview Card */
+.day-archive-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 20px; padding: 24px 20px; text-align: center;
+  box-shadow: var(--shadow); margin: 10px 0;
+}
+.day-archive-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+  margin-bottom: 12px;
+}
+.day-archive-badge.day-status-done { background: #ECFDF5; color: #047857; border: 1px solid #6EE7B7; }
+.day-archive-badge.day-status-mid { background: #FEFCE8; color: #A16207; border: 1px solid #FACC15; }
+.day-archive-badge.day-status-low { background: #FEF2F2; color: #B91C1C; border: 1px solid #FCA5A5; }
+.day-archive-badge.day-status-overdue { background: #FFF7ED; color: #C2410C; border: 1.5px dashed #FB923C; }
+.day-archive-badge.day-status-future { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.day-archive-title { font-size: 20px; font-weight: 800; color: var(--text); margin: 0 0 8px; }
+.day-archive-stats {
+  display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;
+  margin: 12px 0 14px;
+}
+.day-archive-stat {
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 12px; padding: 8px 14px; min-width: 96px;
+}
+.day-archive-stat b { display: block; font-size: 17px; color: var(--text); }
+.day-archive-stat span { font-size: 11px; color: var(--muted); }
+.day-archive-note {
+  font-size: 12.8px; color: var(--muted); line-height: 1.65;
+  max-width: 440px; margin: 0 auto 16px;
+}
+.day-archive-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+
+/* Word List item status pill */
+.li-status-tag {
+  display: inline-block; font-size: 10px; font-weight: 700;
+  padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: middle;
+}
+.li-status-tag.done { background: #ECFDF5; color: #047857; }
+.li-status-tag.roll { background: #FFF7ED; color: #C2410C; }
+.li-status-tag.rev { background: #EFF6FF; color: #1D4ED8; }
+body.dark .li-status-tag.done, body.immersive .li-status-tag.done { background: rgba(16,185,129,.22); color: #A7F3D0; }
+body.dark .li-status-tag.roll, body.immersive .li-status-tag.roll { background: rgba(249,115,22,.22); color: #FDBA74; }
+body.dark .li-status-tag.rev, body.immersive .li-status-tag.rev { background: rgba(56,189,248,.22); color: #BAE6FD; }

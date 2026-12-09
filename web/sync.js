@@ -202,7 +202,41 @@ function applyRemoteStateSafely(remoteState) {
         ((inc.history || {})[dk] || []).forEach(pushEntry);
         if (merged.length) history[dk] = merged.slice(-2500);
       });
-      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone, history };
+      // Merge SRS memory curve monotonically (prefer newer updatedAt per uid)
+      const srs = Object.assign({}, cur.srs || {});
+      Object.keys(inc.srs || {}).forEach(uid => {
+        const a = srs[uid], b = (inc.srs || {})[uid];
+        if (!b || typeof b !== "object") return;
+        if (!a || (Number(b.updatedAt) || 0) >= (Number(a.updatedAt) || 0)) srs[uid] = Object.assign({}, b);
+      });
+      // Merge dynamic day plan monotonically (union newDone & revDone per day, earliest startDate)
+      let plan = cur.plan || null;
+      if (inc.plan && typeof inc.plan === "object") {
+        if (!plan || !plan.startDate) {
+          plan = JSON.parse(JSON.stringify(inc.plan));
+        } else {
+          const mergedDays = {};
+          const dayKeys = new Set([...Object.keys(plan.days || {}), ...Object.keys(inc.plan.days || {})]);
+          dayKeys.forEach(dk => {
+            const da = (plan.days || {})[dk], db = (inc.plan.days || {})[dk];
+            if (!da) { mergedDays[dk] = JSON.parse(JSON.stringify(db)); return; }
+            if (!db) { mergedDays[dk] = JSON.parse(JSON.stringify(da)); return; }
+            const base = ((db.newIds || []).length >= (da.newIds || []).length) ? JSON.parse(JSON.stringify(db)) : JSON.parse(JSON.stringify(da));
+            base.newDone = Object.assign({}, da.newDone || {}, db.newDone || {});
+            base.revDone = Object.assign({}, da.revDone || {}, db.revDone || {});
+            base.sealed = !!(da.sealed || db.sealed);
+            mergedDays[dk] = base;
+          });
+          plan = {
+            startDate: (inc.plan.startDate && inc.plan.startDate < plan.startDate) ? inc.plan.startDate : plan.startDate,
+            dailyStep: inc.plan.dailyStep || plan.dailyStep,
+            baseDays: inc.plan.baseDays || plan.baseDays,
+            lastActiveDay: Math.max(Number(plan.lastActiveDay) || 1, Number(inc.plan.lastActiveDay) || 1),
+            days: mergedDays,
+          };
+        }
+      }
+      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone, history, srs, plan };
     });
   }
 
@@ -210,11 +244,20 @@ function applyRemoteStateSafely(remoteState) {
   if (remoteState.quizProg && typeof remoteState.quizProg === "object") {
     Object.keys(remoteState.quizProg).forEach(sid => {
       const inc = remoteState.quizProg[sid] || {};
-      const cur = state.quizProg[sid] || { done: {}, wrong: {} };
+      const cur = state.quizProg[sid] || { done: {}, wrong: {}, srs: {}, startDate: "" };
       const done = Object.assign({}, cur.done || {}, inc.done || {});
       const wrong = Object.assign({}, cur.wrong || {}, inc.wrong || {});
       Object.keys(done).forEach(k => { if (inc.done && inc.done[k] && !(inc.wrong && inc.wrong[k])) delete wrong[k]; });
-      state.quizProg[sid] = { done, wrong };
+      const srs = Object.assign({}, cur.srs || {});
+      Object.keys(inc.srs || {}).forEach(qid => {
+        const a = srs[qid], b = (inc.srs || {})[qid];
+        if (!b || typeof b !== "object") return;
+        if (!a || (Number(b.updatedAt) || 0) >= (Number(a.updatedAt) || 0)) srs[qid] = Object.assign({}, b);
+      });
+      const startDate = (cur.startDate && inc.startDate)
+        ? (inc.startDate < cur.startDate ? inc.startDate : cur.startDate)
+        : (cur.startDate || inc.startDate || "");
+      state.quizProg[sid] = { done, wrong, srs, startDate };
     });
   }
 

@@ -1,4 +1,4 @@
-/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.4.0 */
+/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.5.0 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
@@ -251,8 +251,12 @@ function ensureVocabState(id) {
   const s = getAllSubjects().find(x => x.id === id);
   const defDay = (s && s.fullMode) ? "all" : "d1";
   if (!state.vocabUI[id]) state.vocabUI[id] = { day: defDay, sub: "all", mode: "card" };
-  if (!state.vocabProg[id]) state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
-  if (!state.vocabProg[id].history || typeof state.vocabProg[id].history !== "object") state.vocabProg[id].history = {};
+  if (typeof ensureVocabSrsSchema === "function") {
+    ensureVocabSrsSchema(id);
+  } else {
+    if (!state.vocabProg[id]) state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {}, srs: {}, plan: null };
+    if (!state.vocabProg[id].history || typeof state.vocabProg[id].history !== "object") state.vocabProg[id].history = {};
+  }
 }
 
 function esc(s) {
@@ -667,6 +671,11 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   document.getElementById("stage").innerHTML = `<div class="done-box"><p>正在加载 ${esc(id)} 题库...</p></div>`;
   try {
     await loadSubjectData(id);
+    if (isVocabSubject() && typeof applyDailyFirstOpenBehavior === "function") {
+      applyDailyFirstOpenBehavior(id, DATA_CACHE[id]);
+    } else if (!isVocabSubject() && typeof ensureQuizSrsState === "function") {
+      ensureQuizSrsState(id);
+    }
     rebuildCurrentQueue(false);
     if (scrollCarousel) requestAnimationFrame(() => updateBottomCarouselActive(true, instant));
   } catch (e) {
@@ -1031,6 +1040,9 @@ window.__onVolumeUpTap = function (count) {
 /* ==================== VOCAB ENGINE ==================== */
 function getVocabDaySlices(data) {
   ensureVocabState(state.subject);
+  if (typeof buildDynamicVocabDayTabs === "function") {
+    return buildDynamicVocabDayTabs(state.subject, data).tabs;
+  }
   const N = data.vocab.length;
   const step = Number(state.daily) || 200;
   const days = Math.ceil(N / step);
@@ -1039,27 +1051,9 @@ function getVocabDaySlices(data) {
     const newStart = (d - 1) * step, newEnd = Math.min(d * step, N);
     const revStart = d > 1 ? (d - 2) * step : -1, revEnd = d > 1 ? (d - 1) * step : -1;
     const label = d === 1 ? `新${newEnd - newStart}` : `复${revEnd - revStart}+新${newEnd - newStart}`;
-    dayTabs.push({ id: "d" + d, title: "Day " + d, sub: label, revStart, revEnd, newStart, newEnd });
+    dayTabs.push({ id: "d" + d, dayNum: d, title: "Day " + d, sub: label, detailLabel: label, status: "future", revStart, revEnd, newStart, newEnd });
   }
-  const lastStart = (days - 1) * step;
-  dayTabs.push({ id: "d_final", title: `Day ${days + 1} 终复`, sub: `复${N - lastStart}+错词`, revStart: lastStart, revEnd: N, newStart: -1, newEnd: -1, includeWrong: true });
-
-  const allTab = { id: "all", title: "全量降序", sub: `${N}词`, isAll: true };
-  const polyTab = (data.poly && data.poly.length) ? { id: "poly", title: "熟词僻义", sub: data.poly.length + "组" } : null;
-  const wCnt = Object.keys(state.vocabProg[state.subject].wrong).length;
-  const wrongTab = { id: "wrong", title: "错词本", sub: wCnt + "词" };
-
-  // 完整全量词频库：将「全量降序」置顶默认展示，下方保留错词本、熟词僻义与按天拆分计划
-  if (data.fullMode) {
-    const tabs = [allTab, wrongTab];
-    if (polyTab) tabs.push(polyTab);
-    return tabs.concat(dayTabs);
-  }
-  // 精选冲刺词库：保留经典多天冲刺计划置顶，同时新增「全量降序」完整词表入口
-  const tabs = dayTabs.concat([allTab]);
-  if (polyTab) tabs.push(polyTab);
-  tabs.push(wrongTab);
-  return tabs;
+  return dayTabs;
 }
 
 function seededShuffle(arr, seed) {
@@ -1097,52 +1091,81 @@ function getVocabFiltered(data) {
   ensureVocabState(state.subject);
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
-  const tabs = getVocabDaySlices(data);
+  const built = (typeof buildDynamicVocabDayTabs === "function")
+    ? buildDynamicVocabDayTabs(state.subject, data)
+    : { tabs: getVocabDaySlices(data), planMeta: { baseDays: 1, curDayNum: 1, totalDays: 1, overdueCount: 0 } };
+  const tabs = built.tabs;
+  const planMeta = built.planMeta;
   const tab = tabs.find(t => t.id === ui.day) || tabs[0];
   ui.day = tab.id;
-  const items = [], seen = new Set();
+  const byUid = (typeof getVocabMapByUid === "function") ? getVocabMapByUid(data) : new Map(data.vocab.map(x => ["v_" + x.r, x]));
+  const sortMode = ui.sort || "desc";
+
+  let revItems = [];
+  let newItems = [];
+  let items = [];
+  const seen = new Set();
 
   if (tab.id === "all") {
     data.vocab.forEach(x => items.push({ ...x, uid: "v_" + x.r, kind: "all" }));
   } else if (tab.id === "poly") {
-    data.poly.forEach(x => items.push({ ...x, uid: "p_" + x.r, kind: "poly" }));
+    (data.poly || []).forEach(x => items.push({ ...x, uid: "p_" + x.r, kind: "poly" }));
   } else if (tab.id === "wrong") {
     data.vocab.forEach(x => { if (prog.wrong["v_" + x.r]) items.push({ ...x, uid: "v_" + x.r, kind: "wrong" }); });
-    data.poly.forEach(x => { if (prog.wrong["p_" + x.r]) items.push({ ...x, uid: "p_" + x.r, kind: "wrong" }); });
+    (data.poly || []).forEach(x => { if (prog.wrong["p_" + x.r]) items.push({ ...x, uid: "p_" + x.r, kind: "wrong" }); });
+  } else if (tab.isFinalReview) {
+    // Final memory review: all wrong words + all due SRS review words
+    data.vocab.forEach(x => {
+      const uid = "v_" + x.r;
+      if (prog.wrong[uid] && !seen.has(uid)) { seen.add(uid); items.push({ ...x, uid, kind: "wrong" }); }
+    });
+    const srs = prog.srs || {};
+    data.vocab.forEach(x => {
+      const uid = "v_" + x.r;
+      if (srs[uid] && srs[uid].firstDay && !seen.has(uid)) { seen.add(uid); items.push({ ...x, uid, kind: "rev" }); }
+    });
   } else {
-    if (tab.revStart >= 0) {
-      for (let i = tab.revStart; i < tab.revEnd; i++) {
-        const x = data.vocab[i], uid = "v_" + x.r;
-        if (!seen.has(uid)) { seen.add(uid); items.push({ ...x, uid, kind: "rev" }); }
-      }
+    (tab.revIds || []).forEach(uid => {
+      const x = byUid.get(uid);
+      if (x && !seen.has(uid)) { seen.add(uid); revItems.push({ ...x, uid, kind: "rev" }); }
+    });
+    (tab.newIds || []).forEach(uid => {
+      const x = byUid.get(uid);
+      if (x && !seen.has(uid)) { seen.add(uid); newItems.push({ ...x, uid, kind: "new" }); }
+    });
+    items = revItems.concat(newItems);
+  }
+
+  const hasBoth = revItems.length > 0 && newItems.length > 0;
+  let filtered;
+  if (hasBoth && ui.sub === "all") {
+    if (sortMode === "rand") {
+      if (!ui.randSeed) ui.randSeed = ((Date.now() ^ 0x5A17) >>> 0) || 1337;
+      filtered = seededShuffle(items, ui.randSeed);
+    } else if (sortMode === "asc") {
+      filtered = (typeof interleaveRevAndNew === "function")
+        ? interleaveRevAndNew(revItems.slice().reverse(), newItems.slice().reverse())
+        : revItems.slice().reverse().concat(newItems.slice().reverse());
+    } else {
+      // Organic interleaved mixing of reviews & new words (潜移默化混刷)
+      filtered = (typeof interleaveRevAndNew === "function")
+        ? interleaveRevAndNew(revItems, newItems)
+        : items;
     }
-    if (tab.newStart >= 0) {
-      for (let i = tab.newStart; i < tab.newEnd; i++) {
-        const x = data.vocab[i], uid = "v_" + x.r;
-        if (!seen.has(uid)) { seen.add(uid); items.push({ ...x, uid, kind: "new" }); }
-      }
+  } else {
+    filtered = items;
+    if (hasBoth) {
+      if (ui.sub === "rev") filtered = revItems.slice();
+      else if (ui.sub === "new") filtered = newItems.slice();
     }
-    if (tab.includeWrong) {
-      data.vocab.forEach(x => {
-        const uid = "v_" + x.r;
-        if (prog.wrong[uid] && !seen.has(uid)) { seen.add(uid); items.push({ ...x, uid, kind: "wrong" }); }
-      });
+    if (sortMode === "asc") {
+      filtered = filtered.slice().reverse();
+    } else if (sortMode === "rand") {
+      if (!ui.randSeed) ui.randSeed = ((Date.now() ^ 0x5A17) >>> 0) || 1337;
+      filtered = seededShuffle(filtered, ui.randSeed);
     }
   }
-  const hasBoth = tab.revStart >= 0 && tab.newStart >= 0;
-  let filtered = items;
-  if (hasBoth) {
-    if (ui.sub === "rev") filtered = items.filter(x => x.kind === "rev");
-    else if (ui.sub === "new") filtered = items.filter(x => x.kind === "new");
-  }
-  const sortMode = ui.sort || "desc";
-  if (sortMode === "asc") {
-    filtered = filtered.slice().reverse();
-  } else if (sortMode === "rand") {
-    if (!ui.randSeed) ui.randSeed = ((Date.now() ^ 0x5A17) >>> 0) || 1337;
-    filtered = seededShuffle(filtered, ui.randSeed);
-  }
-  return { tab, tabs, filtered, hasBoth };
+  return { tab, tabs, planMeta, filtered, hasBoth };
 }
 
 function speakWord(word) {
@@ -1347,23 +1370,35 @@ function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label) {
 function renderDesktopVocabChrome(data, ctx) {
   renderDesktopSidebarSubjects();
   const ui = state.vocabUI[state.subject];
-  const { tab, tabs, filtered, hasBoth, doneCnt, wrongCnt } = ctx;
+  const { tab, tabs, planMeta, filtered, hasBoth, doneCnt, wrongCnt } = ctx;
 
   const pt = document.getElementById("deskPlanTitle");
   if (pt) pt.textContent = "词表与计划";
   const pn = document.getElementById("deskPlanNav");
   if (pn) {
-    pn.innerHTML = tabs.map(t => {
+    const rolloverNote = (planMeta && planMeta.overdueCount > 0)
+      ? `<div class="day-rollover-note sb-note"><span>⏳ 原定 ${planMeta.baseDays} 天 · 已顺延 +${planMeta.overdueCount} 天（橙虚线）</span></div>`
+      : "";
+    pn.innerHTML = rolloverNote + tabs.map(t => {
       const isWrong = t.id === "wrong";
-      return `<button class="sb-plan-item ${t.id === ui.day ? 'active' : ''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';saveState();rebuildCurrentQueue(false)">
-        <span>${esc(t.title)}</span>
+      const stCls = (t.status && t.status !== "future" && t.status !== "neutral" && t.status !== "today")
+        ? `day-status-${t.status}`
+        : "";
+      const extBadge = t.isOverdueDay ? `<span class="day-ext-tag" title="因前期未满额动态顺延的天数">延</span>` : "";
+      return `<button class="sb-plan-item ${stCls} ${t.id === ui.day ? 'active' : ''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';saveState();rebuildCurrentQueue(false)">
+        <span>${esc(t.title)}${extBadge}</span>
         <span class="sb-plan-badge ${isWrong && wrongCnt ? 'red' : ''}">${esc(t.sub)}</span>
       </button>`;
     }).join("");
   }
 
   const crumb = document.getElementById("deskCrumb");
-  if (crumb) crumb.innerHTML = `${esc(data.name)}<span>/</span>${esc(tab.title)} · ${esc(tab.sub)}`;
+  if (crumb) {
+    const det = tab.detailLabel || tab.sub;
+    const stCls = (tab.status && tab.status !== "future" && tab.status !== "neutral" && tab.status !== "today") ? `day-status-${tab.status}` : "";
+    const extBadge = tab.isOverdueDay ? `<span class="day-ext-tag">延</span>` : "";
+    crumb.innerHTML = `${esc(data.name)}<span>/</span><span class="crumb-status-pill ${stCls}">${esc(tab.title)} · ${esc(det)}${extBadge}</span>`;
+  }
   const dsub = document.getElementById("deskTopSub");
   if (dsub) {
     dsub.innerHTML = hasBoth ? `
@@ -1430,7 +1465,7 @@ function renderDesktopVocabChrome(data, ctx) {
 function renderDesktopQuizChrome(data, ctx) {
   renderDesktopSidebarSubjects();
   const ui = state.quizUI[state.subject];
-  const { setNames, wrongCnt, filtered, doneCnt, typeCounts } = ctx;
+  const { setNames, wrongCnt, dueCnt, filtered, doneCnt, typeCounts } = ctx;
 
   const pt = document.getElementById("deskPlanTitle");
   if (pt) pt.textContent = "刷题视图";
@@ -1438,12 +1473,13 @@ function renderDesktopQuizChrome(data, ctx) {
   if (pn) {
     pn.innerHTML = `
       <button class="sb-plan-item ${ui.view==='practice'?'active':''}" onclick="setQuizView('practice')"><span>全真刷题模式</span><span class="sb-plan-badge">${filtered.length}题</span></button>
+      <button class="sb-plan-item ${ui.view==='due'?'active':''} ${dueCnt?'day-status-overdue':''}" onclick="setQuizView('due')"><span>今日应复 · 记忆曲线</span><span class="sb-plan-badge">${dueCnt}题</span></button>
       <button class="sb-plan-item ${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')"><span>错题本回炉</span><span class="sb-plan-badge ${wrongCnt?'red':''}">${wrongCnt}题</span></button>
       <button class="sb-plan-item ${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')"><span>公式与考点地图</span><span class="sb-plan-badge">速查</span></button>`;
   }
 
   const crumb = document.getElementById("deskCrumb");
-  const viewName = ui.view === "wrong" ? "错题本回炉" : (ui.view === "cheatsheet" ? "公式与考点地图" : "全真刷题模式");
+  const viewName = ui.view === "due" ? "今日应复 · 记忆曲线" : (ui.view === "wrong" ? "错题本回炉" : (ui.view === "cheatsheet" ? "公式与考点地图" : "全真刷题模式"));
   if (crumb) crumb.innerHTML = `${esc(data.name)}<span>/</span>${viewName}`;
   const dsub = document.getElementById("deskTopSub");
   if (dsub) dsub.innerHTML = "";
@@ -1569,6 +1605,9 @@ function rerateHistoryCard(newLevel, source = "touch") {
 
   // 1. 先恢复到本轮评分前的原始状态，并清除之前可能回炉插入队列的副本
   if (!prog.dayDone[rec.doneKey]) prog.dayDone[rec.doneKey] = {};
+  if (rec.srsSnap && typeof revertVocabSrsRating === "function") {
+    revertVocabSrsRating(state.subject, uid, rec.srsSnap);
+  }
   if (rec.restored) {
     delete prog.dayDone[rec.doneKey][uid];
     delete prog.mastered[uid];
@@ -1583,6 +1622,11 @@ function rerateHistoryCard(newLevel, source = "touch") {
   queue = queue.filter(x => x.uid !== uid);
 
   // 2. 应用新选项
+  const activeDayMatch = String(ui.day || "").match(/^d(\d+)$/);
+  const activeDayNum = activeDayMatch ? Number(activeDayMatch[1]) : 0;
+  if (typeof recordVocabSrsRating === "function") {
+    rec.srsSnap = recordVocabSrsRating(state.subject, DATA_CACHE[state.subject], rec.item, newLevel, activeDayNum);
+  }
   if (newLevel === "ok") {
     prog.dayDone[rec.doneKey][uid] = 1;
     prog.mastered[uid] = 1;
@@ -1650,8 +1694,23 @@ function confirmWaitingNext(source = "touch") {
   transitionToNextVocabCard(lv, true, source);
 }
 
+function isViewingReadOnlyVocabDay(data) {
+  if (!isVocabSubject() || !data) return false;
+  const ui = state.vocabUI[state.subject];
+  if (!ui) return false;
+  const { tab } = getVocabFiltered(data);
+  if (!tab) return false;
+  if (tab.isPast) {
+    return !(window.DingDeckCapabilities && window.DingDeckCapabilities.canMakeupPastDay(state.subject, tab.dayNum));
+  }
+  if (tab.isFuture && !tab.isFinalReview) return true;
+  return false;
+}
+
 function markVocabCard(level, silent, skipFlash, source = "touch") {
   if (layoutEditMode) return;
+  if (isViewingReadOnlyVocabDay(DATA_CACHE[state.subject])) return;
+  if (dayDrawerOpen) dayDrawerOpen = false;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   // 如果当前正处于右滑回看历史单词模式，点击下方三个按钮直接修改该词的选项！
   if (historyCursor >= 0) {
@@ -1715,6 +1774,12 @@ function commitVocabCardNow(level, silent, source = "touch") {
   const doneKey = ui.day + "_" + ui.sub;
   if (!prog.dayDone[doneKey]) prog.dayDone[doneKey] = {};
 
+  const activeDayMatch = String(ui.day || "").match(/^d(\d+)$/);
+  const activeDayNum = activeDayMatch ? Number(activeDayMatch[1]) : 0;
+  const srsSnap = (typeof recordVocabSrsRating === "function")
+    ? recordVocabSrsRating(state.subject, data, item, level, activeDayNum)
+    : null;
+
   const rec = {
     item,
     level,
@@ -1723,6 +1788,7 @@ function commitVocabCardNow(level, silent, source = "touch") {
     prevMastered: !!prog.mastered[item.uid],
     prevWrong: !!prog.wrong[item.uid],
     prevFuzzy: !!prog.fuzzy[item.uid],
+    srsSnap,
   };
   lastVocabRecord = rec;
   const dupIdx = vocabHistory.findIndex(r => r.item && r.item.uid === item.uid);
@@ -1763,6 +1829,9 @@ function undoLastVocab() {
   historyCursor = -1;
   const prog = state.vocabProg[state.subject];
   if (!prog.dayDone[rec.doneKey]) prog.dayDone[rec.doneKey] = {};
+  if (rec.srsSnap && typeof revertVocabSrsRating === "function") {
+    revertVocabSrsRating(state.subject, rec.item.uid, rec.srsSnap);
+  }
   if (rec.restored) {
     delete prog.dayDone[rec.doneKey][rec.item.uid];
     delete prog.mastered[rec.item.uid];
@@ -1787,6 +1856,8 @@ function undoLastVocab() {
 
 function chooseVocabQuiz(idx) {
   if (quizAnswered || !queue.length) return;
+  if (isViewingReadOnlyVocabDay(DATA_CACHE[state.subject])) return;
+  if (dayDrawerOpen) dayDrawerOpen = false;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   quizAnswered = true;
   const opt = quizOptions[idx];
@@ -1818,6 +1889,9 @@ function chooseVocabQuiz(idx) {
 function getQuizFiltered(data) {
   const ui = state.quizUI[state.subject];
   const prog = state.quizProg[state.subject];
+  if (ui.view === "due" && typeof getQuizDueList === "function") {
+    return getQuizDueList(state.subject, data);
+  }
   let list = data.questions;
   if (ui.view === "wrong") list = list.filter(q => prog.wrong[q.id]);
   else if (ui.view === "practice") {
@@ -1848,6 +1922,7 @@ function selectQuizOption(key) {
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
   else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
+  if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
   renderCurrentSubject(key);
 }
@@ -1864,6 +1939,7 @@ function submitMultiChoice() {
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
   else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
+  if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
   renderCurrentSubject(picked);
 }
@@ -1877,6 +1953,7 @@ function markSubjectiveQ(ok, source = "touch") {
   const prog = state.quizProg[state.subject];
   if (ok) { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
   else { prog.wrong[q.id] = 1; delete prog.done[q.id]; queue.splice(Math.min(queue.length, 3), 0, q); }
+  if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, ok);
   saveState();
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
   renderCurrentSubject();
@@ -1899,19 +1976,26 @@ function rebuildCurrentQueue(resetDone) {
   waitingNext = null; activeReadingPaper = null;
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
   vocabHistory = []; historyCursor = -1; lastVocabRecord = null; cardMode = "hidden";
+  if (typeof resetSrsSessionTrackers === "function") resetSrsSessionTrackers();
   if (isVocabSubject()) {
     const ui = state.vocabUI[state.subject];
     const prog = state.vocabProg[state.subject];
     if (!prog.history || typeof prog.history !== "object") prog.history = {};
     const { tab, filtered } = getVocabFiltered(data);
     const doneKey = tab.id + "_" + ui.sub;
+    const dayRec = (tab.dayNum && !tab.isFinalReview && prog.plan && prog.plan.days) ? prog.plan.days[String(tab.dayNum)] : null;
     if (resetDone) {
       prog.dayDone[doneKey] = {};
       prog.history[doneKey] = [];
+      if (dayRec && !tab.isPast) {
+        if (ui.sub === "rev") dayRec.revDone = {};
+        else if (ui.sub === "new") dayRec.newDone = {};
+        else { dayRec.revDone = {}; dayRec.newDone = {}; }
+      }
       saveState();
       queue = filtered.slice();
     } else {
-      const dm = prog.dayDone[doneKey] || {};
+      const dm = Object.assign({}, prog.dayDone[doneKey] || {}, (dayRec && dayRec.newDone) || {}, (dayRec && dayRec.revDone) || {});
       queue = filtered.filter(x => !dm[x.uid]);
       // Hydrate persistent study history across restarts (plus retroactively backfill previously studied words!)
       const byUid = new Map(filtered.map(x => [x.uid, x]));
@@ -1959,7 +2043,7 @@ function rebuildCurrentQueue(resetDone) {
     const prog = state.quizProg[state.subject];
     const list = getQuizFiltered(data);
     if (resetDone) { list.forEach(q => delete prog.done[q.id]); saveState(); queue = list.slice(); }
-    else { queue = ui.view === "wrong" ? list.slice() : list.filter(q => !prog.done[q.id]); }
+    else { queue = (ui.view === "wrong" || ui.view === "due") ? list.slice() : list.filter(q => !prog.done[q.id]); }
     renderCurrentSubject();
   }
 }
@@ -1987,22 +2071,30 @@ function renderCurrentSubject(pickedKey) {
 function renderVocabSubject(data) {
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
-  const { tab, tabs, filtered, hasBoth } = getVocabFiltered(data);
+  const { tab, tabs, planMeta, filtered, hasBoth } = getVocabFiltered(data);
+  const dayRec = (tab.dayNum && !tab.isFinalReview && prog.plan && prog.plan.days) ? prog.plan.days[String(tab.dayNum)] : null;
 
   document.getElementById("progWrap").style.display = "block";
-  const doneMap = prog.dayDone[tab.id + "_" + ui.sub] || {};
+  const doneMap = Object.assign({}, prog.dayDone[tab.id + "_" + ui.sub] || {}, (dayRec && dayRec.newDone) || {}, (dayRec && dayRec.revDone) || {});
   const doneCnt = filtered.filter(x => doneMap[x.uid]).length;
   const wrongCnt = Object.keys(prog.wrong).length;
   document.getElementById("progLabel").textContent = `${data.name} · ${tab.title}`;
   document.getElementById("progNums").innerHTML = `已掌握 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错词 <b style="color:var(--red)">${wrongCnt}</b>`;
   document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
 
-  const subLabel = hasBoth ? (ui.sub === "rev" ? "·复习" : (ui.sub === "new" ? "·新词" : "")) : "";
-  renderDesktopVocabChrome(data, { tab, tabs, filtered, hasBoth, doneCnt, wrongCnt });
+  const subLabel = hasBoth ? (ui.sub === "rev" ? "·仅复" : (ui.sub === "new" ? "·仅新" : "")) : "";
+  const toggleStCls = (tab.status && tab.status !== "future" && tab.status !== "neutral" && tab.status !== "today") ? `day-status-${tab.status}` : "";
+  const toggleExt = tab.isOverdueDay ? `<span class="day-ext-tag">延</span>` : "";
+  const toggleDetail = tab.detailLabel || tab.sub;
+  const rolloverBanner = (planMeta && planMeta.overdueCount > 0)
+    ? `<div class="day-rollover-note"><span>⏳ 原计划 ${planMeta.baseDays} 天 · 前期未满额已顺延 +${planMeta.overdueCount} 天（橙虚线）</span></div>`
+    : "";
+
+  renderDesktopVocabChrome(data, { tab, tabs, planMeta, filtered, hasBoth, doneCnt, wrongCnt });
   document.getElementById("subToolbar").innerHTML = `
     <div class="control-row">
-      <button class="day-toggle-btn ${dayDrawerOpen ? 'open' : ''}" onclick="dayDrawerOpen=!dayDrawerOpen;playSfx('flip');renderCurrentSubject()">
-        <span>${esc(tab.title)} · ${esc(tab.sub)}${subLabel}</span>
+      <button class="day-toggle-btn ${toggleStCls} ${dayDrawerOpen ? 'open' : ''}" onclick="dayDrawerOpen=!dayDrawerOpen;playSfx('flip');renderCurrentSubject()">
+        <span class="dt-label">${esc(tab.title)} · ${esc(toggleDetail)}${subLabel}${toggleExt}</span>
         <span class="arrow">▾</span>
       </button>
       <div class="seg">
@@ -2014,13 +2106,18 @@ function renderVocabSubject(data) {
     </div>
     ${dayDrawerOpen ? `
       <div class="day-drawer">
+        ${rolloverBanner}
         <div class="scroll-row">
-          ${tabs.map(t => `<button class="day-pill ${t.id===ui.day?'active':''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">${esc(t.title)}<small>${esc(t.sub)}</small></button>`).join("")}
+          ${tabs.map(t => {
+            const pCls = (t.status && t.status !== "future" && t.status !== "neutral" && t.status !== "today") ? `day-status-${t.status}` : "";
+            const pExt = t.isOverdueDay ? `<span class="day-ext-tag">延</span>` : "";
+            return `<button class="day-pill ${pCls} ${t.id===ui.day?'active':''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)"><span class="day-pill-head">${esc(t.title)}${pExt}</span><small>${esc(t.sub)}</small></button>`;
+          }).join("")}
         </div>
         ${hasBoth ? `
           <div class="day-drawer-sub">
             <div class="seg">
-              <button class="${ui.sub==='all'?'active':''}" onclick="state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">全部(复+新)</button>
+              <button class="${ui.sub==='all'?'active':''}" onclick="state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">全部(复+新混刷)</button>
               <button class="${ui.sub==='rev'?'active':''}" onclick="state.vocabUI[state.subject].sub='rev';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">只看复习</button>
               <button class="${ui.sub==='new'?'active':''}" onclick="state.vocabUI[state.subject].sub='new';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">只看新词</button>
             </div>
@@ -2042,10 +2139,17 @@ function renderVocabSubject(data) {
     const show = q ? filtered.filter(x => x.w.toLowerCase().includes(q) || x.m.toLowerCase().includes(q)) : filtered;
     const pageItems = show.slice(0, listLimit);
     const hasMore = show.length > listLimit;
-    const buildListItemsHtml = () => (pageItems.length ? pageItems.map(x => `
+    const buildListItemsHtml = () => (pageItems.length ? pageItems.map(x => {
+      let stTag = "";
+      if (tab.dayNum && !tab.isFinalReview) {
+        if (doneMap[x.uid]) stTag = `<span class="li-status-tag done">已学</span>`;
+        else if (tab.isPast) stTag = `<span class="li-status-tag roll">已顺延</span>`;
+        else if (x.kind === "rev") stTag = `<span class="li-status-tag rev">复习</span>`;
+      }
+      return `
       <div class="list-item ${state.listMasked?'li-masked':''}" onclick="this.classList.toggle('li-masked')">
         <div class="li-left">
-          <div><span class="li-word">${esc(x.w)}</span><span class="pos-pill sm" style="margin-left:6px">${esc(formatPos(x))}</span><span class="li-meta">#${x.r} · ${esc(x.f)}</span></div>
+          <div><span class="li-word">${esc(x.w)}</span><span class="pos-pill sm" style="margin-left:6px">${esc(formatPos(x))}</span>${stTag}<span class="li-meta">#${x.r} · ${esc(x.f)}</span></div>
           <div class="li-mean">${esc(x.m)}</div>
           ${x.ex ? `<div class="li-colloc" style="color:var(--text);opacity:.82">例：${esc(x.ex)} ${esc(x.ex_cn || "")}</div>` : ""}
           ${x.c ? `<div class="li-colloc">${esc(x.c)}</div>` : ""}
@@ -2054,7 +2158,8 @@ function renderVocabSubject(data) {
           <button class="mini-btn" onclick="speakWord('${esc(x.w).replace(/'/g,"\\'")}')">读</button>
           <button class="mini-btn ${prog.wrong[x.uid]?'starred':''}" onclick="toggleVocabStar('${x.uid}')">${prog.wrong[x.uid]?'已标错':'标错'}</button>
         </div>
-      </div>`).join("") + (hasMore ? `
+      </div>`;
+    }).join("") + (hasMore ? `
       <div style="padding:14px;text-align:center">
         <button class="pill-btn accent" style="padding:8px 18px;font-size:13px" onclick="listLimit+=200;renderCurrentSubject()">
           已显示 ${pageItems.length} / 共 ${show.length} 词 · 点击加载更多 (+200 词)
@@ -2087,6 +2192,41 @@ function renderVocabSubject(data) {
     return;
   }
 
+  // Read-only Historical Progress Archive / Future Plan Preview (while reserving DingDeckCapabilities.canMakeupPastDay for future expansion)
+  const canMakeupPast = !!(window.DingDeckCapabilities && window.DingDeckCapabilities.canMakeupPastDay(state.subject, tab.dayNum));
+  if ((tab.isPast && !canMakeupPast) || (tab.isFuture && !tab.isFinalReview)) {
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
+    st.classList.remove("imm-desk-vocab-stage");
+    const m = tab.metrics || { revDone: 0, revTarget: 0, newDone: 0, newTarget: 0, totalDone: 0, totalTarget: 0, ratio: 0 };
+    const pct = m.totalTarget > 0 ? Math.round(m.ratio * 100) : 100;
+    const todayId = "d" + (planMeta ? planMeta.curDayNum : 1);
+    const badgeLabel = tab.isPast
+      ? (tab.status === "done" ? `✓ 已达标 · ${pct}%` : (tab.status === "mid" ? `完成 ${pct}% · 部分完成` : `完成 ${pct}% · 未过半`))
+      : (tab.isOverdueDay ? `顺延日程 · 动态追加` : `后续计划预览`);
+    const noteText = tab.isPast
+      ? (m.newDone < m.newTarget
+          ? `历史日程仅作进度归档展示；该日未完成的 ${m.newTarget - m.newDone} 个新词已自动顺延至后续与今日队列，已学词汇已按艾宾浩斯曲线排入复习。`
+          : `该日计划已圆满达标！所有已学词汇均已纳入艾宾浩斯记忆曲线，到期自动推回复习。`)
+      : (tab.isOverdueDay
+          ? `由于前期存在未满额天数，系统已将顺延新词自动排入本顺延日；完成今日任务后将按自然日顺序解锁。`
+          : `本计划日尚未到来，你可点击下方提前预览词表，或先回到今日继续冲刺。`);
+    st.innerHTML = `<div class="day-archive-card">
+      <div class="day-archive-badge day-status-${tab.status || 'future'}">${esc(badgeLabel)}</div>
+      <h2 class="day-archive-title">${esc(tab.title)}${tab.isOverdueDay ? '<span class="day-ext-tag">延</span>' : ''} · ${tab.isPast ? '历史学习成绩单' : '待解锁日程'}</h2>
+      <div class="day-archive-stats">
+        ${m.revTarget > 0 ? `<div class="day-archive-stat"><b>${tab.isPast ? `${m.revDone}/${m.revTarget}` : m.revTarget}</b><span>记忆复习</span></div>` : ""}
+        ${m.newTarget > 0 ? `<div class="day-archive-stat"><b>${tab.isPast ? `${m.newDone}/${m.newTarget}` : m.newTarget}</b><span>${tab.isOverdueDay ? '顺延新词' : '新学任务'}</span></div>` : ""}
+        <div class="day-archive-stat"><b>${tab.isPast ? `${m.totalDone}/${m.totalTarget}` : m.totalTarget}</b><span>当日总计</span></div>
+      </div>
+      <p class="day-archive-note">${esc(noteText)}</p>
+      <div class="day-archive-actions">
+        <button class="primary-btn" style="margin:0;padding:10px 18px" onclick="state.vocabUI[state.subject].day='${todayId}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">前往今日 Day ${planMeta ? planMeta.curDayNum : 1} 继续冲刺 →</button>
+        <button class="primary-btn" style="margin:0;padding:10px 16px;background:var(--primary-soft);color:var(--primary)" onclick="state.vocabUI[state.subject].mode='list';saveState();renderCurrentSubject()">查看当日词表与例句</button>
+      </div>
+    </div>`;
+    return;
+  }
+
   if (!queue.length && historyCursor < 0) {
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     st.innerHTML = `<div class="done-box">
@@ -2107,12 +2247,16 @@ function renderVocabSubject(data) {
   const item = inHistory ? histRec.item : queue[0];
   const posTag = formatPos(item);
   const stepsBack = inHistory ? (vocabHistory.length - historyCursor) : 0;
+  const srsBadge = (!inHistory && typeof getVocabSrsBadgeInfo === "function")
+    ? getVocabSrsBadgeInfo(state.subject, item.uid, item.kind, planMeta ? planMeta.curDayNum : 1)
+    : null;
   const kindBadge = inHistory ? `<span class="badge rev">回看上 ${stepsBack} 词</span>`
-                  : item.kind === "all" ? `<span class="badge new">全量降序</span>`
-                  : item.kind === "rev" ? `<span class="badge rev">隔天复习</span>`
+                  : item.kind === "wrong" ? `<span class="badge wrong">错词回炉</span>`
+                  : item.kind === "all" ? `<span class="badge ${srsBadge && srsBadge.cls === 'tag-srs' ? 'tag-srs' : 'new'}">${srsBadge && srsBadge.cls === 'tag-srs' ? esc(srsBadge.text) : '全量降序'}</span>`
+                  : srsBadge ? `<span class="badge ${srsBadge.cls === 'tag-rev' ? 'rev' : (srsBadge.cls === 'tag-srs' ? 'tag-srs' : 'new')}">${esc(srsBadge.text)}</span>`
+                  : item.kind === "rev" ? `<span class="badge rev">记忆复习</span>`
                   : item.kind === "new" ? `<span class="badge new">今日新词</span>`
-                  : item.kind === "poly" ? `<span class="badge rev">熟词僻义</span>`
-                  : `<span class="badge wrong">错词回炉</span>`;
+                  : `<span class="badge rev">熟词僻义</span>`;
   const rankBadge = `<span class="badge">#${item.r} · ${esc(item.f)}</span>`;
 
   const prevCardHtml = lastVocabRecord ? (() => {
@@ -2296,19 +2440,22 @@ function toggleVocabStar(uid) {
 
 function renderQuizSubject(data, pickedKey) {
   const ui = state.quizUI[state.subject];
-  const prog = state.quizProg[state.subject];
+  const prog = (typeof ensureQuizSrsState === "function") ? ensureQuizSrsState(state.subject) : state.quizProg[state.subject];
   const setNames = Array.from(new Set(data.questions.map(q => q.set)));
   const wrongCnt = Object.keys(prog.wrong).length;
+  const dueList = (typeof getQuizDueList === "function") ? getQuizDueList(state.subject, data) : [];
+  const dueCnt = dueList.length;
   const filtered = getQuizFiltered(data);
-  const doneCnt = filtered.filter(q => prog.done[q.id]).length;
+  const doneCnt = ui.view === "due" ? 0 : filtered.filter(q => prog.done[q.id]).length;
   const typeCounts = {};
   data.questions.forEach(q => { typeCounts[q.qtype] = (typeCounts[q.qtype] || 0) + 1; });
-  renderDesktopQuizChrome(data, { setNames, wrongCnt, filtered, doneCnt, typeCounts });
+  renderDesktopQuizChrome(data, { setNames, wrongCnt, dueCnt, filtered, doneCnt, typeCounts });
 
   document.getElementById("subToolbar").innerHTML = `
     <div class="control-row">
       <div class="seg">
         <button class="${ui.view==='practice'?'active':''}" onclick="setQuizView('practice')">刷题模式</button>
+        <button class="${ui.view==='due'?'active':''}" onclick="setQuizView('due')">今日应复 (${dueCnt})</button>
         <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本 (${wrongCnt})</button>
         <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">公式与地图</button>
       </div>
@@ -2335,13 +2482,13 @@ function renderQuizSubject(data, pickedKey) {
   }
 
   document.getElementById("progWrap").style.display = "block";
-  document.getElementById("progLabel").textContent = `${data.name} · ${ui.view === 'wrong' ? '错题本回炉' : '已选题型'}`;
-  document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
+  document.getElementById("progLabel").textContent = `${data.name} · ${ui.view === 'due' ? '今日记忆曲线复习' : (ui.view === 'wrong' ? '错题本回炉' : '已选题型')}`;
+  document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 应复 <b>${dueCnt}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
   document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
 
   if (!filtered.length) {
-    st.innerHTML = `<div class="done-box"><h2>${ui.view==='wrong'?'当前学科错题本已清空！':'请至少勾选一种题型'}</h2>
-      <p>${ui.view==='wrong'?'去刷题模式继续攻克高频母题吧。':'点击上方「题型开关」勾选想刷的题型即可开始。'}</p></div>`;
+    st.innerHTML = `<div class="done-box"><h2>${ui.view==='due'?'今日记忆曲线暂无到期复习题！':(ui.view==='wrong'?'当前学科错题本已清空！':'请至少勾选一种题型')}</h2>
+      <p>${ui.view==='due'?'已刷过的题目会按艾宾浩斯间隔（+1/+3/+7/+15/+30 天）自动在到期日推回这里复习。':(ui.view==='wrong'?'去刷题模式继续攻克高频母题吧。':'点击上方「题型开关」勾选想刷的题型即可开始。')}</p></div>`;
     return;
   }
   if (!queue.length) {
@@ -2376,11 +2523,13 @@ function renderQuizSubject(data, pickedKey) {
   const qFigsHtml = (q.figures_q && q.figures_q.length) ? `<div class="q-figs">${q.figures_q.map(p => `<img src="${esc(p)}" alt="题图">`).join("")}</div>` : "";
   const aFigsHtml = (q.figures_a && q.figures_a.length) ? `<div class="q-figs">${q.figures_a.map(p => `<img src="${esc(p)}" alt="答案配图">`).join("")}</div>` : "";
 
+  const qSrs = (typeof getQuizSrsBadgeInfo === "function") ? getQuizSrsBadgeInfo(state.subject, q.id) : null;
   st.innerHTML = `
     <div class="card">
       <div>
         <div class="card-top">
           <span class="badge ${q.is_plot?'rev':'new'}">${esc(qtObj.label)}</span>
+          ${qSrs ? `<span class="badge ${qSrs.cls === 'tag-rev' ? 'rev' : (qSrs.cls === 'tag-srs' ? 'tag-srs' : 'new')}">${esc(qSrs.text)}</span>` : ""}
           <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
           <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${queue.length} 题</span>
         </div>
@@ -2700,8 +2849,14 @@ function copyLanUrl() { if (navigator.clipboard) navigator.clipboard.writeText(L
 
 function resetSubjectProgress() {
   if (!confirm("确定清空当前学科的已背/已刷进度与错题本吗？")) return;
-  if (isVocabSubject()) state.vocabProg[state.subject] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
-  else state.quizProg[state.subject] = { done: {}, wrong: {} };
+  if (isVocabSubject()) {
+    state.vocabProg[state.subject] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {}, srs: {}, plan: null };
+    const s = getAllSubjects().find(x => x.id === state.subject);
+    state.vocabUI[state.subject].day = (s && s.fullMode) ? "all" : "d1";
+    state.vocabUI[state.subject].sub = "all";
+  } else {
+    state.quizProg[state.subject] = { done: {}, wrong: {}, srs: {}, startDate: "" };
+  }
   saveState(); closeSettings(); rebuildCurrentQueue(false);
 }
 
