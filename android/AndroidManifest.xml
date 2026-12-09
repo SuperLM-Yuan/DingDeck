@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.examsprint.app"
-    android:versionCode="11"
-    android:versionName="2.0.1">
+    android:versionCode="21"
+    android:versionName="2.3.1">
 
     <uses-sdk
         android:minSdkVersion="21"
         android:targetSdkVersion="30" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Android 11+ (API 30+) 声明 TTS_SERVICE 查询权限，确保原生英文朗读正常 -->
@@ -21,6 +23,7 @@
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:label="叮卡"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

@@ -11,7 +11,34 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- Full-Bleed VisionOS Cinema Immersive Backdrop (only active when uiStyle === 'immersive') -->
+<div class="imm-backdrop" id="immBackdrop" aria-hidden="true">
+  <div class="imm-photo-wrap" id="immPhotoWrap">
+    <img class="imm-img" id="immImgA" alt="">
+    <img class="imm-img" id="immImgB" alt="">
+  </div>
+  <canvas class="imm-canvas" id="immCanvas"></canvas>
+  <div class="imm-watermark" id="immWatermark"></div>
+  <div class="imm-scrim"></div>
+</div>
+
 <div class="key-toast" id="keyToast"></div>
+<div class="net-toast" id="netToast" onclick="this.classList.remove('show')"></div>
+
+<!-- Subtle Floating Exit Pill when Desktop Auto-Focus Zen Mode is active -->
+<button class="zen-exit-pill" id="zenExitPill" onclick="exitDesktopZen()" title="退出专注沉浸模式 (Esc)">
+  <span>⤢ 展开侧栏</span><kbd class="kbd">Esc</kbd>
+</button>
+
+<!-- Interactive Spotlight Coach-Mark Onboarding Tour (Gliding Cutout Ring + Smart Popover) -->
+<div class="ob-tour" id="onboardingOverlay" aria-hidden="true">
+  <div class="ob-shield" id="obShieldTop"></div>
+  <div class="ob-shield" id="obShieldBottom"></div>
+  <div class="ob-shield" id="obShieldLeft"></div>
+  <div class="ob-shield" id="obShieldRight"></div>
+  <div class="ob-spotlight" id="obSpotlight"></div>
+  <div class="ob-pop" id="onboardingCard"></div>
+</div>
 
 <!-- Floating Live Layout Edit Bar (shown only when customizing homepage layout) -->
 <div class="layout-edit-bar" id="layoutEditBar">
@@ -40,7 +67,10 @@
     <div class="sb-scroll">
       <div class="sb-section-row">
         <span class="sb-section-lbl" style="padding:0;margin:0">学科与词库</span>
-        <button class="sb-add-btn" onclick="openImportDeckModal()" title="导入自定义词表">＋ 导入词表</button>
+        <div style="display:flex;gap:5px">
+          <button class="sb-add-btn" onclick="openAllDecksModal('store')" title="官方词库与视觉资源下载中心">⬇ 下载中心</button>
+          <button class="sb-add-btn" onclick="openImportDeckModal()" title="导入自定义词表">＋ 导入</button>
+        </div>
       </div>
       <nav class="sb-nav" id="deskSubjNav"></nav>
 
@@ -55,10 +85,10 @@
     </div>
 
     <div class="sb-footer">
-      <button class="sb-util-btn accent" id="deskBtnLan" style="display:none" onclick="openLanModal()">手机同步</button>
+      <button class="sb-util-btn accent" id="deskBtnLan" onclick="openSyncModal()">多端同步 / 云账号</button>
       <button class="sb-util-btn" id="deskBtnSfx" onclick="toggleSfx()">音效开</button>
       <button class="sb-util-btn" id="deskBtnTheme" onclick="toggleTheme()">夜间</button>
-      <button class="sb-util-btn" onclick="openSettings()">设置</button>
+      <button class="sb-util-btn" id="deskBtnSettings" onclick="openSettings()">设置</button>
     </div>
   </aside>
 
@@ -66,7 +96,7 @@
   <main class="app" id="mainApp">
     <!-- Mobile Compact Top Header (< 960px) -->
     <div class="header mobile-only">
-      <div class="brand">
+      <div class="brand" style="cursor:pointer" onclick="openSyncModal()" title="点击查看多端同步状态">
         <img class="brand-logo brand-img" src="icon.png" alt="叮卡">
         <div style="min-width:0">
           <div class="brand-title">叮卡 DingDeck</div>
@@ -74,10 +104,10 @@
         </div>
       </div>
       <div class="hdr-actions">
-        <button class="pill-btn accent" id="btnLan" style="display:none" onclick="openLanModal()">同步</button>
+        <button class="pill-btn accent" id="btnLan" style="display:none" onclick="openSyncModal()">同步</button>
         <button class="pill-btn" id="btnSfx" onclick="toggleSfx()">音效开</button>
         <button class="pill-btn" id="btnTheme" onclick="toggleTheme()">夜间</button>
-        <button class="pill-btn" onclick="openSettings()">设置</button>
+        <button class="pill-btn" id="mobBtnSettings" onclick="openSettings()">设置</button>
       </div>
     </div>
 
@@ -135,86 +165,218 @@
   </aside>
 </div>
 
-<!-- Settings Modal -->
+<!-- Settings Modal (Apple-Grade Framed Sheet with 4 Uniform Rounded Corners) -->
 <div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
-  <div class="modal">
-    <h3>计划设置与个性化</h3>
-    <div class="set-row" id="rowLayoutEdit">
-      <span>自定义手机主页布局（拖移三键与上一词位置）</span>
-      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="startLayoutEdit()">调整布局</button>
+  <div class="modal settings-sheet">
+    <div class="set-sheet-hdr">
+      <h3>计划设置与个性化</h3>
+      <button class="set-close-x" onclick="closeSettings()" aria-label="关闭">✕</button>
     </div>
-    <div class="set-row">
-      <span>导入自定义单词表（支持 AI 一键转换）</span>
-      <button style="background:var(--primary-soft);color:var(--primary);border-color:var(--primary);font-weight:700" onclick="closeSettings();openImportDeckModal()">导入词表</button>
-    </div>
-    <div class="set-row" style="flex-wrap:wrap">
-      <span>每天新词量（隔天自动复前一天）</span>
-      <select id="selDaily" onchange="onDailySelectChange(this.value)">
-        <option value="10">10 词/天</option>
-        <option value="50">50 词/天</option>
-        <option value="100">100 词/天</option>
-        <option value="150">150 词/天</option>
-        <option value="200">200 词/天（推荐）</option>
-        <option value="250">250 词/天</option>
-        <option value="custom" id="optCustomDaily">自定义词数...</option>
-      </select>
-      <div id="customDailyRow" style="display:none;width:100%;margin-top:8px;gap:6px;align-items:center;justify-content:flex-end">
-        <input type="number" id="customDailyIn" min="5" max="1000" inputmode="numeric" placeholder="输入 5–1000 之间的词数" style="flex:1;max-width:190px;border:1.5px solid var(--primary);border-radius:8px;padding:5px 9px;font-size:13px;background:var(--bg);color:var(--text);outline:none">
-        <button style="background:var(--primary);color:#fff;border-color:var(--primary);font-weight:700" onclick="applyCustomDaily()">确定</button>
+    <div class="set-sheet-body">
+      <!-- Account & Sync Status Row -->
+      <div class="sync-status-card" id="settingsSyncCard" onclick="openSyncModal()"></div>
+
+      <div class="set-group-lbl">外观与沉浸体验</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">界面风格</div>
+            <div class="set-sub">极简卡片风或电影级沉浸视觉记忆</div>
+          </div>
+          <select id="selUiStyle" onchange="changeUiStyle(this.value)">
+            <option value="card">经典卡片风</option>
+            <option value="immersive">电影沉浸风</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">官方高清视觉资源包</div>
+            <div class="set-sub" id="lblVisualPackStat">未下载（当前使用轻量内置图库）</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="closeSettings();openVisualPackModal(false)">下载/管理</button>
+        </div>
+        <div class="set-row" id="rowAutoFocus">
+          <div class="set-meta">
+            <div class="set-title">自动进入专注沉浸模式</div>
+            <div class="set-sub">刷词或刷题时自动收起四周栏并放大中心区</div>
+          </div>
+          <button class="ios-switch on" id="btnAutoFocus" role="switch" aria-checked="true" onclick="toggleAutoFocus()"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">自定义词库联网补图</div>
+            <div class="set-sub">官方词库未命中时自动拉取在线背景图</div>
+          </div>
+          <button class="ios-switch on" id="btnOnlineCustomBg" role="switch" aria-checked="true" onclick="toggleOnlineCustomBg()"></button>
+        </div>
+        <div class="set-row" id="rowLayoutEdit">
+          <div class="set-meta">
+            <div class="set-title">自定义手机主页布局</div>
+            <div class="set-sub">自由拖移底部三键高度与上一词位置</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="startLayoutEdit()">调整布局</button>
+        </div>
+      </div>
+
+      <div class="set-group-lbl">词库计划与语音音效</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">导入自定义单词表</div>
+            <div class="set-sub">支持 AI 一键转换任意词表为叮卡格式</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="closeSettings();openImportDeckModal()">导入词表</button>
+        </div>
+        <div class="set-row" style="flex-wrap:wrap">
+          <div class="set-meta">
+            <div class="set-title">每天新词量</div>
+            <div class="set-sub">隔天自动安排复习前一天已学新词</div>
+          </div>
+          <select id="selDaily" onchange="onDailySelectChange(this.value)">
+            <option value="10">10 词/天</option>
+            <option value="50">50 词/天</option>
+            <option value="100">100 词/天</option>
+            <option value="150">150 词/天</option>
+            <option value="200">200 词/天（推荐）</option>
+            <option value="250">250 词/天</option>
+            <option value="custom" id="optCustomDaily">自定义词数...</option>
+          </select>
+          <div id="customDailyRow" style="display:none;width:100%;margin-top:8px;gap:6px;align-items:center;justify-content:flex-end">
+            <input type="number" id="customDailyIn" min="5" max="1000" inputmode="numeric" placeholder="输入 5–1000 之间的词数" style="flex:1;max-width:190px;border:1.5px solid var(--primary);border-radius:9px;padding:6px 10px;font-size:13px;background:var(--card);color:var(--text);outline:none">
+            <button class="set-pill-btn solid" onclick="applyCustomDaily()">确定</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">按键节奏音效</div>
+            <div class="set-sub">秒懂清脆叮声、模糊双音与错词提醒</div>
+          </div>
+          <button class="ios-switch on" id="btnSfxSet" role="switch" aria-checked="true" onclick="toggleSfx()"></button>
+        </div>
+        <div class="set-row" id="rowVolKey">
+          <div class="set-meta">
+            <div class="set-title">音量键单手盲刷</div>
+            <div class="set-sub">下键 1/2/3 标难易 · 上键 1展/2隐/3上词</div>
+          </div>
+          <button class="ios-switch on" id="btnVolKey" role="switch" aria-checked="true" onclick="toggleVolKey()"></button>
+        </div>
+        <div class="set-row" id="rowHapticTouch">
+          <div class="set-meta">
+            <div class="set-title">手按屏幕选择震动</div>
+            <div class="set-sub">触屏选难易时触发分级手感：秒懂轻快 · 模糊缓滞 · 不认识沉坠</div>
+          </div>
+          <button class="ios-switch on" id="btnHapticTouch" role="switch" aria-checked="true" onclick="toggleHapticTouch()"></button>
+        </div>
+        <div class="set-row" id="rowHapticVol">
+          <div class="set-meta">
+            <div class="set-title">音量键选择震动</div>
+            <div class="set-sub">按手机音量键盲刷时触发分级手感震动，可与触屏独立开关</div>
+          </div>
+          <button class="ios-switch on" id="btnHapticVol" role="switch" aria-checked="true" onclick="toggleHapticVol()"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">背词自动英文朗读</div>
+            <div class="set-sub">切到新词时自动播放标准英文发音</div>
+          </div>
+          <button class="ios-switch on" id="btnAutoSpeak" role="switch" aria-checked="true" onclick="toggleAutoSpeak()"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">英文朗读口音</div>
+            <div class="set-sub">切换美式英语或英式英语朗读引擎</div>
+          </div>
+          <select id="selAccent" onchange="changeAccent(this.value)">
+            <option value="en-US">美式 (en-US)</option>
+            <option value="en-GB">英式 (en-GB)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="set-group-lbl">数据管理与帮助</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">打乱当前待刷队列</div>
+            <div class="set-sub">随机重排当前未刷完词条的出场顺序</div>
+          </div>
+          <button class="set-pill-btn" onclick="shuffleCurrentQueue();closeSettings()">立即乱序</button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">全科进度备份与恢复</div>
+            <div class="set-sub">导出或导入 JSON 格式学习进度档案</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="set-pill-btn" onclick="exportProgress()">导出</button>
+            <button class="set-pill-btn" onclick="triggerImportProgress()">恢复</button>
+          </div>
+          <input type="file" id="importFile" accept=".json" style="display:none" onchange="importProgress(event)">
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">自建服务器连接</div>
+            <div class="set-sub" id="lblCustomServerStat">默认直连官方云服务器；极客用户可切换私有节点</div>
+          </div>
+          <button class="set-pill-btn" onclick="openCustomServerModal()">配置</button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">新手交互引导教程</div>
+            <div class="set-sub">重温聚光灯按键盲刷与核心功能演示</div>
+          </div>
+          <button class="set-pill-btn" onclick="startOnboardingGuide(true)">重新查看</button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title" style="color:var(--red)">重置当前学科进度</div>
+            <div class="set-sub">清空当前学科的已掌握记录与错词本</div>
+          </div>
+          <button class="set-pill-btn danger" onclick="resetSubjectProgress()">重置本学科</button>
+        </div>
       </div>
     </div>
-    <div class="set-row">
-      <span>按键节奏音效（叮/双音/警音）</span>
-      <button id="btnSfxSet" onclick="toggleSfx()">已开启</button>
-    </div>
-    <div class="set-row" id="rowVolKey">
-      <span>音量键盲刷（下1/2/3标难易 · 上1展/2隐/3上词）</span>
-      <button id="btnVolKey" onclick="toggleVolKey()">已开启</button>
-    </div>
-    <div class="set-row">
-      <span>背词自动英文朗读</span>
-      <button id="btnAutoSpeak" onclick="toggleAutoSpeak()">已开启</button>
-    </div>
-    <div class="set-row">
-      <span>英文朗读口音</span>
-      <select id="selAccent" onchange="changeAccent(this.value)">
-        <option value="en-US">美式英语 (en-US)</option>
-        <option value="en-GB">英式英语 (en-GB)</option>
-      </select>
-    </div>
-    <div class="set-row">
-      <span>打乱当前待刷队列顺序</span>
-      <button onclick="shuffleCurrentQueue();closeSettings()">立即乱序</button>
-    </div>
-    <div class="set-row">
-      <span>导出全科进度备份（JSON）</span>
-      <button onclick="exportProgress()">导出备份</button>
-    </div>
-    <div class="set-row">
-      <span>恢复进度备份（导入JSON）</span>
-      <button onclick="triggerImportProgress()">导入恢复</button>
-      <input type="file" id="importFile" accept=".json" style="display:none" onchange="importProgress(event)">
-    </div>
-    <div class="set-row">
-      <span style="color:var(--red)">重置当前学科学习进度</span>
-      <button style="color:var(--red)" onclick="resetSubjectProgress()">重置本学科</button>
-    </div>
-    <div style="text-align:right;margin-top:14px">
-      <button class="primary-btn" onclick="closeSettings()">完成</button>
+    <div class="set-sheet-ftr">
+      <button class="primary-btn" style="margin:0;padding:8px 24px;border-radius:11px" onclick="closeSettings()">完成</button>
     </div>
   </div>
 </div>
 
-<!-- All Decks & Subjects Overview Modal ("全部") -->
+<!-- All Decks & Official Download Center Modal ("全部") -->
 <div class="modal-bg" id="allDecksModal" onclick="if(event.target===this)closeAllDecksModal()">
-  <div class="modal" style="max-width:480px">
+  <div class="modal" style="max-width:500px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-      <h3 style="margin:0">全部学科与词库</h3>
-      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openImportDeckModal()">＋ 导入自定义词表</button>
+      <h3 style="margin:0">全部学科与下载中心</h3>
+      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openImportDeckModal()">＋ 导入词表</button>
     </div>
+    <div class="sync-tabs" id="allDecksTabs"></div>
     <div id="allDecksList" class="all-decks-list"></div>
     <div style="text-align:right;margin-top:12px">
       <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="closeAllDecksModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Immersive Mode On-Demand Visual Resource Pack Prompt Modal -->
+<div class="modal-bg" id="immPackModal" onclick="if(event.target===this)closeVisualPackModal(true)">
+  <div class="modal" style="max-width:460px">
+    <h3 style="margin-bottom:6px">🎬 下载官方高清视觉记忆资源包</h3>
+    <p id="vpackDesc" style="font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 10px"></p>
+    <div id="vpackStatLine" class="sync-box" style="margin-bottom:10px"></div>
+    <details class="fmt-details" style="margin-bottom:10px">
+      <summary>高级选项：自定义资源包源地址（GitHub Release / 自建云服务器）</summary>
+      <div style="margin-top:8px">
+        <input id="inVisualPackUrl" class="sync-input" placeholder="https://.../official-visual-pack.zip">
+      </div>
+    </details>
+    <div id="vpackProgWrap" style="display:none;margin-bottom:10px">
+      <div class="bar"><div class="bar-fill" id="vpackProgFill" style="width:0%"></div></div>
+      <div id="vpackProgMsg" style="font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5"></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      <button id="btnVpackClear" class="pill-btn" style="display:none;color:var(--red);border-color:var(--red);padding:8px 11px" onclick="clearDownloadedVisualPack()">清理缓存</button>
+      <button id="btnVpackDecline" class="primary-btn" style="background:var(--border);color:var(--text);margin:0" onclick="closeVisualPackModal(true)">暂不下载（使用轻量内置图库）</button>
+      <button id="btnVpackDownload" class="primary-btn" style="margin:0" onclick="startDownloadVisualPack()">⬇ 立即下载高清资源包</button>
     </div>
   </div>
 </div>
@@ -265,21 +427,128 @@
   </div>
 </div>
 
-<!-- LAN Sync Modal (Desktop EXE mode) -->
-<div class="modal-bg" id="lanModal" onclick="if(event.target===this)closeLanModal()">
-  <div class="modal" style="text-align:center">
-    <h3>手机同 Wi-Fi 同步刷题</h3>
-    <p style="font-size:13.5px;color:var(--muted);line-height:1.6;margin:6px 0 12px">
-      手机和电脑连接同一个 Wi-Fi，用手机浏览器打开下方网址，即可与电脑端<b>实时共享同一份磁盘进度文件</b>！
-    </p>
-    <div id="lanUrlBox" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;font-family:Consolas,monospace;font-size:15.5px;font-weight:700;color:var(--primary);word-break:break-all;margin-bottom:12px"></div>
-    <button class="primary-btn" onclick="copyLanUrl()">复制网址</button>
-    <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="closeLanModal()">关闭</button>
+<!-- Unified Sync Center Modal (Official Cloud Account + Native LAN Direct Sync) -->
+<div class="modal-bg" id="syncModal" onclick="if(event.target===this)closeSyncModal()">
+  <div class="modal" style="max-width:460px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0">多端实时同步与云账号</h3>
+      <button class="set-close-x" onclick="closeSyncModal()" aria-label="关闭">✕</button>
+    </div>
+    <div id="syncModalBody"></div>
+  </div>
+</div>
+
+<!-- Level-2 Modal: Geek Self-Hosted Server Connection -->
+<div class="modal-bg" id="customServerModal" onclick="if(event.target===this)closeCustomServerModal()">
+  <div class="modal" style="max-width:470px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0">🔧 自建服务器连接</h3>
+      <button class="set-close-x" onclick="closeCustomServerModal()" aria-label="关闭">✕</button>
+    </div>
+    <div id="csActiveBadge" class="sync-box" style="margin-bottom:12px;font-weight:700;color:var(--primary)">当前使用默认官方云服务器</div>
+    <div class="sync-field">
+      <label>私有同步服务器地址</label>
+      <div style="display:flex;gap:6px">
+        <input id="inCustomServerUrl" class="sync-input" placeholder="例如 https://sync.yourdomain.com 或 http://IP:18770">
+        <button class="set-pill-btn" onclick="testCustomServerConn()">测试连接</button>
+      </div>
+      <div class="cs-guide-hint">
+        想用自己的阿里云 / 腾讯云 / NAS 搭建专属同步节点？
+        <button class="sync-link-btn" onclick="openServerGuideModal()">📖 查看详细图文教程 →</button>
+      </div>
+    </div>
+    <div id="csModalMsg" class="sync-msg muted"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px">
+      <button id="btnResetOfficialSrv" class="set-pill-btn" style="display:none" onclick="resetToOfficialServer()">恢复官方服务器</button>
+      <button class="primary-btn" style="margin:0" onclick="saveCustomServerUrl()">保存并接入此服务器</button>
+    </div>
+  </div>
+</div>
+
+<!-- Level-3 Modal: Built-In Illustrated Self-Hosted Server Deployment Guide -->
+<div class="modal-bg" id="serverGuideModal" onclick="if(event.target===this)closeServerGuideModal()">
+  <div class="modal settings-sheet" style="max-width:560px">
+    <div class="set-sheet-hdr">
+      <h3>📖 自建私有同步服务器 · 图文部署教程</h3>
+      <button class="set-close-x" onclick="closeServerGuideModal()" aria-label="关闭">✕</button>
+    </div>
+    <div class="set-sheet-body">
+      <!-- Illustrated SVG Architecture Diagram -->
+      <div class="guide-diagram-box">
+        <svg viewBox="0 0 500 132" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="多端同步架构图">
+          <defs>
+            <linearGradient id="gSrv" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#2563EB"/><stop offset="100%" stop-color="#0EA5E9"/>
+            </linearGradient>
+          </defs>
+          <rect x="10" y="28" width="118" height="74" rx="14" fill="rgba(59,130,246,0.12)" stroke="#3B82F6" stroke-width="1.6"/>
+          <text x="69" y="57" text-anchor="middle" font-size="22">📱</text>
+          <text x="69" y="79" text-anchor="middle" font-size="11.5" font-weight="800" fill="currentColor">Android App</text>
+          <text x="69" y="94" text-anchor="middle" font-size="9.5" fill="#64748B">离线暂存 · 实时同步</text>
+
+          <line x1="132" y1="65" x2="178" y2="65" stroke="#22C55E" stroke-width="2" stroke-dasharray="4 3"/>
+          <text x="155" y="55" text-anchor="middle" font-size="9.5" font-weight="700" fill="#22C55E">HTTPS/SSE</text>
+
+          <rect x="182" y="16" width="136" height="98" rx="16" fill="url(#gSrv)"/>
+          <text x="250" y="47" text-anchor="middle" font-size="24">☁️</text>
+          <text x="250" y="70" text-anchor="middle" font-size="12" font-weight="800" fill="#FFFFFF">你的私有同步服务器</text>
+          <text x="250" y="86" text-anchor="middle" font-size="9.5" fill="rgba(255,255,255,0.88)">dingdeck_server.py</text>
+          <text x="250" y="101" text-anchor="middle" font-size="9" fill="rgba(255,255,255,0.82)">SQLite WAL · &lt; 20MB 内存</text>
+
+          <line x1="322" y1="65" x2="368" y2="65" stroke="#22C55E" stroke-width="2" stroke-dasharray="4 3"/>
+          <text x="345" y="55" text-anchor="middle" font-size="9.5" font-weight="700" fill="#22C55E">毫秒推送</text>
+
+          <rect x="372" y="28" width="118" height="74" rx="14" fill="rgba(249,115,22,0.12)" stroke="#F97316" stroke-width="1.6"/>
+          <text x="431" y="57" text-anchor="middle" font-size="22">💻</text>
+          <text x="431" y="79" text-anchor="middle" font-size="11.5" font-weight="800" fill="currentColor">Windows 桌面版</text>
+          <text x="431" y="94" text-anchor="middle" font-size="9.5" fill="#64748B">本地磁盘双备份</text>
+        </svg>
+      </div>
+
+      <div class="guide-step-card">
+        <div class="gsc-head"><span class="gsc-num">1</span><b>准备一台轻量云主机或 NAS</b></div>
+        <p class="gsc-body">仅需 <b>1 核 512 MB 内存</b> 即可流畅运行！国内推荐阿里云 / 腾讯云轻量服务器（约 ¥38–99/年），也可使用 ClawCloud / Sealos 免费容器或家里的 NAS。</p>
+      </div>
+
+      <div class="guide-step-card">
+        <div class="gsc-head">
+          <span class="gsc-num">2</span><b>3 行命令一键启动同步服务（Docker）</b>
+          <button class="sync-mini-btn" style="margin-left:auto" onclick="copyTextGeneric('git clone https://github.com/SuperLM-Yuan/DingDeck.git && cd DingDeck/server && docker compose up -d --build','已复制一键部署命令！')">复制命令</button>
+        </div>
+        <pre class="gsc-code">git clone https://github.com/SuperLM-Yuan/DingDeck.git
+cd DingDeck/server
+docker compose up -d --build</pre>
+        <p class="gsc-body">若未安装 Docker，也可直接用系统自带 Python3 运行：<code>python3 server/dingdeck_server.py --port 18770</code>（零 pip 依赖）。</p>
+      </div>
+
+      <div class="guide-step-card">
+        <div class="gsc-head">
+          <span class="gsc-num">3</span><b>放行端口或配置自动 HTTPS（可选）</b>
+          <button class="sync-mini-btn" style="margin-left:auto" onclick="copyTextGeneric('sync.yourdomain.com {\n  reverse_proxy 127.0.0.1:18770 {\n    flush_interval -1\n  }\n}','已复制 Caddy 配置！')">复制配置</button>
+        </div>
+        <p class="gsc-body">在云服务器控制台安全组放行 TCP <b>18770</b> 端口（用 <code>http://你的IP:18770</code> 即可直连）；若有域名推荐用 Caddy 自动申请免费 SSL 证书：</p>
+        <pre class="gsc-code">sync.yourdomain.com {
+  reverse_proxy 127.0.0.1:18770 { flush_interval -1 }
+}</pre>
+      </div>
+
+      <div class="guide-step-card">
+        <div class="gsc-head"><span class="gsc-num">4</span><b>回到上一页填入地址并测试连通</b></div>
+        <p class="gsc-body">关闭本教程页，在输入框填入你的服务器地址 → 点击<b>「测试连接」</b>看到绿色成功提示 → 点击<b>「保存并接入此服务器」</b>，即可注册你的专属云端账号并开启全端实时同步！</p>
+      </div>
+    </div>
+    <div class="set-sheet-ftr">
+      <button class="primary-btn" style="margin:0;padding:8px 22px;border-radius:11px" onclick="closeServerGuideModal()">我看懂了，返回填写</button>
+    </div>
   </div>
 </div>
 
 <script src="vendor/katex/katex.min.js"></script>
 <script src="vendor/katex/auto-render.min.js"></script>
+<script src="immersive.js"></script>
+<script src="sync.js"></script>
+<script src="store.js"></script>
+<script src="onboarding.js"></script>
 <script src="reading.js"></script>
 <script src="app.js"></script>
 </body>

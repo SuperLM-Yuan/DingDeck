@@ -4,19 +4,26 @@
 - 单个原生 Win32 窗口（自带专属图标、任务栏独立图标、无浏览器外壳、无多余控制窗）
 - 关掉窗口即自动保存并彻底退出进程
 - 所有学习进度原子持久化到本地磁盘 `user_progress.json`（与 .exe 同级目录）
-- 支持 .exe 同级 `data/*.json` 外部热覆盖（考后更新词表无需重编 .exe）
-- 内置局域网服务，点右上角「手机同步」即可让手机同 Wi-Fi 共享同一份磁盘进度
+- 支持 .exe 同级 `data/*.json` 与 `word_scenes/*.webp` 外部热覆盖（无需重编 .exe）
+- 内置局域网双向实时同步引擎（CORS + SSE 实时推送 + UDP 同 Wi-Fi 自动发现），
+  手机原生 App 无需打开浏览器即可直接与电脑后台双向同步！
 """
 import http.server
 import json
 import os
 import pathlib
+import queue
+import shutil
 import socket
 import socketserver
 import sys
 import tempfile
 import threading
+import time
+import urllib.parse
+import urllib.request
 import webbrowser
+import zipfile
 
 
 def get_bundle_dir() -> pathlib.Path:
@@ -36,8 +43,138 @@ EXE_DIR = get_exe_dir()
 WEB_DIR = BUNDLE_DIR / "web"
 BUNDLED_DATA_DIR = BUNDLE_DIR / "data"
 EXTERNAL_DATA_DIR = EXE_DIR / "data"
+EXTERNAL_WORD_SCENES_DIR = EXE_DIR / "word_scenes"
+BUNDLED_WORD_SCENES_DIR = WEB_DIR / "word_scenes"
 PROGRESS_FILE = EXE_DIR / "user_progress.json"
 PROGRESS_LOCK = threading.Lock()
+
+# LAN real-time SSE subscribers
+SSE_LOCK = threading.Lock()
+SSE_SUBS: set[queue.Queue] = set()
+STATE_REV = 0
+STATE_UPDATED_AT = 0
+UDP_DISCOVERY_PORT = 18769
+HAS_SAVED_PROGRESS = PROGRESS_FILE.exists()
+
+# Visual resource pack download progress state
+VPACK_LOCK = threading.Lock()
+VPACK_PROGRESS = {
+    "state": "idle",   # idle | downloading | extracting | done | error
+    "pct": 0,
+    "downloaded": 0,
+    "total": 0,
+    "count": 0,
+    "error": "",
+}
+
+
+def get_visual_pack_status() -> dict:
+    cnt = 0
+    total_bytes = 0
+    if EXTERNAL_WORD_SCENES_DIR.exists():
+        for f in EXTERNAL_WORD_SCENES_DIR.iterdir():
+            if f.is_file() and f.suffix.lower() in (".webp", ".jpg", ".jpeg", ".png"):
+                cnt += 1
+                try:
+                    total_bytes += f.stat().st_size
+                except OSError:
+                    pass
+    return {
+        "ok": True,
+        "installed": cnt > 0,
+        "count": cnt,
+        "sizeBytes": total_bytes,
+        "dir": str(EXTERNAL_WORD_SCENES_DIR),
+    }
+
+
+def load_word_art_manifest() -> dict:
+    for cand in (
+        EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json",
+        EXTERNAL_DATA_DIR / "word_art_manifest.json",
+        BUNDLED_DATA_DIR / "word_art_manifest.json",
+    ):
+        if cand.exists():
+            try:
+                obj = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(obj, dict) and obj:
+                    return obj
+            except Exception:
+                pass
+    auto = {}
+    if EXTERNAL_WORD_SCENES_DIR.exists():
+        for f in EXTERNAL_WORD_SCENES_DIR.glob("*.webp"):
+            auto[f.stem.lower()] = f.name
+            auto[f.stem.replace("_", " ").lower()] = f.name
+    return auto
+
+
+def start_visual_pack_download(zip_url: str):
+    def _job():
+        tmp_zip = None
+        try:
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "downloading", "pct": 0, "downloaded": 0, "total": 0, "count": 0, "error": ""})
+            req = urllib.request.Request(zip_url, headers={"User-Agent": "DingDeck/2.2.1"})
+            fd, tmp_zip = tempfile.mkstemp(prefix="dd_vpack_", suffix=".zip")
+            os.close(fd)
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                total = int(resp.headers.get("Content-Length") or 0)
+                downloaded = 0
+                with open(tmp_zip, "wb") as out_f:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
+                        downloaded += len(chunk)
+                        pct = int(min(92, (downloaded * 92) / total)) if total > 0 else 45
+                        with VPACK_LOCK:
+                            VPACK_PROGRESS.update({"downloaded": downloaded, "total": total, "pct": pct})
+
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "extracting", "pct": 94})
+            EXTERNAL_WORD_SCENES_DIR.mkdir(parents=True, exist_ok=True)
+            extracted = 0
+            manifest = {}
+            with zipfile.ZipFile(tmp_zip, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    base = os.path.basename(info.filename)
+                    if not base:
+                        continue
+                    low = base.lower()
+                    if low == "word_art_manifest.json":
+                        raw = zf.read(info)
+                        (EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json").write_bytes(raw)
+                        try:
+                            manifest.update(json.loads(raw.decode("utf-8")))
+                        except Exception:
+                            pass
+                    elif low.endswith((".webp", ".jpg", ".jpeg", ".png")):
+                        dst = EXTERNAL_WORD_SCENES_DIR / base
+                        dst.write_bytes(zf.read(info))
+                        stem = pathlib.Path(base).stem.lower()
+                        manifest.setdefault(stem, base)
+                        extracted += 1
+            if manifest and not (EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json").exists():
+                (EXTERNAL_WORD_SCENES_DIR / "word_art_manifest.json").write_text(
+                    json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "done", "pct": 100, "count": extracted, "error": ""})
+        except Exception as e:
+            with VPACK_LOCK:
+                VPACK_PROGRESS.update({"state": "error", "error": str(e)})
+        finally:
+            if tmp_zip and os.path.exists(tmp_zip):
+                try:
+                    os.remove(tmp_zip)
+                except OSError:
+                    pass
+
+    threading.Thread(target=_job, daemon=True).start()
 
 
 def get_lan_ip() -> str:
@@ -89,19 +226,164 @@ def load_progress_disk() -> dict:
         return {}
 
 
+def check_progress_storage_health() -> dict:
+    with PROGRESS_LOCK:
+        if PROGRESS_FILE.exists():
+            try:
+                raw = PROGRESS_FILE.read_text(encoding="utf-8")
+                obj = json.loads(raw)
+                if not isinstance(obj, dict):
+                    return {"ok": False, "exists": True, "error": "本地存档 user_progress.json 结构损坏"}
+                return {"ok": True, "exists": True, "error": ""}
+            except Exception as e:
+                return {"ok": False, "exists": True, "error": f"本地存档读取失败：{e}"}
+        if HAS_SAVED_PROGRESS:
+            return {"ok": False, "exists": False, "error": "本地存档文件 user_progress.json 已被删除或移动"}
+        return {"ok": True, "exists": False, "error": ""}
+
+
 def save_progress_disk(payload: dict):
+    global HAS_SAVED_PROGRESS
     with PROGRESS_LOCK:
         fd, tmp = tempfile.mkstemp(prefix=".prog_", suffix=".json", dir=str(EXE_DIR))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
             os.replace(tmp, PROGRESS_FILE)
+            HAS_SAVED_PROGRESS = True
         finally:
             if os.path.exists(tmp):
                 try:
                     os.remove(tmp)
                 except OSError:
                     pass
+
+
+def smart_merge_states(base_st: dict, inc_st: dict) -> dict:
+    if not isinstance(base_st, dict) or not base_st:
+        return dict(inc_st) if isinstance(inc_st, dict) else {}
+    if not isinstance(inc_st, dict) or not inc_st:
+        return dict(base_st)
+    merged = json.loads(json.dumps(base_st))
+    b_ts = int((base_st.get("_syncMeta") or {}).get("updatedAt") or 0)
+    i_ts = int((inc_st.get("_syncMeta") or {}).get("updatedAt") or 0)
+    inc_newer = i_ts >= b_ts
+
+    for k in ("subject", "daily", "autoSpeak", "accent", "listMasked"):
+        if inc_newer and k in inc_st:
+            merged[k] = inc_st[k]
+        elif k not in merged and k in inc_st:
+            merged[k] = inc_st[k]
+
+    decks_by_id = {}
+    for d in (base_st.get("customDecks") or []):
+        if isinstance(d, dict) and d.get("id"):
+            decks_by_id[d["id"]] = d
+    for d in (inc_st.get("customDecks") or []):
+        if isinstance(d, dict) and d.get("id"):
+            if inc_newer or d["id"] not in decks_by_id:
+                decks_by_id[d["id"]] = d
+    merged["customDecks"] = list(decks_by_id.values())
+
+    for ui_key in ("vocabUI", "quizUI"):
+        b_ui = dict(base_st.get(ui_key) or {})
+        i_ui = inc_st.get(ui_key) or {}
+        if isinstance(i_ui, dict):
+            for sid, val in i_ui.items():
+                if inc_newer or sid not in b_ui:
+                    b_ui[sid] = val
+        merged[ui_key] = b_ui
+
+    vp_out = dict(merged.get("vocabProg") or {})
+    for sid, inc_p in (inc_st.get("vocabProg") or {}).items():
+        if not isinstance(inc_p, dict):
+            continue
+        cur_p = dict(vp_out.get(sid) or {"mastered": {}, "wrong": {}, "fuzzy": {}, "dayDone": {}})
+        m_map = dict(cur_p.get("mastered") or {})
+        m_map.update(inc_p.get("mastered") or {})
+        f_map = dict(cur_p.get("fuzzy") or {})
+        f_map.update(inc_p.get("fuzzy") or {})
+        w_map = dict(inc_p.get("wrong") or {}) if inc_newer else dict(cur_p.get("wrong") or {})
+        other_w = (cur_p.get("wrong") or {}) if inc_newer else (inc_p.get("wrong") or {})
+        for k, v in other_w.items():
+            if k not in m_map:
+                w_map[k] = v
+        dd_map = {}
+        for dk in set(list((cur_p.get("dayDone") or {}).keys()) + list((inc_p.get("dayDone") or {}).keys())):
+            sub_d = dict((cur_p.get("dayDone") or {}).get(dk) or {})
+            sub_d.update((inc_p.get("dayDone") or {}).get(dk) or {})
+            dd_map[dk] = sub_d
+        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map}
+    merged["vocabProg"] = vp_out
+
+    qp_out = dict(merged.get("quizProg") or {})
+    for sid, inc_q in (inc_st.get("quizProg") or {}).items():
+        if not isinstance(inc_q, dict):
+            continue
+        cur_q = dict(qp_out.get(sid) or {"done": {}, "wrong": {}})
+        d_map = dict(cur_q.get("done") or {})
+        d_map.update(inc_q.get("done") or {})
+        w_map = dict(inc_q.get("wrong") or {}) if inc_newer else dict(cur_q.get("wrong") or {})
+        other_w = (cur_q.get("wrong") or {}) if inc_newer else (inc_q.get("wrong") or {})
+        for k, v in other_w.items():
+            if k not in d_map:
+                w_map[k] = v
+        qp_out[sid] = {"done": d_map, "wrong": w_map}
+    merged["quizProg"] = qp_out
+    return merged
+
+
+def broadcast_lan_sse(event_obj: dict):
+    with SSE_LOCK:
+        subs = list(SSE_SUBS)
+    for q in subs:
+        try:
+            q.put_nowait(event_obj)
+        except Exception:
+            pass
+
+
+def start_udp_discovery_responder(lan_ip: str, http_port: int, stop_ev: threading.Event):
+    def _worker():
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("0.0.0.0", UDP_DISCOVERY_PORT))
+            sock.settimeout(1.0)
+            hostname = socket.gethostname()
+            while not stop_ev.is_set():
+                try:
+                    data, addr = sock.recvfrom(512)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                if data.strip() == b"DINGDECK_DISCOVER":
+                    reply = json.dumps({
+                        "ok": True,
+                        "service": "dingdeck-lan",
+                        "ip": lan_ip,
+                        "port": http_port,
+                        "url": f"http://{lan_ip}:{http_port}",
+                        "host": hostname,
+                    }, ensure_ascii=False).encode("utf-8")
+                    try:
+                        sock.sendto(reply, addr)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        finally:
+            if sock:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return t
 
 
 def resolve_data_file(subject_id: str) -> pathlib.Path | None:
@@ -115,36 +397,148 @@ def resolve_data_file(subject_id: str) -> pathlib.Path | None:
     return None
 
 
-def make_handler(lan_url: str):
+def resolve_word_scene_file(filename: str) -> pathlib.Path | None:
+    safe = os.path.basename(urllib.parse.unquote(filename))
+    if not safe:
+        return None
+    for d in (EXTERNAL_WORD_SCENES_DIR, BUNDLED_WORD_SCENES_DIR):
+        p = d / safe
+        if p.exists() and p.is_file():
+            return p
+    return None
+
+
+def make_handler(lan_ip: str, port: int, lan_url: str):
+    hostname = socket.gethostname()
+
     class AppHandler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
         def log_message(self, format, *args):
             pass
 
+        def _cors_headers(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
         def _send_json(self, obj, code=200):
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
+            self._cors_headers()
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
 
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self):
+            global STATE_REV, STATE_UPDATED_AT
             path = self.path.split("?", 1)[0]
             if path == "/api/info":
-                return self._send_json({"mode": "desktop", "lan_url": lan_url, "progress_file": str(PROGRESS_FILE)})
+                return self._send_json({
+                    "mode": "desktop",
+                    "lan_ip": lan_ip,
+                    "port": port,
+                    "lan_base": f"http://{lan_ip}:{port}",
+                    "lan_url": lan_url,
+                    "host": hostname,
+                    "progress_file": str(PROGRESS_FILE),
+                })
+            if path == "/api/sync/ping" or path == "/api/health":
+                return self._send_json({
+                    "ok": True,
+                    "mode": "lan-desktop",
+                    "host": hostname,
+                    "lan_ip": lan_ip,
+                    "port": port,
+                    "lan_base": f"http://{lan_ip}:{port}",
+                    "rev": STATE_REV,
+                    "updatedAt": STATE_UPDATED_AT,
+                })
+            if path == "/api/sync/state":
+                st = load_progress_disk()
+                return self._send_json({
+                    "ok": True,
+                    "rev": STATE_REV,
+                    "updatedAt": STATE_UPDATED_AT,
+                    "state": st,
+                })
+            if path == "/api/sync/events":
+                q: queue.Queue = queue.Queue(maxsize=32)
+                with SSE_LOCK:
+                    SSE_SUBS.add(q)
+                self.send_response(200)
+                self._cors_headers()
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                try:
+                    self.wfile.write(b"event: ready\ndata: {\"ok\":true}\n\n")
+                    self.wfile.flush()
+                    while True:
+                        try:
+                            ev = q.get(timeout=20.0)
+                            msg = f"event: sync\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                            self.wfile.write(msg)
+                            self.wfile.flush()
+                        except queue.Empty:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    with SSE_LOCK:
+                        SSE_SUBS.discard(q)
+                return
             if path == "/api/progress":
+                health = check_progress_storage_health()
+                if not health["ok"]:
+                    return self._send_json({"ok": False, "file_error": health["error"]}, 500)
                 return self._send_json(load_progress_disk())
+            if path == "/api/health/storage":
+                return self._send_json(check_progress_storage_health())
+            if path == "/api/packs/visual/status":
+                return self._send_json(get_visual_pack_status())
+            if path == "/api/packs/visual/progress":
+                with VPACK_LOCK:
+                    snap = dict(VPACK_PROGRESS)
+                snap["ok"] = True
+                return self._send_json(snap)
+            if path.startswith("/api/word-scene/"):
+                fp = resolve_word_scene_file(path[len("/api/word-scene/"):])
+                if fp is None:
+                    return self._send_json({"error": "not found"}, 404)
+                raw = fp.read_bytes()
+                ctype = "image/webp" if fp.suffix.lower() == ".webp" else "image/jpeg"
+                self.send_response(200)
+                self._cors_headers()
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if path.startswith("/api/data/"):
                 sid = path[len("/api/data/"):]
+                if sid == "word_art_manifest":
+                    return self._send_json(load_word_art_manifest())
                 fp = resolve_data_file(sid)
                 if fp is None:
                     return self._send_json({"error": "not found"}, 404)
                 raw = fp.read_bytes()
                 self.send_response(200)
+                self._cors_headers()
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(raw)))
@@ -154,16 +548,64 @@ def make_handler(lan_url: str):
             return super().do_GET()
 
         def do_POST(self):
+            global STATE_REV, STATE_UPDATED_AT
             path = self.path.split("?", 1)[0]
             if path == "/api/progress":
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length)
                 try:
                     data = json.loads(body.decode("utf-8"))
+                    now = int(time.time() * 1000)
+                    STATE_REV += 1
+                    STATE_UPDATED_AT = now
                     save_progress_disk(data)
+                    dev_id = (data.get("_syncMeta") or {}).get("deviceId", "desktop")
+                    broadcast_lan_sse({"rev": STATE_REV, "updatedAt": now, "deviceId": dev_id})
+                    return self._send_json({"ok": True, "rev": STATE_REV, "updatedAt": now})
+                except Exception as e:
+                    return self._send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/sync/state":
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                try:
+                    req_obj = json.loads(body.decode("utf-8"))
+                    inc = req_obj.get("state") if isinstance(req_obj.get("state"), dict) else req_obj
+                    dev_id = str(req_obj.get("deviceId") or (inc.get("_syncMeta") or {}).get("deviceId") or "lan-peer")
+                    cur = load_progress_disk()
+                    merged = smart_merge_states(cur, inc) if cur else inc
+                    now = int(time.time() * 1000)
+                    STATE_REV += 1
+                    STATE_UPDATED_AT = now
+                    merged["_syncMeta"] = {"rev": STATE_REV, "updatedAt": now, "deviceId": dev_id}
+                    save_progress_disk(merged)
+                    broadcast_lan_sse({"rev": STATE_REV, "updatedAt": now, "deviceId": dev_id})
+                    return self._send_json({
+                        "ok": True,
+                        "rev": STATE_REV,
+                        "updatedAt": now,
+                        "merged": True,
+                        "state": merged,
+                    })
+                except Exception as e:
+                    return self._send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/packs/visual/download":
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                try:
+                    req_obj = json.loads(body.decode("utf-8"))
+                    url = str(req_obj.get("url") or "").strip()
+                    if not url.startswith(("http://", "https://")):
+                        return self._send_json({"ok": False, "error": "资源包下载地址无效"}, 400)
+                    start_visual_pack_download(url)
                     return self._send_json({"ok": True})
                 except Exception as e:
                     return self._send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/packs/visual/clear":
+                if EXTERNAL_WORD_SCENES_DIR.exists():
+                    shutil.rmtree(EXTERNAL_WORD_SCENES_DIR, ignore_errors=True)
+                with VPACK_LOCK:
+                    VPACK_PROGRESS.update({"state": "idle", "pct": 0, "downloaded": 0, "total": 0, "count": 0, "error": ""})
+                return self._send_json({"ok": True})
             return self._send_json({"error": "not found"}, 404)
 
     return AppHandler
@@ -180,14 +622,23 @@ def main():
     local_url = f"http://127.0.0.1:{port}/index.html"
     lan_url = f"http://{lan_ip}:{port}/index.html"
 
-    httpd = ReusableTCPServer(("0.0.0.0", port), make_handler(lan_url))
+    stop_ev = threading.Event()
+    httpd = ReusableTCPServer(("0.0.0.0", port), make_handler(lan_ip, port, lan_url))
     srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     srv_thread.start()
+    start_udp_discovery_responder(lan_ip, port, stop_ev)
 
     if "--smoke-test" in sys.argv:
         import urllib.request
         info = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=5).read().decode("utf-8"))
+        ping = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/sync/ping", timeout=5).read().decode("utf-8"))
         d1 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6", timeout=5).read().decode("utf-8"))
+        d1_merged = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_merged_full", timeout=5).read().decode("utf-8"))
+        d1_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_full", timeout=5).read().decode("utf-8"))
+        d1_lis = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_listening", timeout=5).read().decode("utf-8"))
+        d_ky1_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/kaoyan_en1_full", timeout=5).read().decode("utf-8"))
+        d_ky2_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/kaoyan_en2_full", timeout=5).read().decode("utf-8"))
+        d_cet4_lis = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet4_listening", timeout=5).read().decode("utf-8"))
         d2 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/math1", timeout=5).read().decode("utf-8"))
         d3 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/control816", timeout=5).read().decode("utf-8"))
         d4 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/politics", timeout=5).read().decode("utf-8"))
@@ -211,12 +662,20 @@ def main():
             "smoke": "PASS",
             "native_webview": has_webview,
             "lan_url": info["lan_url"],
+            "lan_ping_ok": ping.get("ok") is True,
             "cet6_vocab": len(d1["vocab"]),
+            "cet6_merged_vocab": len(d1_merged["vocab"]),
+            "cet6_full_vocab": len(d1_full["vocab"]),
+            "cet6_listening_vocab": len(d1_lis["vocab"]),
+            "kaoyan_en1_full_vocab": len(d_ky1_full["vocab"]),
+            "kaoyan_en2_full_vocab": len(d_ky2_full["vocab"]),
+            "cet4_listening_vocab": len(d_cet4_lis["vocab"]),
             "math1_q": len(d2["questions"]),
             "control816_q": len(d3["questions"]),
             "politics_q": len(d4["questions"]),
             "disk_persist_ok": rb.get("smoke_ok") is True,
         }, ensure_ascii=False))
+        stop_ev.set()
         httpd.shutdown()
         return
 
@@ -234,7 +693,6 @@ def main():
             background_color="#F3F6FA",
             text_select=True,
         )
-        # Auto-close cleanly if launched with --gui-smoke for automated test
         def on_loaded():
             if "--gui-smoke" in sys.argv:
                 threading.Timer(1.5, win.destroy).start()
@@ -246,7 +704,6 @@ def main():
         try:
             webview.start(**start_kwargs)
         except TypeError:
-            # Older/newer pywebview versions may not accept icon in start()
             start_kwargs.pop("icon", None)
             webview.start(**start_kwargs)
     except Exception:
@@ -256,6 +713,7 @@ def main():
         except KeyboardInterrupt:
             pass
     finally:
+        stop_ev.set()
         httpd.shutdown()
 
 

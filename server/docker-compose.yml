@@ -1,0 +1,16 @@
+services:
+  dingdeck-cloud:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: dingdeck-cloud
+    restart: unless-stopped
+    ports:
+      - "18770:18770"
+    environment:
+      # 建议改为任意 32 位以上随机字符串，用于签发登录 Token
+      - DINGDECK_SECRET=change-me-to-a-long-random-secret-2026
+      - DINGDECK_SERVE_WEB=1
+    volumes:
+      - ./data:/data
+      - ./word_scenes:/data/word_scenes
