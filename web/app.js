@@ -1,8 +1,13 @@
-/* DingDeck (叮卡) Multi-Subject Study Engine v1.5.2 */
+/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.0 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
-  { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "800词+60僻义", desc: "2021–2026 31套真题词频降序 · 每天200+隔天复200", type: "vocab" },
-  { id: "kaoyan_en1", label: "考研英一", ico: "英", color: "#4F46E5", total: 800, tag: "800词+50僻义", desc: "2020–2025 真题词频降序 · 刷卡/四选一/扫词表", type: "vocab" },
+  { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
+  { id: "cet6_full", label: "六级全量词频", ico: "全", color: "#0369A1", total: 6201, tag: "6201词·频次降序", desc: "1990–2026 99套六级历年真题完整全量词库（按词频降序）", type: "vocab", fullMode: true },
+  { id: "cet6_listening", label: "六级听力全量", ico: "听", color: "#0284C7", total: 4503, tag: "4503词·103套音频", desc: "1991–2026 103套六级真题听力完整全量词库（按词频降序）", type: "vocab", fullMode: true },
+  { id: "cet4_listening", label: "四级听力全量", ico: "四", color: "#0891B2", total: 1992, tag: "1992词·42套音频", desc: "1993–2026 42套四级真题听力完整全量词库（按词频降序）", type: "vocab", fullMode: true },
+  { id: "kaoyan_en1", label: "考研英一", ico: "英", color: "#4F46E5", total: 800, tag: "精选800词+50僻义", desc: "1986–2026 历年全量真题精选冲刺 · 刷卡/四选一/扫词表", type: "vocab" },
+  { id: "kaoyan_en1_full", label: "英一全量词频", ico: "一", color: "#6D28D9", total: 4033, tag: "4033词·频次降序", desc: "1986–2026 考研英语一历年真题完整全量词库（按词频降序）", type: "vocab", fullMode: true },
+  { id: "kaoyan_en2_full", label: "英二全量词频", ico: "二", color: "#7C3AED", total: 2259, tag: "2259词·频次降序", desc: "2010–2026 考研英语二历年真题完整全量词库（按词频降序）", type: "vocab", fullMode: true },
   { id: "math1", label: "考研数一", ico: "数", color: "#0D9488", total: 66, tag: "66题·选/填/大题", desc: "3套全真母题卷 · 100%验算 · 题型自由开关", type: "quiz" },
   { id: "control816", label: "自控原理816", ico: "控", color: "#D97706", total: 63, tag: "63题·选/简/绘图", desc: "重交816 3套卷 · 含13张高清工程配图与公式卡", type: "quiz" },
   { id: "politics", label: "考研政治", ico: "政", color: "#DC2626", total: 114, tag: "114题·单/多/分析", desc: "3套冲刺卷含2025时政 · 单选/多选/大题开关", type: "quiz" },
@@ -162,11 +167,21 @@ let state = {
   customDecks: [],
   vocabUI: {
     cet6: { day: "d1", sub: "all", mode: "card" },
+    cet6_full: { day: "all", sub: "all", mode: "card" },
+    cet6_listening: { day: "all", sub: "all", mode: "card" },
+    cet4_listening: { day: "all", sub: "all", mode: "card" },
     kaoyan_en1: { day: "d1", sub: "all", mode: "card" },
+    kaoyan_en1_full: { day: "all", sub: "all", mode: "card" },
+    kaoyan_en2_full: { day: "all", sub: "all", mode: "card" },
   },
   vocabProg: {
     cet6: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    cet6_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    cet6_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    cet4_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
     kaoyan_en1: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    kaoyan_en1_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    kaoyan_en2_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
   },
   quizUI: {
     math1: { view: "practice", setFilter: "all", types: { choice: true, fill: true, big: false } },
@@ -187,6 +202,14 @@ let quizAnswered = false;
 let quizOptions = [];
 let multiSelected = new Set();
 let listSearch = "";
+let listLimit = 150;
+
+function ensureVocabState(id) {
+  const s = getAllSubjects().find(x => x.id === id);
+  const defDay = (s && s.fullMode) ? "all" : "d1";
+  if (!state.vocabUI[id]) state.vocabUI[id] = { day: defDay, sub: "all", mode: "card" };
+  if (!state.vocabProg[id]) state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+}
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -281,6 +304,7 @@ function mergeState(saved) {
   }
   if (saved.vocabUI) Object.keys(saved.vocabUI).forEach(k => state.vocabUI[k] = Object.assign(state.vocabUI[k] || {}, saved.vocabUI[k]));
   if (saved.vocabProg) Object.keys(saved.vocabProg).forEach(k => state.vocabProg[k] = Object.assign({ mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} }, saved.vocabProg[k]));
+  SUBJECT_LIST.filter(s => s.type === "vocab").forEach(s => ensureVocabState(s.id));
   if (saved.quizUI) Object.keys(saved.quizUI).forEach(k => state.quizUI[k] = Object.assign(state.quizUI[k] || {}, saved.quizUI[k]));
   if (saved.quizProg) Object.keys(saved.quizProg).forEach(k => state.quizProg[k] = Object.assign({ done: {}, wrong: {} }, saved.quizProg[k]));
 }
@@ -582,6 +606,9 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   cardMode = "hidden";
   activeReadingPaper = null;
   state.subject = id;
+  listSearch = "";
+  listLimit = 150;
+  if (isVocabSubject()) ensureVocabState(id);
   saveState();
   updateBottomCarouselActive(scrollCarousel, instant);
   document.getElementById("stage").innerHTML = `<div class="done-box"><p>正在加载 ${esc(id)} 题库...</p></div>`;
@@ -614,11 +641,6 @@ function flushPendingVocabCommit() {
 //   - 常规态：1击=秒懂（叮！直接过关），2击=模糊（常驻中文释义待续），3击=不认识（常驻中文释义待续）
 window.__onVolumeDownTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_down", count)) return;
-  if (e.key === "Escape" && document.body.classList.contains("desk-zen")) {
-    e.preventDefault();
-    exitDesktopZen();
-    return;
-  }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
 
   if (isVocabSubject()) {
@@ -672,11 +694,6 @@ window.__onVolumeDownTap = function (count) {
 // 音量上键：1击=显示翻译，2击=关闭释义，3击=翻到上一词！
 window.__onVolumeUpTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
-  if (e.key === "Escape" && document.body.classList.contains("desk-zen")) {
-    e.preventDefault();
-    exitDesktopZen();
-    return;
-  }
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
   const c = Number(count) || 1;
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
@@ -705,27 +722,40 @@ window.__onVolumeUpTap = function (count) {
 
 /* ==================== VOCAB ENGINE ==================== */
 function getVocabDaySlices(data) {
+  ensureVocabState(state.subject);
   const N = data.vocab.length;
   const step = Number(state.daily) || 200;
   const days = Math.ceil(N / step);
-  const tabs = [];
+  const dayTabs = [];
   for (let d = 1; d <= days; d++) {
     const newStart = (d - 1) * step, newEnd = Math.min(d * step, N);
     const revStart = d > 1 ? (d - 2) * step : -1, revEnd = d > 1 ? (d - 1) * step : -1;
     const label = d === 1 ? `新${newEnd - newStart}` : `复${revEnd - revStart}+新${newEnd - newStart}`;
-    tabs.push({ id: "d" + d, title: "Day " + d, sub: label, revStart, revEnd, newStart, newEnd });
+    dayTabs.push({ id: "d" + d, title: "Day " + d, sub: label, revStart, revEnd, newStart, newEnd });
   }
   const lastStart = (days - 1) * step;
-  tabs.push({ id: "d_final", title: `Day ${days + 1} 终复`, sub: `复${N - lastStart}+错词`, revStart: lastStart, revEnd: N, newStart: -1, newEnd: -1, includeWrong: true });
-  if (data.poly && data.poly.length) {
-    tabs.push({ id: "poly", title: "熟词僻义", sub: data.poly.length + "组" });
-  }
+  dayTabs.push({ id: "d_final", title: `Day ${days + 1} 终复`, sub: `复${N - lastStart}+错词`, revStart: lastStart, revEnd: N, newStart: -1, newEnd: -1, includeWrong: true });
+
+  const allTab = { id: "all", title: "全量降序", sub: `${N}词`, isAll: true };
+  const polyTab = (data.poly && data.poly.length) ? { id: "poly", title: "熟词僻义", sub: data.poly.length + "组" } : null;
   const wCnt = Object.keys(state.vocabProg[state.subject].wrong).length;
-  tabs.push({ id: "wrong", title: "错词本", sub: wCnt + "词" });
+  const wrongTab = { id: "wrong", title: "错词本", sub: wCnt + "词" };
+
+  // 完整全量词频库：将「全量降序」置顶默认展示，下方保留错词本、熟词僻义与按天拆分计划
+  if (data.fullMode) {
+    const tabs = [allTab, wrongTab];
+    if (polyTab) tabs.push(polyTab);
+    return tabs.concat(dayTabs);
+  }
+  // 精选冲刺词库：保留经典多天冲刺计划置顶，同时新增「全量降序」完整词表入口
+  const tabs = dayTabs.concat([allTab]);
+  if (polyTab) tabs.push(polyTab);
+  tabs.push(wrongTab);
   return tabs;
 }
 
 function getVocabFiltered(data) {
+  ensureVocabState(state.subject);
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
   const tabs = getVocabDaySlices(data);
@@ -733,7 +763,9 @@ function getVocabFiltered(data) {
   ui.day = tab.id;
   const items = [], seen = new Set();
 
-  if (tab.id === "poly") {
+  if (tab.id === "all") {
+    data.vocab.forEach(x => items.push({ ...x, uid: "v_" + x.r, kind: "all" }));
+  } else if (tab.id === "poly") {
     data.poly.forEach(x => items.push({ ...x, uid: "p_" + x.r, kind: "poly" }));
   } else if (tab.id === "wrong") {
     data.vocab.forEach(x => { if (prog.wrong["v_" + x.r]) items.push({ ...x, uid: "v_" + x.r, kind: "wrong" }); });
@@ -951,7 +983,7 @@ function renderDesktopVocabChrome(data, ctx) {
   if (pn) {
     pn.innerHTML = tabs.map(t => {
       const isWrong = t.id === "wrong";
-      return `<button class="sb-plan-item ${t.id === ui.day ? 'active' : ''}" onclick="flushPendingVocabCommit();state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';saveState();rebuildCurrentQueue(false)">
+      return `<button class="sb-plan-item ${t.id === ui.day ? 'active' : ''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';saveState();rebuildCurrentQueue(false)">
         <span>${esc(t.title)}</span>
         <span class="sb-plan-badge ${isWrong && wrongCnt ? 'red' : ''}">${esc(t.sub)}</span>
       </button>`;
@@ -1497,7 +1529,7 @@ function renderVocabSubject(data) {
     ${dayDrawerOpen ? `
       <div class="day-drawer">
         <div class="scroll-row">
-          ${tabs.map(t => `<button class="day-pill ${t.id===ui.day?'active':''}" onclick="flushPendingVocabCommit();state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">${esc(t.title)}<small>${esc(t.sub)}</small></button>`).join("")}
+          ${tabs.map(t => `<button class="day-pill ${t.id===ui.day?'active':''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">${esc(t.title)}<small>${esc(t.sub)}</small></button>`).join("")}
         </div>
         ${hasBoth ? `
           <div class="day-drawer-sub">
@@ -1522,26 +1554,43 @@ function renderVocabSubject(data) {
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     const q = listSearch.trim().toLowerCase();
     const show = q ? filtered.filter(x => x.w.toLowerCase().includes(q) || x.m.toLowerCase().includes(q)) : filtered;
-    st.innerHTML = `
-      <div class="list-tools">
-        <input class="search-in" placeholder="搜索英文或中文..." value="${esc(listSearch)}" oninput="listSearch=this.value;renderCurrentSubject()">
-        <button class="pill-btn" onclick="state.listMasked=!state.listMasked;saveState();renderCurrentSubject()">${state.listMasked?"显示全中文":"开启遮罩"}</button>
-      </div>
-      <div class="list-wrap">
-        ${show.length ? show.map(x => `
-          <div class="list-item ${state.listMasked?'li-masked':''}" onclick="this.classList.toggle('li-masked')">
-            <div class="li-left">
-              <div><span class="li-word">${esc(x.w)}</span><span class="pos-pill sm" style="margin-left:6px">${esc(formatPos(x))}</span><span class="li-meta">#${x.r} · ${esc(x.f)}</span></div>
-              <div class="li-mean">${esc(x.m)}</div>
-              ${x.ex ? `<div class="li-colloc" style="color:var(--text);opacity:.82">例：${esc(x.ex)} ${esc(x.ex_cn || "")}</div>` : ""}
-              <div class="li-colloc">${esc(x.c)}</div>
-            </div>
-            <div class="li-btns" onclick="event.stopPropagation()">
-              <button class="mini-btn" onclick="speakWord('${esc(x.w).replace(/'/g,"\\'")}')">读</button>
-              <button class="mini-btn ${prog.wrong[x.uid]?'starred':''}" onclick="toggleVocabStar('${x.uid}')">${prog.wrong[x.uid]?'已标错':'标错'}</button>
-            </div>
-          </div>`).join("") : `<div style="padding:26px;text-align:center;color:var(--muted)">无匹配词条</div>`}
-      </div>`;
+    const pageItems = show.slice(0, listLimit);
+    const hasMore = show.length > listLimit;
+    const buildListItemsHtml = () => (pageItems.length ? pageItems.map(x => `
+      <div class="list-item ${state.listMasked?'li-masked':''}" onclick="this.classList.toggle('li-masked')">
+        <div class="li-left">
+          <div><span class="li-word">${esc(x.w)}</span><span class="pos-pill sm" style="margin-left:6px">${esc(formatPos(x))}</span><span class="li-meta">#${x.r} · ${esc(x.f)}</span></div>
+          <div class="li-mean">${esc(x.m)}</div>
+          ${x.ex ? `<div class="li-colloc" style="color:var(--text);opacity:.82">例：${esc(x.ex)} ${esc(x.ex_cn || "")}</div>` : ""}
+          ${x.c ? `<div class="li-colloc">${esc(x.c)}</div>` : ""}
+        </div>
+        <div class="li-btns" onclick="event.stopPropagation()">
+          <button class="mini-btn" onclick="speakWord('${esc(x.w).replace(/'/g,"\\'")}')">读</button>
+          <button class="mini-btn ${prog.wrong[x.uid]?'starred':''}" onclick="toggleVocabStar('${x.uid}')">${prog.wrong[x.uid]?'已标错':'标错'}</button>
+        </div>
+      </div>`).join("") + (hasMore ? `
+      <div style="padding:14px;text-align:center">
+        <button class="pill-btn accent" style="padding:8px 18px;font-size:13px" onclick="listLimit+=200;renderCurrentSubject()">
+          已显示 ${pageItems.length} / 共 ${show.length} 词 · 点击加载更多 (+200 词)
+        </button>
+      </div>` : (show.length > 50 ? `<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">已全部显示 共 ${show.length} 词（按真题词频严格降序）</div>` : ""))
+      : `<div style="padding:26px;text-align:center;color:var(--muted)">无匹配词条</div>`);
+
+    const existingInput = st.querySelector(".search-in");
+    const existingWrap = st.querySelector(".list-wrap");
+    if (existingInput && existingWrap && document.activeElement === existingInput) {
+      existingWrap.innerHTML = buildListItemsHtml();
+      const cntEl = st.querySelector(".list-count-pill");
+      if (cntEl) cntEl.textContent = `${show.length} 词`;
+    } else {
+      st.innerHTML = `
+        <div class="list-tools">
+          <input class="search-in" placeholder="搜索英文或中文（共 ${filtered.length} 词）..." value="${esc(listSearch)}" oninput="listSearch=this.value;listLimit=150;renderCurrentSubject()">
+          <span class="badge list-count-pill" style="white-space:nowrap">${show.length} 词</span>
+          <button class="pill-btn" onclick="state.listMasked=!state.listMasked;saveState();renderCurrentSubject()">${state.listMasked?"显示全中文":"开启遮罩"}</button>
+        </div>
+        <div class="list-wrap">${buildListItemsHtml()}</div>`;
+    }
     return;
   }
 
@@ -1566,6 +1615,7 @@ function renderVocabSubject(data) {
   const posTag = formatPos(item);
   const stepsBack = inHistory ? (vocabHistory.length - historyCursor) : 0;
   const kindBadge = inHistory ? `<span class="badge rev">回看上 ${stepsBack} 词</span>`
+                  : item.kind === "all" ? `<span class="badge new">全量降序</span>`
                   : item.kind === "rev" ? `<span class="badge rev">隔天复习</span>`
                   : item.kind === "new" ? `<span class="badge new">今日新词</span>`
                   : item.kind === "poly" ? `<span class="badge rev">熟词僻义</span>`
@@ -1611,7 +1661,7 @@ function renderVocabSubject(data) {
       bodyHtml = `<div class="reveal-box">
         <div class="meaning"><span class="pos-pill sm">${esc(posTag)}</span>${esc(item.m)}</div>
         ${exBlock}
-        <div class="colloc">${esc(item.c)}</div>
+        ${item.c ? `<div class="colloc">${esc(item.c)}</div>` : ""}
       </div>`;
     } else if (cardMode === "brief") {
       bodyHtml = `<div class="brief-box">
