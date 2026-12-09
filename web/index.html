@@ -267,6 +267,34 @@
             <button class="set-pill-btn solid" onclick="applyCustomDaily()">确定</button>
           </div>
         </div>
+        <div class="set-row set-row-col" id="rowBriefReveal">
+          <div class="set-row-top">
+            <div class="set-meta">
+              <div class="set-title">秒懂后释义停留时长</div>
+              <div class="set-sub">设为 0 秒即关闭（直接平滑切下一词），支持 0–5 秒自由调节</div>
+            </div>
+            <span class="set-val-badge" id="lblBriefRevealVal">0.55 秒</span>
+          </div>
+          <div class="set-slider-row">
+            <span class="set-slider-end">0s 关闭</span>
+            <input type="range" class="vol-slider set-range" id="rngBriefReveal" min="0" max="5000" step="50" value="550" oninput="onBriefRevealInput(this.value)" onchange="onBriefRevealCommit(this.value)">
+            <span class="set-slider-end">5.0s</span>
+          </div>
+        </div>
+        <div class="set-row set-row-col" id="rowSlideAnim">
+          <div class="set-row-top">
+            <div class="set-meta">
+              <div class="set-title">卡片滑动切换时长</div>
+              <div class="set-sub">自定义卡片左右平移推入速度（0 秒为无动画瞬切，默认 0.48 秒更舒缓不眼花）</div>
+            </div>
+            <span class="set-val-badge" id="lblSlideAnimVal">0.48 秒</span>
+          </div>
+          <div class="set-slider-row">
+            <span class="set-slider-end">0s 瞬切</span>
+            <input type="range" class="vol-slider set-range" id="rngSlideAnim" min="0" max="1200" step="20" value="480" oninput="onSlideAnimInput(this.value)" onchange="onSlideAnimCommit(this.value)">
+            <span class="set-slider-end">1.2s</span>
+          </div>
+        </div>
         <div class="set-row">
           <div class="set-meta">
             <div class="set-title">按键节奏音效</div>
@@ -277,7 +305,7 @@
         <div class="set-row" id="rowVolKey">
           <div class="set-meta">
             <div class="set-title">音量键单手盲刷</div>
-            <div class="set-sub">下键 1/2/3 标难易 · 上键 1显隐/2上词</div>
+            <div class="set-sub">下键 1/2/3 标难易 · 上键 1显隐/2上词/3下词</div>
           </div>
           <button class="ios-switch on" id="btnVolKey" role="switch" aria-checked="true" onclick="toggleVolKey()"></button>
         </div>

@@ -243,11 +243,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                     volUpTapCount++;
                     mainHandler.removeCallbacks(volUpCommitRunnable);
-                    if (volUpTapCount >= 2) {
-                        // 双击立即触发回看上一词（零延迟，支持连续双击持续上翻）
+                    if (volUpTapCount >= 3) {
+                        // 三击立即触发下翻一词（零延迟！）
                         mainHandler.post(volUpCommitRunnable);
                     } else {
-                        mainHandler.postDelayed(volUpCommitRunnable, 280L);
+                        mainHandler.postDelayed(volUpCommitRunnable, 300L);
                     }
                 }
                 return true;

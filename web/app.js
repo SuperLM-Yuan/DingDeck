@@ -1,4 +1,4 @@
-/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.3 */
+/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.4 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
@@ -194,6 +194,8 @@ let state = {
   layout: { order: "prev-top", dockPos: 38 },
   deskZenLayout: { x: 9, y: 10, w: 82, h: 78 },
   daily: 200,
+  briefRevealMs: 550, // 「秒懂」后简明释义停留时长（0–5000ms，0=关闭直接切词，默认 0.55 秒）
+  slideAnimMs: 480,   // 卡片左右平移推入过渡时长（0–1200ms，0=无动画瞬切，默认 0.48 秒舒缓不眼花）
   autoSpeak: true,
   accent: "en-US",
   listMasked: true,
@@ -325,7 +327,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -436,6 +438,8 @@ function applyVisualPrefs() {
   setSwitchUI("btnHapticTouch", state.hapticTouch !== false);
   setSwitchUI("btnHapticVol", state.hapticVol !== false);
   syncDailySelectUI();
+  syncBriefRevealUI();
+  syncSlideAnimUI();
   document.getElementById("selAccent").value = state.accent || "en-US";
   setSwitchUI("btnAutoSpeak", !!state.autoSpeak);
   syncVolumeUI(state.volume ?? 75);
@@ -668,12 +672,211 @@ function isVocabSubject() {
   return s && s.type === "vocab";
 }
 
+function getBriefRevealMs() {
+  const v = Number(state.briefRevealMs);
+  if (!Number.isFinite(v)) return 550;
+  return Math.max(0, Math.min(5000, Math.round(v / 50) * 50));
+}
+
+function formatBriefRevealLabel(ms) {
+  if (ms <= 0) return "已关闭 (0s)";
+  const sec = (ms / 1000).toFixed(2).replace(/\.?0+$/, "");
+  return `${sec} 秒`;
+}
+
+function syncBriefRevealUI() {
+  const ms = getBriefRevealMs();
+  const rng = document.getElementById("rngBriefReveal");
+  const lbl = document.getElementById("lblBriefRevealVal");
+  if (rng) {
+    rng.value = String(ms);
+    rng.style.setProperty("--vol-pct", ((ms / 5000) * 100).toFixed(1) + "%");
+  }
+  if (lbl) lbl.textContent = formatBriefRevealLabel(ms);
+}
+
+function onBriefRevealInput(val) {
+  const ms = Math.max(0, Math.min(5000, Math.round(Number(val) / 50) * 50));
+  state.briefRevealMs = ms;
+  syncBriefRevealUI();
+}
+
+function onBriefRevealCommit(val) {
+  onBriefRevealInput(val);
+  saveState();
+  showKeyToast(state.briefRevealMs === 0 ? "已关闭秒懂后释义停留（直接切下一词）" : `秒懂后释义停留：${formatBriefRevealLabel(state.briefRevealMs)}`, "ok");
+}
+
+function getSlideAnimMs() {
+  const v = Number(state.slideAnimMs);
+  if (!Number.isFinite(v)) return 480;
+  return Math.max(0, Math.min(1200, Math.round(v / 20) * 20));
+}
+
+function formatSlideAnimLabel(ms) {
+  if (ms <= 0) return "已关闭 (瞬切)";
+  const sec = (ms / 1000).toFixed(2).replace(/\.?0+$/, "");
+  return `${sec} 秒`;
+}
+
+function syncSlideAnimUI() {
+  const ms = getSlideAnimMs();
+  const rng = document.getElementById("rngSlideAnim");
+  const lbl = document.getElementById("lblSlideAnimVal");
+  if (rng) {
+    rng.value = String(ms);
+    rng.style.setProperty("--vol-pct", ((ms / 1200) * 100).toFixed(1) + "%");
+  }
+  if (lbl) lbl.textContent = formatSlideAnimLabel(ms);
+}
+
+function onSlideAnimInput(val) {
+  const ms = Math.max(0, Math.min(1200, Math.round(Number(val) / 20) * 20));
+  state.slideAnimMs = ms;
+  syncSlideAnimUI();
+}
+
+function onSlideAnimCommit(val) {
+  onSlideAnimInput(val);
+  saveState();
+  showKeyToast(state.slideAnimMs === 0 ? "已关闭卡片滑动动画（瞬切）" : `卡片滑动切换时长：${formatSlideAnimLabel(state.slideAnimMs)}`, "ok");
+}
+
+let activePptGhost = null;
+let activePptInEl = null;
+let activePptTimer = null;
+let pptSlideSeq = 0;
+
+function isDesktopZenWholeCard() {
+  return window.innerWidth >= 960
+    && document.body.classList.contains("desk-zen")
+    && !document.body.classList.contains("desk-zen-pre")
+    && !deskLayoutEditMode;
+}
+
+function cleanupPptGhost() {
+  clearTimeout(activePptTimer);
+  activePptTimer = null;
+  if (activePptGhost && activePptGhost.parentNode) {
+    activePptGhost.parentNode.removeChild(activePptGhost);
+  }
+  activePptGhost = null;
+  if (activePptInEl) {
+    activePptInEl.classList.remove("ppt-slide-active");
+    activePptInEl.style.transition = "";
+    activePptInEl.style.transform = "";
+    activePptInEl = null;
+  }
+}
+
+function capturePptOutgoingGhost(direction = "next") {
+  cleanupPptGhost();
+  // 用户将滑动时长设为 0 秒时直接无动画瞬切
+  if (getSlideAnimMs() <= 0) return null;
+  // 首次触发桌面端专注展开动画时避免与水平推入抢夺几何过渡
+  if (document.body.classList.contains("desk-zen-pre") || document.body.classList.contains("desk-zen-animating") || document.body.classList.contains("desk-zen-exiting")) {
+    return null;
+  }
+  const ui = state.vocabUI && state.vocabUI[state.subject];
+  if (!isVocabSubject() || !ui || ui.mode !== "card") return null;
+  const st = document.getElementById("stage");
+  const cardEl = document.getElementById("vocabCardEl");
+  if (!st || !cardEl) return null;
+
+  const useWholeStage = isDesktopZenWholeCard() && st.classList.contains("imm-desk-vocab-stage");
+  const sourceEl = useWholeStage ? st : cardEl;
+  const r = sourceEl.getBoundingClientRect();
+  if (r.width < 20 || r.height < 20) return null;
+
+  const ghost = sourceEl.cloneNode(true);
+  ghost.removeAttribute("id");
+  ghost.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+  ghost.classList.remove("anim-from-left", "anim-from-right", "anim-next-in-right", "ppt-slide-active");
+  ghost.classList.add("ppt-slide-ghost");
+
+  let outX = 0, inStartX = 0;
+  if (useWholeStage) {
+    const vw = window.innerWidth;
+    ghost.style.position = "fixed";
+    ghost.style.left = r.left + "px";
+    ghost.style.top = r.top + "px";
+    ghost.style.width = r.width + "px";
+    ghost.style.height = r.height + "px";
+    ghost.style.zIndex = "26";
+    ghost.style.transition = "none";
+    ghost.style.transform = "translate3d(0, 0, 0)";
+    document.body.appendChild(ghost);
+    if (direction === "next") {
+      outX = -(Math.ceil(r.right) + 48);
+      inStartX = Math.ceil(vw - r.left) + 48;
+    } else {
+      outX = Math.ceil(vw - r.left) + 48;
+      inStartX = -(Math.ceil(r.right) + 48);
+    }
+  } else {
+    const scrollEl = document.querySelector(".stage-scroll");
+    if (!scrollEl) return null;
+    const cRect = scrollEl.getBoundingClientRect();
+    ghost.style.position = "absolute";
+    ghost.style.left = (r.left - cRect.left + scrollEl.scrollLeft) + "px";
+    ghost.style.top = (r.top - cRect.top + scrollEl.scrollTop) + "px";
+    ghost.style.width = r.width + "px";
+    ghost.style.height = r.height + "px";
+    ghost.style.zIndex = "30";
+    ghost.style.transition = "none";
+    ghost.style.transform = "translate3d(0, 0, 0)";
+    scrollEl.appendChild(ghost);
+    const dist = Math.ceil(cRect.width) + 48;
+    if (direction === "next") {
+      outX = -dist;
+      inStartX = dist;
+    } else {
+      outX = dist;
+      inStartX = -dist;
+    }
+  }
+  activePptGhost = ghost;
+  return { ghost, useWholeStage, outX, inStartX, seq: ++pptSlideSeq };
+}
+
+function animatePptPush(snap) {
+  if (!snap || snap.seq !== pptSlideSeq) return;
+  const durMs = getSlideAnimMs();
+  if (durMs <= 0) { cleanupPptGhost(); return; }
+  const inEl = snap.useWholeStage ? document.getElementById("stage") : document.getElementById("vocabCardEl");
+  if (inEl) {
+    activePptInEl = inEl;
+    inEl.classList.add("ppt-slide-active");
+    inEl.style.transition = "none";
+    inEl.style.transform = `translate3d(${snap.inStartX}px, 0, 0)`;
+    void inEl.offsetWidth;
+  }
+  void snap.ghost.offsetWidth;
+  const curve = `transform ${durMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+  requestAnimationFrame(() => {
+    if (snap.seq !== pptSlideSeq) return;
+    snap.ghost.style.transition = curve;
+    snap.ghost.style.transform = `translate3d(${snap.outX}px, 0, 0)`;
+    if (inEl) {
+      inEl.style.transition = curve;
+      inEl.style.transform = "translate3d(0, 0, 0)";
+    }
+    activePptTimer = setTimeout(() => {
+      if (snap.seq !== pptSlideSeq) return;
+      cleanupPptGhost();
+    }, durMs + 30);
+  });
+}
+
 function flushPendingVocabCommit() {
   if (pendingCommit) {
     clearTimeout(pendingCommit.timer);
     const lv = pendingCommit.level;
+    const src = pendingCommit.source || "touch";
     pendingCommit = null;
-    commitVocabCardNow(lv, true);
+    const snap = capturePptOutgoingGhost("next");
+    commitVocabCardNow(lv, true, src);
+    if (snap) animatePptPush(snap);
   }
 }
 
@@ -733,7 +936,7 @@ window.__onVolumeDownTap = function (count) {
   }
 };
 
-// 音量上键：单击=显/隐释义来回切换，每双击一次=往回上翻一词！
+// 音量上键：单击=显/隐释义来回切换，双击=往回上翻一词，三击=往下翻一词！
 window.__onVolumeUpTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
@@ -741,9 +944,10 @@ window.__onVolumeUpTap = function (count) {
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
     const curItem = historyCursor >= 0 ? vocabHistory[historyCursor]?.item : queue[0];
     if (!curItem) return;
-    if (c >= 2) {
+    if (c >= 3) {
+      goHistoryForward("vol");
+    } else if (c === 2) {
       goHistoryBack("vol");
-      showKeyToast("← 上翻一词", "");
     } else {
       if (cardMode === "full") {
         cardMode = historyCursor >= 0 ? "brief" : "hidden";
@@ -878,8 +1082,9 @@ function prepareVocabQuizOpts(data) {
 
 function onVocabCardTap() {
   if (cardSwipeDidMove) { cardSwipeDidMove = false; return; }
-  // 如果正处在按键短暂回显倒计时里，点击卡片改为停留在详细模式方便细看！
+  // 如果正处在秒懂简明释义停留期，点击卡片立刻暂停切词并展开例句详情方便核对！
   if (pendingCommit) {
+    if (pendingCommit.phase === "slide") return;
     clearTimeout(pendingCommit.timer);
     pendingCommit = null;
     cardMode = "full";
@@ -923,11 +1128,14 @@ function goHistoryBack(source = "touch") {
     showKeyToast("已经翻到最早刷过的一词啦", "");
     return;
   }
+  const snap = capturePptOutgoingGhost("prev");
   cardMode = "brief"; // 默认只显示单词下方简明中文，卡片高度稳定不跳动！
-  cardEnterAnim = "anim-from-left"; // 上一词从屏幕左边滑入！
+  cardEnterAnim = (snap || getSlideAnimMs() <= 0) ? "" : "anim-from-left";
   playSfx("flip");
   haptic("flip", source);
+  if (source === "vol") showKeyToast("← 上翻一词", "");
   renderCurrentSubject();
+  if (snap) animatePptPush(snap);
 }
 
 function goHistoryForward(source = "touch") {
@@ -936,27 +1144,33 @@ function goHistoryForward(source = "touch") {
     showKeyToast(ANDROID_MODE ? "已在最新待刷词" : "已在最新待刷词 · 按 Q/W/E 标难易切下一词", "");
     return;
   }
-  if (historyCursor < vocabHistory.length - 1) {
+  const snap = capturePptOutgoingGhost("next");
+  const returnedToLatest = (historyCursor >= vocabHistory.length - 1);
+  if (!returnedToLatest) {
     historyCursor++;
     cardMode = "brief";
   } else {
     historyCursor = -1;
     cardMode = "hidden";
   }
-  cardEnterAnim = "anim-from-right"; // 下一词/当前词从屏幕右边滑入！
+  cardEnterAnim = (snap || getSlideAnimMs() <= 0) ? "" : "anim-from-right";
   playSfx("flip");
   haptic("flip", source);
+  if (source === "vol") showKeyToast(returnedToLatest ? "⏭ 已回到最新词" : "→ 下翻一词", returnedToLatest ? "ok" : "");
   renderCurrentSubject();
+  if (snap) animatePptPush(snap);
 }
 
 function exitHistoryMode() {
   if (historyCursor < 0) return;
+  const snap = capturePptOutgoingGhost("next");
   historyCursor = -1;
   cardMode = "hidden";
-  cardEnterAnim = "anim-from-right";
+  cardEnterAnim = (snap || getSlideAnimMs() <= 0) ? "" : "anim-from-right";
   playSfx("flip");
   showKeyToast(queue.length ? "⏭ 已回到最新词" : "⏭ 已返回通关页", "ok");
   renderCurrentSubject();
+  if (snap) animatePptPush(snap);
 }
 
 function jumpToHistory(idx) {
@@ -1291,13 +1505,24 @@ function rerateHistoryCard(newLevel, source = "touch") {
   renderCurrentSubject();
 }
 
+function transitionToNextVocabCard(level, silent, source = "touch") {
+  if (!silent) {
+    playSfx(level);
+    haptic(level, source);
+  }
+  const snap = capturePptOutgoingGhost("next");
+  cardEnterAnim = "";
+  commitVocabCardNow(level, true, source);
+  if (snap) animatePptPush(snap);
+}
+
 function confirmWaitingNext(source = "touch") {
   if (!waitingNext) return;
   const lv = waitingNext.level;
   waitingNext = null;
   playSfx("flip");
   haptic("flip", source);
-  commitVocabCardNow(lv, true, source);
+  transitionToNextVocabCard(lv, true, source);
 }
 
 function markVocabCard(level, silent, skipFlash, source = "touch") {
@@ -1308,7 +1533,7 @@ function markVocabCard(level, silent, skipFlash, source = "touch") {
     rerateHistoryCard(level, source);
     return;
   }
-  // 如果上一张秒懂词还处在短暂释义展示中，立即先提交上一张再处理新操作
+  // 如果上一张秒懂词还处在简明释义停留中，立即先提交上一张再处理新操作
   flushPendingVocabCommit();
   if (!queue.length) return;
   const ui = state.vocabUI[state.subject];
@@ -1325,8 +1550,9 @@ function markVocabCard(level, silent, skipFlash, source = "touch") {
     return;
   }
 
-  // 【秒懂】：未翻面时先以简明中文轻闪 380ms（卡片高度不跳动）再丝滑切到下一词！
-  if (!skipFlash && ui.mode === "card" && cardMode === "hidden") {
+  // 【秒懂】：按用户设置的停留时长（默认 0.55 秒；0 秒则关闭）先展示简明中文，再以 PPT 平滑推入滑出切下一词！
+  const briefMs = getBriefRevealMs();
+  if (!skipFlash && ui.mode === "card" && cardMode === "hidden" && briefMs > 0) {
     if (!silent) {
       playSfx(level);
       haptic(level, source);
@@ -1335,11 +1561,17 @@ function markVocabCard(level, silent, skipFlash, source = "touch") {
     renderCurrentSubject();
     pendingCommit = {
       level,
+      source,
+      phase: "brief",
       timer: setTimeout(() => {
         pendingCommit = null;
-        commitVocabCardNow(level, true, source);
-      }, 380),
+        transitionToNextVocabCard(level, true, source);
+      }, briefMs),
     };
+    return;
+  }
+  if (!skipFlash && ui.mode === "card") {
+    transitionToNextVocabCard(level, silent, source);
     return;
   }
   commitVocabCardNow(level, silent, source);
@@ -1537,6 +1769,7 @@ function nextAfterObjective(wasWrong) {
 function rebuildCurrentQueue(resetDone) {
   const data = DATA_CACHE[state.subject];
   if (!data) return;
+  cleanupPptGhost();
   flushPendingVocabCommit();
   waitingNext = null; activeReadingPaper = null;
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
@@ -1858,6 +2091,7 @@ function renderVocabSubject(data) {
       </button>` : "";
 
     st.innerHTML = `
+      <div class="zen-top-spacer"></div>
       <div class="card imm-vocab-card ${inHistory ? 'history-card' : ''} ${enterCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
         <div>
           <div class="card-top">${kindBadge}<span class="imm-scene-tag" id="immSceneCaption">SCENE</span>${rankBadge}</div>
@@ -1873,7 +2107,7 @@ function renderVocabSubject(data) {
       ${dockBlock}
       ${backLatestHtml}
       <div class="vol-hint-bar">${ANDROID_MODE && state.volKey
-        ? (inHistory ? "回看修改中：音量下键 1/2/3 改选 · 双击上键继续上翻 · 点上方「回到最新词」秒回" : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1显隐 · 2上词")
+        ? (inHistory ? "回看中：下键1/2/3改选 · 上键2上词/3下词 · 或点上方「回到最新词」" : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1显隐 · 2上词 · 3下词")
         : (inHistory ? "回看修改中：Q/W/E 改选 · A/D 上下翻词 · G 回到最新词 · S/空格显隐" : "🎮 Q不认识 · W模糊 · E秒懂 ｜ A/D上下翻词 · S/空格显隐 · R读词 · F读例句 · Z撤回")}</div>
       <div class="dock-spacer-bot"></div>
       ${prevBlock}`;
@@ -2074,6 +2308,7 @@ function toggleOnlineCustomBg() {
   showKeyToast(state.onlineCustomBg ? "自定义词库未命中时将自动联网补图" : "已关闭自定义词库联网补图（纯离线）", "");
 }
 function clearZenStageInline() {
+  cleanupPptGhost();
   const st = document.getElementById("stage");
   if (st) {
     st.style.transition = "";
@@ -2085,6 +2320,22 @@ function clearZenStageInline() {
   document.body.classList.remove("desk-zen-pre", "desk-zen-animating", "desk-zen-exiting", "desk-zen-exiting-start", "no-zen-trans");
 }
 
+function getMobileZenBars() {
+  return [
+    document.querySelector(".header.mobile-only"),
+    document.getElementById("subToolbar"),
+    document.getElementById("progWrap"),
+    document.querySelector(".bottom-carousel-wrap"),
+  ].filter(Boolean);
+}
+
+function clearMobileZenBarInline() {
+  getMobileZenBars().forEach(el => {
+    el.style.maxHeight = "";
+    el.style.transition = "";
+  });
+}
+
 function triggerDesktopZenIfEnabled() {
   if (state.autoFocusMode === false) return;
   if (layoutEditMode || deskLayoutEditMode) return;
@@ -2092,9 +2343,28 @@ function triggerDesktopZenIfEnabled() {
   if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
   if (document.body.classList.contains("desk-zen")) return;
 
-  // Mobile (< 960px): smooth CSS max-height & padding collapse (already buttery!)
+  // Mobile (< 960px): Exact-height bar pinning + 2-frame desk-zen-pre synchronization so ALL bars, spacers & card scale glide in 100% lockstep with ZERO jitter!
   if (window.innerWidth < 960) {
-    document.body.classList.add("desk-zen");
+    const mySeq = ++zenAnimSeq;
+    clearTimeout(zenAnimTimer);
+    const bars = getMobileZenBars();
+    bars.forEach(el => {
+      el.style.transition = "none";
+      el.style.maxHeight = el.scrollHeight + "px";
+    });
+    document.body.classList.add("desk-zen", "desk-zen-pre");
+    requestAnimationFrame(() => {
+      if (mySeq !== zenAnimSeq) return;
+      bars.forEach(el => { void el.offsetHeight; el.style.transition = ""; });
+      requestAnimationFrame(() => {
+        if (mySeq !== zenAnimSeq) return;
+        document.body.classList.remove("desk-zen-pre");
+        zenAnimTimer = setTimeout(() => {
+          if (mySeq !== zenAnimSeq) return;
+          clearMobileZenBarInline();
+        }, 420);
+      });
+    });
     return;
   }
 
@@ -2138,11 +2408,35 @@ function triggerDesktopZenIfEnabled() {
 }
 
 function exitDesktopZen() {
+  cleanupPptGhost();
   if (deskLayoutEditMode) finishDeskLayoutEdit();
   if (!document.body.classList.contains("desk-zen")) return;
 
   if (window.innerWidth < 960) {
-    document.body.classList.remove("desk-zen");
+    const mySeq = ++zenAnimSeq;
+    clearTimeout(zenAnimTimer);
+    const bars = getMobileZenBars();
+    // Synchronously measure each bar's exact natural height without flashing, then smoothly expand 0 -> exact px!
+    document.body.classList.add("no-zen-trans");
+    document.body.classList.remove("desk-zen", "desk-zen-pre");
+    const heights = bars.map(el => {
+      el.style.maxHeight = "none";
+      const h = el.scrollHeight;
+      el.style.maxHeight = "0px";
+      return h;
+    });
+    document.body.classList.add("desk-zen");
+    bars.forEach(el => { void el.offsetHeight; });
+    document.body.classList.remove("no-zen-trans");
+    requestAnimationFrame(() => {
+      if (mySeq !== zenAnimSeq) return;
+      document.body.classList.remove("desk-zen", "desk-zen-pre");
+      bars.forEach((el, idx) => { el.style.maxHeight = heights[idx] + "px"; });
+      zenAnimTimer = setTimeout(() => {
+        if (mySeq !== zenAnimSeq) return;
+        clearMobileZenBarInline();
+      }, 420);
+    });
     return;
   }
 

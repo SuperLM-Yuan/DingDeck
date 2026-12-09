@@ -99,7 +99,7 @@ function getOnboardingSteps() {
       radius: 20,
       ico: "👆",
       title: "第一步：轻点翻面 & 音量上键控释义",
-      desc: "轻点卡片即可展开/隐藏释义与例句；也支持手机侧面【音量上键】（单击显/隐释义 · 每双击一次上翻一词），或卡片向右滑回看改选！",
+      desc: "轻点卡片即可展开/隐藏释义与例句；也支持手机侧面【音量上键】（单击显/隐释义 · 双击上翻一词 · 三击下翻一词），或卡片向右滑回看改选！",
       actionTip: "👉 请轻点高亮卡片，或按一下手机【音量上键】",
       passText: "✓ 翻牌手感已解锁！正在移向下一教学点…",
       actions: ["click_target", "vol_up"],
@@ -193,8 +193,10 @@ async function startOnboardingGuide(isReplay = false) {
   const ov = document.getElementById("onboardingOverlay");
   const spot = document.getElementById("obSpotlight");
   const pop = document.getElementById("onboardingCard");
+  const shields = ["obShieldTop", "obShieldBottom", "obShieldLeft", "obShieldRight"].map(id => document.getElementById(id)).filter(Boolean);
   if (spot) spot.classList.add("no-anim");
   if (pop) pop.classList.add("no-anim");
+  shields.forEach(s => s.classList.add("no-anim"));
   if (ov) {
     ov.classList.add("open");
     ov.setAttribute("aria-hidden", "false");
@@ -203,6 +205,7 @@ async function startOnboardingGuide(isReplay = false) {
   setTimeout(() => {
     if (spot) spot.classList.remove("no-anim");
     if (pop) pop.classList.remove("no-anim");
+    shields.forEach(s => s.classList.remove("no-anim"));
   }, 60);
 }
 
@@ -211,6 +214,8 @@ function finishOnboardingGuide() {
   obCurrentTargetEl = null;
   clearTimeout(obAutoNextTimer);
   const ov = document.getElementById("onboardingOverlay");
+  const spot = document.getElementById("obSpotlight");
+  if (spot) spot.classList.remove("pulse", "success");
   if (ov) {
     ov.classList.remove("open");
     ov.setAttribute("aria-hidden", "true");
@@ -293,11 +298,11 @@ function positionSpotlightAndPopover(step) {
     spot.classList.toggle("pulse", !obActionPassed);
     spot.classList.toggle("success", obActionPassed);
 
-    // 4 transparent click-shields around cutout: block stray clicks outside while allowing clicks INSIDE cutout!
-    if (sTop) Object.assign(sTop.style, { top: "0px", left: "0px", width: vw + "px", height: Math.max(0, rect.top) + "px" });
-    if (sBot) Object.assign(sBot.style, { top: rect.bottom + "px", left: "0px", width: vw + "px", height: Math.max(0, vh - rect.bottom) + "px" });
-    if (sLeft) Object.assign(sLeft.style, { top: rect.top + "px", left: "0px", width: Math.max(0, rect.left) + "px", height: rect.height + "px" });
-    if (sRight) Object.assign(sRight.style, { top: rect.top + "px", left: rect.right + "px", width: Math.max(0, vw - rect.right) + "px", height: rect.height + "px" });
+    // 4 GPU-safe dimmed shields around cutout: dim outside & block stray clicks while allowing clicks INSIDE cutout!
+    if (sTop) Object.assign(sTop.style, { display: "block", top: "0px", left: "0px", width: vw + "px", height: Math.max(0, Math.round(rect.top)) + "px" });
+    if (sBot) Object.assign(sBot.style, { display: "block", top: Math.round(rect.bottom) + "px", left: "0px", width: vw + "px", height: Math.max(0, Math.round(vh - rect.bottom)) + "px" });
+    if (sLeft) Object.assign(sLeft.style, { display: "block", top: Math.round(rect.top) + "px", left: "0px", width: Math.max(0, Math.round(rect.left)) + "px", height: Math.max(0, Math.round(rect.bottom) - Math.round(rect.top)) + "px" });
+    if (sRight) Object.assign(sRight.style, { display: "block", top: Math.round(rect.top) + "px", left: Math.round(rect.right) + "px", width: Math.max(0, Math.round(vw - rect.right)) + "px", height: Math.max(0, Math.round(rect.bottom) - Math.round(rect.top)) + "px" });
 
     // Smart popover placement beside the spotlight without clipping off-screen!
     const popW = pop.offsetWidth || Math.min(350, vw - 28);
@@ -339,6 +344,8 @@ function positionSpotlightAndPopover(step) {
   } else {
     // Fallback center card if element isn't rendered
     spot.style.display = "none";
+    if (sTop) Object.assign(sTop.style, { display: "block", top: "0px", left: "0px", width: vw + "px", height: vh + "px" });
+    [sBot, sLeft, sRight].forEach(s => { if (s) s.style.display = "none"; });
     const popW = pop.offsetWidth || 340;
     const popH = pop.offsetHeight || 220;
     pop.style.top = Math.max(16, (vh - popH) / 2) + "px";

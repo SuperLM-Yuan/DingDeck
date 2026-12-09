@@ -157,6 +157,9 @@ function applyRemoteStateSafely(remoteState) {
     volKey: state.volKey,
     volume: state.volume,
     layout: state.layout ? Object.assign({}, state.layout) : undefined,
+    deskZenLayout: state.deskZenLayout ? Object.assign({}, state.deskZenLayout) : undefined,
+    briefRevealMs: state.briefRevealMs,
+    slideAnimMs: state.slideAnimMs,
     onlineCustomBg: state.onlineCustomBg,
   };
 
