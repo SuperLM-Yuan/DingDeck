@@ -1,15 +1,21 @@
-/* DingDeck (叮卡) — Interactive Spotlight Coach-Mark Onboarding Tour (Desktop & Android)
- * - Highlights real UI controls with a glowing cutout spotlight ring (box-shadow dimmer)
- * - Smoothly glides the spotlight frame & smart popover to the next teaching target
- * - Responds to real clicks on the highlighted control AND real keyboard / Volume keys!
+/* DingDeck (叮卡·全科词题速刷台) — Live-Reaction Interactive Spotlight Onboarding Tour (v2.4.0)
+ * - Seamless single-layer SVG cutout mask (ZERO 1px horizontal white seam & ZERO 9999px GPU overflow!)
+ * - Concise, step-focused copy across Desktop & Mobile (zero walls of text, zero premature spoilers)
+ * - On Mobile, cleanly hides the popover during live card demos so the user sees the full card unobstructed!
  */
 const ONBOARDING_KEY = "dingdeck_onboarding_done_v2";
 
 let obActive = false;
 let obStepIdx = 0;
 let obActionPassed = false;
+let obPreviewing = false;
 let obAutoNextTimer = null;
+let obPreviewTimer = null;
+let obPreviewCleanup = null;
 let obCurrentTargetEl = null;
+let obMaskAnimRaf = 0;
+let obMaskCur = { x: 0, y: 0, w: 0, h: 0, r: 16 };
+let obMaskHasInit = false;
 
 function isDesktopOnboarding() {
   return !ANDROID_MODE && window.innerWidth >= 960;
@@ -24,38 +30,92 @@ function getOnboardingSteps() {
         pad: 6,
         radius: 24,
         ico: "🃏",
-        title: "第一步：轻点卡片或按 S / 空格翻面",
-        desc: "这是主刷词闪卡区。轻点卡片或按下键盘【S】/【空格 Space】，即可展开精准中文释义、考场例句与高频搭配。",
-        actionTip: "👉 请直接点击上方高亮卡片，或按一下键盘【S】/【空格】试一试",
-        passText: "✓ 很棒！卡片翻面已掌握，正在丝滑移向下一教学点…",
+        title: "轻点翻面 & 快捷键显隐",
+        desc: "轻点词卡或按【S / 空格】显示或隐藏释义与例句；按【R】读单词、【F】读例句。",
+        actionTip: "👉 点击词卡，或按【S / 空格】试一试",
+        passText: "✓ 已展开释义与例句！正在进入下一步…",
         actions: ["click_target", "key_space"],
-        sfx: "flip",
+        runLive: () => {
+          if (typeof cardMode !== "undefined" && cardMode !== "full") {
+            cardMode = "full";
+            playSfx("flip");
+            renderCurrentSubject();
+          }
+          if (typeof queue !== "undefined" && queue[0]) speakWord(queue[0].w);
+        },
+        holdMs: 1350,
       },
       {
         selector: ".btn-ok",
         accent: "#22C55E",
         pad: 6,
         radius: 17,
-        ico: "⚡",
-        title: "第二步：左手 Q / W / E 电竞手感秒刷",
-        desc: "像打游戏一样左手盲刷：按【E】（或 3）秒懂过关；【W】（或 2）标模糊（9张后再测）；【Q】（或 1）标不认识（4张后回炉进错词本）。",
-        actionTip: "👉 请直接点击绿框内的【秒懂】，或按一下键盘【E】/【3】",
-        passText: "✓ 叮！盲刷节奏满分！正在移向下一教学点…",
+        ico: "🎮",
+        title: "左手 Q / W / E 电竞盲刷",
+        desc: "左手盲刷（兼容 1/2/3）：【Q】不认识、【W】模糊、【E】秒懂过关；正式开刷自动进入专注模式（Esc 展开）。",
+        actionTip: "👉 点击【秒懂】或按【E / 3】体验真实滑切",
+        passText: "✓ 叮！高光已聚焦词卡，请看释义停留与平滑翻页",
         actions: ["click_target", "key_3"],
-        sfx: "ok",
+        afterSelector: "#vocabCardEl",
+        afterRadius: 22,
+        runLive: () => {
+          if (typeof cardMode !== "undefined") cardMode = "hidden";
+          if (typeof markVocabCard === "function") markVocabCard("ok", false, false, "touch");
+        },
+        holdMs: 1850,
       },
       {
         selector: "#deskHistoryCard",
         accent: "#F59E0B",
         pad: 6,
         radius: 16,
-        ico: "↺",
-        title: "第三步：A / D 上下翻词 · G 回最新词",
-        desc: "每刷过一个词都会永久记录！按【A / ←】随时上翻已刷历史词改选，按【D / →】向新词翻进，按【G】一键回到最新词；【R】读词、【F】读例句。",
-        actionTip: "👉 按一下键盘【A】或【←】方向键，或点下方「下一步」继续",
-        passText: "✓ 已触发回看快捷键！正在移向下一教学点…",
-        actions: ["key_left"],
-        sfx: "flip",
+        ico: "⏪",
+        title: "A / D 上下翻词 & 回到最新词",
+        desc: "已刷历史跨重启永久保存：【A / ←】上翻回看改选，【D / →】下翻，【G】一键回到最新词，【Z】撤回。",
+        actionTip: "👉 按【A / ←】或点击右侧足迹回看上词",
+        passText: "✓ 已翻回上一词！下方可一键「回到最新词」",
+        actions: ["click_target", "key_left"],
+        afterSelector: "#stage",
+        afterRadius: 22,
+        runLive: () => {
+          if (typeof flushPendingVocabCommit === "function") flushPendingVocabCommit();
+          if (typeof goHistoryBack === "function") goHistoryBack("touch");
+        },
+        onLeave: () => {
+          if (typeof historyCursor !== "undefined" && historyCursor >= 0) {
+            historyCursor = -1;
+            cardMode = "hidden";
+            renderCurrentSubject();
+          }
+        },
+        holdMs: 1850,
+      },
+      {
+        selector: "#deskTopRight",
+        accent: "#0EA5E9",
+        pad: 6,
+        radius: 12,
+        ico: "📋",
+        title: "四模式 & 词表排序同步",
+        desc: "随时切换刷卡、四选一、扫词表与阅读卷；扫词表切换「降序 / 升序 / 乱序」同步生效于刷卡和四选一。",
+        actionTip: "👉 点击高亮区，预览扫词表与排序",
+        actions: ["click_target"],
+        preview: {
+          banner: "✨ 扫词表：降序 / 升序 / 乱序全同步",
+          durationMs: 2600,
+          open: () => {
+            if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+              state.vocabUI[state.subject].mode = "list";
+              renderCurrentSubject();
+            }
+          },
+          close: () => {
+            if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+              state.vocabUI[state.subject].mode = "card";
+              renderCurrentSubject();
+            }
+          },
+        },
       },
       {
         selector: ".sb-section-row",
@@ -63,9 +123,16 @@ function getOnboardingSteps() {
         pad: 6,
         radius: 12,
         ico: "⬇️",
-        title: "第四步：官方下载中心 & AI 录词",
-        desc: "点「⬇ 下载中心」可一键下载官方自带独立一词一图的新词库与高清视觉包；点「＋ 导入」可用 AI 一键把你的词表转成叮卡词库。",
-        actions: [],
+        title: "官方下载中心 & AI 录词",
+        desc: "点「下载中心」获取一词一图词库与视觉包，点「导入」用 AI 指令一键导入自定义词表。",
+        actionTip: "👉 点击高亮区，预览下载中心",
+        actions: ["click_target"],
+        preview: {
+          banner: "✨ 官方下载中心：一词一图词库与视觉包",
+          durationMs: 2800,
+          open: () => { if (typeof openAllDecksModal === "function") openAllDecksModal("store"); },
+          close: () => { if (typeof closeAllDecksModal === "function") closeAllDecksModal(); },
+        },
       },
       {
         selector: "#deskBtnLan",
@@ -73,24 +140,38 @@ function getOnboardingSteps() {
         pad: 6,
         radius: 12,
         ico: "☁️",
-        title: "第五步：同 Wi-Fi 免网页直连 & 云同步",
-        desc: "手机 App 同 Wi-Fi 下可自动发现电脑后台直连同步（无需开手机浏览器），也可登录自建云账号跨网实时同步，断网时也会静默保存本地存档。",
-        actions: [],
+        title: "云账号 & 局域网免网页直连",
+        desc: "支持同 Wi-Fi 自动发现手机免网页直连，或登录云账号跨网实时同步，断网静默保底本地存档。",
+        actionTip: "👉 点击高亮区，预览多端同步",
+        actions: ["click_target"],
+        preview: {
+          banner: "✨ 多端同步中心：云账号 & 局域网直连",
+          durationMs: 2500,
+          open: () => { if (typeof openSyncModal === "function") openSyncModal(); },
+          close: () => { if (typeof closeSyncModal === "function") closeSyncModal(); },
+        },
       },
       {
         selector: "#deskBtnSettings",
         accent: "#FB923C",
         pad: 6,
         radius: 12,
-        ico: "🎬",
-        title: "第六步：电影沉浸模式与个性化设置",
-        desc: "在这里切换「电影沉浸风（视觉记忆）」、调整每日新词量、查看头像右下角红/黄/绿同步健康点，随时可重温本交互教程！",
-        actions: [],
+        ico: "⚙️",
+        title: "设置中心 · 沉浸与动效定制",
+        desc: "切换电影沉浸风、拖拽专注区位置大小、选择整卡/文字滑切、调节停留与滑速、按需开关防卡顿动效。",
+        actionTip: "👉 点击「设置」，预览个性化面板",
+        actions: ["click_target"],
+        preview: {
+          banner: "✨ 设置中心：沉浸 · 专注区 · 动效定制",
+          durationMs: 2600,
+          open: () => { if (typeof openSettings === "function") openSettings(); },
+          close: () => { if (typeof closeSettings === "function") closeSettings(); },
+        },
       },
     ];
   }
 
-  // Mobile / Android interactive spotlight tour
+  // Mobile / Android concise 7-step tour (hides popover during live card demos so the phone screen stays 100% clear!)
   return [
     {
       selector: "#vocabCardEl",
@@ -98,12 +179,22 @@ function getOnboardingSteps() {
       pad: 5,
       radius: 20,
       ico: "👆",
-      title: "第一步：轻点翻面 & 音量上键控释义",
-      desc: "轻点卡片即可展开/隐藏释义与例句；也支持手机侧面【音量上键】（单击显/隐释义 · 双击上翻一词 · 三击下翻一词），或卡片向右滑回看改选！",
-      actionTip: "👉 请轻点高亮卡片，或按一下手机【音量上键】",
-      passText: "✓ 翻牌手感已解锁！正在移向下一教学点…",
-      actions: ["click_target", "vol_up"],
-      sfx: "flip",
+      title: "轻点翻面 & 音量上键控制",
+      desc: "轻点词卡或单击【音量上键】，即可显示或隐藏中文释义与例句。",
+      actionTip: "👉 轻点词卡，或按 1 下【音量上键】",
+      actions: ["click_target", "vol_up_1"],
+      hidePopOnDemo: true,
+      demoToast: "✓ 已展开释义与例句",
+      runLive: (src) => {
+        if (typeof cardMode !== "undefined" && cardMode !== "full") {
+          cardMode = "full";
+          playSfx("flip");
+          haptic("flip", src || "touch");
+          renderCurrentSubject();
+        }
+        if (typeof queue !== "undefined" && queue[0]) speakWord(queue[0].w);
+      },
+      holdMs: 1450,
     },
     {
       selector: ".btn-ok",
@@ -111,12 +202,73 @@ function getOnboardingSteps() {
       pad: 6,
       radius: 16,
       ico: "🔊",
-      title: "第二步：音量下键单手盲刷「秒懂」",
-      desc: "通勤排队不用盯按钮！按侧面【音量下键】1击=秒懂过关、2击=模糊常驻、3击=不认识回炉；当然也可以直接点绿框内的【秒懂】。",
-      actionTip: "👉 请按一下手机【音量下键】，或直接点击绿框内的【秒懂】",
-      passText: "✓ 叮！你已掌握单手盲刷核心节奏！",
-      actions: ["click_target", "vol_down"],
-      sfx: "ok",
+      title: "音量下键盲刷 & 分级震动",
+      desc: "按【音量下键】盲刷：1 击秒懂、2 击模糊、3 击不认识，附带分级震动并自动进入专注模式。",
+      actionTip: "👉 按 1 下【音量下键】或点【秒懂】",
+      actions: ["click_target", "vol_down_1"],
+      afterSelector: "#vocabCardEl",
+      afterRadius: 20,
+      hidePopOnDemo: true,
+      demoToast: "✓ 叮！请看释义停留与平滑滑切",
+      runLive: (src) => {
+        if (typeof cardMode !== "undefined") cardMode = "hidden";
+        if (typeof markVocabCard === "function") markVocabCard("ok", false, false, src || "touch");
+      },
+      holdMs: 1850,
+    },
+    {
+      selector: "#prevCardDragEl",
+      accent: "#F59E0B",
+      pad: 5,
+      radius: 16,
+      ico: "⏪",
+      title: "历史回翻 & 回到最新词",
+      desc: "双击【音量上键】或右滑词卡回翻已刷词（重启不丢），三击【音量上键】下翻，下方可一键回到最新词。",
+      actionTip: "👉 双击【音量上键】或点「上一词」",
+      actions: ["click_target", "vol_up_2"],
+      afterSelector: "#vocabCardEl",
+      afterRadius: 20,
+      hidePopOnDemo: true,
+      demoToast: "✓ 已翻回上一词 · 下方可一键回到最新词",
+      runLive: (src) => {
+        if (typeof flushPendingVocabCommit === "function") flushPendingVocabCommit();
+        if (typeof goHistoryBack === "function") goHistoryBack(src || "touch");
+      },
+      onLeave: () => {
+        if (typeof historyCursor !== "undefined" && historyCursor >= 0) {
+          historyCursor = -1;
+          cardMode = "hidden";
+          renderCurrentSubject();
+        }
+      },
+      holdMs: 1850,
+    },
+    {
+      selector: "#subToolbar",
+      accent: "#0EA5E9",
+      pad: 5,
+      radius: 13,
+      ico: "📋",
+      title: "模式切换 & 词表排序同步",
+      desc: "切换计划、四选一、扫词表与阅读卷；扫词表切换「降序 / 升序 / 乱序」自动同步到刷卡和四选一。",
+      actionTip: "👉 轻点高亮栏，预览扫词表与排序",
+      actions: ["click_target"],
+      preview: {
+        banner: "✨ 扫词表：降序 / 升序 / 乱序全同步",
+        durationMs: 2600,
+        open: () => {
+          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+            state.vocabUI[state.subject].mode = "list";
+            renderCurrentSubject();
+          }
+        },
+        close: () => {
+          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+            state.vocabUI[state.subject].mode = "card";
+            renderCurrentSubject();
+          }
+        },
+      },
     },
     {
       selector: "#mobileVolStrip",
@@ -124,8 +276,8 @@ function getOnboardingSteps() {
       pad: 6,
       radius: 10,
       ico: "🎚️",
-      title: "第三步：极简分隔线音量滑块",
-      desc: "这条发光细线就是音量调节条，左右拖动即可随时调整发音与“叮！”声大小，零额外占高。",
+      title: "贴底音量条 & 滑动切 11 科",
+      desc: "拖动细线随时调音量（专注模式贴底保留）；左右滑动底部卡片切换六级、考研、数一、自控与政治。",
       actions: [],
     },
     {
@@ -134,19 +286,33 @@ function getOnboardingSteps() {
       pad: 6,
       radius: 14,
       ico: "⬇️",
-      title: "第四步：全部词库 & 官方下载中心",
-      desc: "点左下角「全部」进入「官方下载中心」下载自带一词一图的新词库或 AI 导入词表；右侧卡片左右滑动即可丝滑切换学科。",
-      actions: [],
+      title: "全部词库 & 官方下载中心",
+      desc: "点「全部」查看 11 科、下载一词一图扩展包，或用 AI 一键导入自定义词表。",
+      actionTip: "👉 轻点「全部」，预览下载中心",
+      actions: ["click_target"],
+      preview: {
+        banner: "✨ 官方下载中心：一词一图词库与视觉包",
+        durationMs: 2800,
+        open: () => { if (typeof openAllDecksModal === "function") openAllDecksModal("store"); },
+        close: () => { if (typeof closeAllDecksModal === "function") closeAllDecksModal(); },
+      },
     },
     {
       selector: "#mobBtnSettings",
       accent: "#FB923C",
       pad: 6,
       radius: 12,
-      ico: "🎬",
-      title: "第五步：沉浸视觉 · 拖移布局 · 多端同步",
-      desc: "在「设置」里可切换「电影沉浸风」、自由拖动三键高度、同 Wi-Fi 自动发现电脑免网页直连，或登录云账号跨网实时同步！",
-      actions: [],
+      ico: "⚙️",
+      title: "设置中心 · 沉浸与动效定制",
+      desc: "可设沉浸暗玻、独立双震动、整卡/文字滑切、停留与滑速滑块、低配机防卡顿动效开关及多端同步。",
+      actionTip: "👉 轻点「设置」，预览个性化面板",
+      actions: ["click_target"],
+      preview: {
+        banner: "✨ 设置中心：沉浸 · 震动 · 动效 · 同步",
+        durationMs: 2600,
+        open: () => { if (typeof openSettings === "function") openSettings(); },
+        close: () => { if (typeof closeSettings === "function") closeSettings(); },
+      },
     },
   ];
 }
@@ -175,10 +341,71 @@ function maybeStartFirstLaunchOnboarding() {
   setTimeout(() => startOnboardingGuide(false), 500);
 }
 
+function setSvgMaskHole(x, y, w, h, r) {
+  const hole = document.getElementById("obMaskHole");
+  if (!hole) return;
+  hole.setAttribute("x", x.toFixed(1));
+  hole.setAttribute("y", y.toFixed(1));
+  hole.setAttribute("width", Math.max(0, w).toFixed(1));
+  hole.setAttribute("height", Math.max(0, h).toFixed(1));
+  hole.setAttribute("rx", Math.max(0, r).toFixed(1));
+  hole.setAttribute("ry", Math.max(0, r).toFixed(1));
+}
+
+function animateSvgMaskHole(target, instant) {
+  cancelAnimationFrame(obMaskAnimRaf);
+  const noAnim = instant || !obMaskHasInit
+    || document.body.classList.contains("no-all-anim")
+    || document.body.classList.contains("no-micro-anim");
+  if (noAnim) {
+    obMaskCur = { x: target.x, y: target.y, w: target.w, h: target.h, r: target.r };
+    obMaskHasInit = true;
+    setSvgMaskHole(target.x, target.y, target.w, target.h, target.r);
+    return;
+  }
+  const from = Object.assign({}, obMaskCur);
+  const t0 = performance.now();
+  const dur = 400;
+  const tick = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    const e = 1 - Math.pow(1 - p, 3.2);
+    obMaskCur = {
+      x: from.x + (target.x - from.x) * e,
+      y: from.y + (target.y - from.y) * e,
+      w: from.w + (target.w - from.w) * e,
+      h: from.h + (target.h - from.h) * e,
+      r: from.r + (target.r - from.r) * e,
+    };
+    setSvgMaskHole(obMaskCur.x, obMaskCur.y, obMaskCur.w, obMaskCur.h, obMaskCur.r);
+    if (p < 1) obMaskAnimRaf = requestAnimationFrame(tick);
+  };
+  obMaskAnimRaf = requestAnimationFrame(tick);
+}
+
+function hideOnboardingPreviewBanner() {
+  clearTimeout(obPreviewTimer);
+  obPreviewTimer = null;
+  const b = document.getElementById("obPreviewBanner");
+  if (b) b.classList.remove("show");
+  obPreviewing = false;
+  if (typeof obPreviewCleanup === "function") {
+    const fn = obPreviewCleanup;
+    obPreviewCleanup = null;
+    try { fn(); } catch (e) {}
+  }
+  const ov = document.getElementById("onboardingOverlay");
+  if (ov) ov.classList.remove("preview-paused");
+}
+
+function finishOnboardingPreviewNow() {
+  if (!obPreviewing) return;
+  hideOnboardingPreviewBanner();
+  if (obActive) nextOnboardingStep();
+}
+
 async function startOnboardingGuide(isReplay = false) {
   closeSettings();
   if (typeof exitDesktopZen === "function") exitDesktopZen();
-  // Ensure we're on a vocab card stage so #vocabCardEl and .btn-ok are visible on screen!
   if (!isVocabSubject()) {
     await switchSubject("cet6", true, true);
   } else if (state.vocabUI[state.subject] && state.vocabUI[state.subject].mode !== "card") {
@@ -188,42 +415,51 @@ async function startOnboardingGuide(isReplay = false) {
   obActive = true;
   obStepIdx = 0;
   obActionPassed = false;
+  obPreviewing = false;
+  obMaskHasInit = false;
   clearTimeout(obAutoNextTimer);
+  hideOnboardingPreviewBanner();
 
   const ov = document.getElementById("onboardingOverlay");
   const spot = document.getElementById("obSpotlight");
   const pop = document.getElementById("onboardingCard");
-  const shields = ["obShieldTop", "obShieldBottom", "obShieldLeft", "obShieldRight"].map(id => document.getElementById(id)).filter(Boolean);
   if (spot) spot.classList.add("no-anim");
   if (pop) pop.classList.add("no-anim");
-  shields.forEach(s => s.classList.add("no-anim"));
+  if (pop) pop.classList.remove("hide-for-demo");
   if (ov) {
     ov.classList.add("open");
+    ov.classList.remove("preview-paused");
     ov.setAttribute("aria-hidden", "false");
   }
   renderOnboardingStep(true);
   setTimeout(() => {
     if (spot) spot.classList.remove("no-anim");
     if (pop) pop.classList.remove("no-anim");
-    shields.forEach(s => s.classList.remove("no-anim"));
   }, 60);
 }
 
 function finishOnboardingGuide() {
+  const steps = getOnboardingSteps();
+  if (steps[obStepIdx] && typeof steps[obStepIdx].onLeave === "function") {
+    try { steps[obStepIdx].onLeave(); } catch (e) {}
+  }
+  hideOnboardingPreviewBanner();
+  cancelAnimationFrame(obMaskAnimRaf);
   obActive = false;
   obCurrentTargetEl = null;
   clearTimeout(obAutoNextTimer);
   const ov = document.getElementById("onboardingOverlay");
   const spot = document.getElementById("obSpotlight");
+  const pop = document.getElementById("onboardingCard");
   if (spot) spot.classList.remove("pulse", "success");
+  if (pop) pop.classList.remove("hide-for-demo");
   if (ov) {
-    ov.classList.remove("open");
+    ov.classList.remove("open", "preview-paused");
     ov.setAttribute("aria-hidden", "true");
   }
   try { localStorage.setItem(ONBOARDING_KEY, "1"); } catch (e) {}
   state.onboardingDone = true;
   saveState();
-  // Immediately flush to desktop disk so closing right after tutorial never loses onboardingDone!
   if (typeof SERVER_MODE !== "undefined" && SERVER_MODE) {
     try {
       const payload = (typeof buildSyncStatePayload === "function") ? buildSyncStatePayload() : state;
@@ -236,28 +472,41 @@ function finishOnboardingGuide() {
 
 function nextOnboardingStep() {
   clearTimeout(obAutoNextTimer);
+  hideOnboardingPreviewBanner();
   const steps = getOnboardingSteps();
+  if (steps[obStepIdx] && typeof steps[obStepIdx].onLeave === "function") {
+    try { steps[obStepIdx].onLeave(); } catch (e) {}
+  }
   if (obStepIdx >= steps.length - 1) {
     finishOnboardingGuide();
     return;
   }
   obStepIdx++;
   obActionPassed = false;
+  const pop = document.getElementById("onboardingCard");
+  if (pop) pop.classList.remove("hide-for-demo");
   playSfx("flip");
   renderOnboardingStep();
 }
 
 function prevOnboardingStep() {
   clearTimeout(obAutoNextTimer);
+  hideOnboardingPreviewBanner();
+  const steps = getOnboardingSteps();
+  if (steps[obStepIdx] && typeof steps[obStepIdx].onLeave === "function") {
+    try { steps[obStepIdx].onLeave(); } catch (e) {}
+  }
   if (obStepIdx > 0) {
     obStepIdx--;
     obActionPassed = false;
+    const pop = document.getElementById("onboardingCard");
+    if (pop) pop.classList.remove("hide-for-demo");
     playSfx("flip");
     renderOnboardingStep();
   }
 }
 
-function positionSpotlightAndPopover(step) {
+function positionSpotlightAndPopover(step, instant = false) {
   const spot = document.getElementById("obSpotlight");
   const pop = document.getElementById("onboardingCard");
   const sTop = document.getElementById("obShieldTop");
@@ -272,12 +521,20 @@ function positionSpotlightAndPopover(step) {
   spot.style.setProperty("--ob-accent", accent);
   pop.style.setProperty("--ob-accent", accent);
 
-  const el = step.selector ? document.querySelector(step.selector) : null;
+  const activeSel = (obActionPassed && step.afterSelector) ? step.afterSelector : step.selector;
+  const el = activeSel ? document.querySelector(activeSel) : null;
   obCurrentTargetEl = el;
 
   let rect = null;
   if (el) {
-    const r = el.getBoundingClientRect();
+    let r = el.getBoundingClientRect();
+    if (el.id === "vocabCardEl" && el.classList.contains("ppt-slide-active")) {
+      const stEl = document.getElementById("stage");
+      if (stEl) {
+        const sr = stEl.getBoundingClientRect();
+        r = { top: r.top, left: sr.left, width: sr.width, height: r.height };
+      }
+    }
     if (r.width > 4 && r.height > 4) {
       const pad = step.pad ?? 6;
       const top = Math.max(4, r.top - pad);
@@ -289,29 +546,36 @@ function positionSpotlightAndPopover(step) {
   }
 
   if (rect) {
+    const rad = (obActionPassed && step.afterRadius != null) ? step.afterRadius : (step.radius ?? 16);
     spot.style.display = "block";
     spot.style.top = rect.top + "px";
     spot.style.left = rect.left + "px";
     spot.style.width = rect.width + "px";
     spot.style.height = rect.height + "px";
-    spot.style.borderRadius = (step.radius ?? 16) + "px";
+    spot.style.borderRadius = rad + "px";
     spot.classList.toggle("pulse", !obActionPassed);
     spot.classList.toggle("success", obActionPassed);
 
-    // 4 GPU-safe dimmed shields around cutout: dim outside & block stray clicks while allowing clicks INSIDE cutout!
+    // Seamless single-layer SVG hole mask (zero 1px seams across high-DPI scaling!)
+    animateSvgMaskHole({ x: rect.left, y: rect.top, w: rect.width, h: rect.height, r: rad }, instant);
+
+    // 4 transparent click-shields around cutout
     if (sTop) Object.assign(sTop.style, { display: "block", top: "0px", left: "0px", width: vw + "px", height: Math.max(0, Math.round(rect.top)) + "px" });
     if (sBot) Object.assign(sBot.style, { display: "block", top: Math.round(rect.bottom) + "px", left: "0px", width: vw + "px", height: Math.max(0, Math.round(vh - rect.bottom)) + "px" });
     if (sLeft) Object.assign(sLeft.style, { display: "block", top: Math.round(rect.top) + "px", left: "0px", width: Math.max(0, Math.round(rect.left)) + "px", height: Math.max(0, Math.round(rect.bottom) - Math.round(rect.top)) + "px" });
     if (sRight) Object.assign(sRight.style, { display: "block", top: Math.round(rect.top) + "px", left: Math.round(rect.right) + "px", width: Math.max(0, Math.round(vw - rect.right)) + "px", height: Math.max(0, Math.round(rect.bottom) - Math.round(rect.top)) + "px" });
 
-    // Smart popover placement beside the spotlight without clipping off-screen!
-    const popW = pop.offsetWidth || Math.min(350, vw - 28);
-    const popH = pop.offsetHeight || 210;
-    const gap = 14;
+    // On Mobile, hide popover cleanly during live card demos (or whenever it would cover the highlighted element!)
+    const shouldHideForDemo = !!(obActionPassed && step.hidePopOnDemo && vw < 960);
+    pop.classList.toggle("hide-for-demo", shouldHideForDemo);
+    if (shouldHideForDemo) return;
+
+    const popW = pop.offsetWidth || Math.min(340, vw - 28);
+    const popH = pop.offsetHeight || 185;
+    const gap = 12;
     let pTop = 0, pLeft = 0;
 
     if (vw >= 960) {
-      // Desktop: prefer right -> left -> above -> below
       if (vw - rect.right >= popW + gap + 14) {
         pLeft = rect.right + gap;
         pTop = rect.top + (rect.height - popH) / 2;
@@ -326,13 +590,17 @@ function positionSpotlightAndPopover(step) {
         pLeft = rect.left + (rect.width - popW) / 2;
       }
     } else {
-      // Mobile: prefer above -> below -> centered
-      if (rect.top >= popH + gap + 12) {
-        pTop = rect.top - popH - gap;
-      } else if (vh - rect.bottom >= popH + gap + 12) {
+      // Mobile: pick whichever side (below or above) has MORE free space so popover NEVER covers the highlighted card!
+      const spaceAbove = rect.top - 12;
+      const spaceBelow = vh - rect.bottom - 12;
+      if (spaceBelow >= popH + gap) {
         pTop = rect.bottom + gap;
+      } else if (spaceAbove >= popH + gap) {
+        pTop = rect.top - popH - gap;
+      } else if (spaceBelow >= spaceAbove) {
+        pTop = Math.min(vh - popH - 12, rect.bottom + 8);
       } else {
-        pTop = Math.max(14, (vh - popH) / 2);
+        pTop = Math.max(12, rect.top - popH - 8);
       }
       pLeft = (vw - popW) / 2;
     }
@@ -342,12 +610,13 @@ function positionSpotlightAndPopover(step) {
     pop.style.top = Math.round(pTop) + "px";
     pop.style.left = Math.round(pLeft) + "px";
   } else {
-    // Fallback center card if element isn't rendered
+    pop.classList.remove("hide-for-demo");
     spot.style.display = "none";
+    animateSvgMaskHole({ x: vw / 2, y: vh / 2, w: 0, h: 0, r: 0 }, true);
     if (sTop) Object.assign(sTop.style, { display: "block", top: "0px", left: "0px", width: vw + "px", height: vh + "px" });
     [sBot, sLeft, sRight].forEach(s => { if (s) s.style.display = "none"; });
     const popW = pop.offsetWidth || 340;
-    const popH = pop.offsetHeight || 220;
+    const popH = pop.offsetHeight || 200;
     pop.style.top = Math.max(16, (vh - popH) / 2) + "px";
     pop.style.left = Math.max(14, (vw - popW) / 2) + "px";
   }
@@ -389,38 +658,70 @@ function renderOnboardingStep(instant = false) {
     </div>`;
 
   if (instant) {
-    positionSpotlightAndPopover(s);
+    positionSpotlightAndPopover(s, true);
   } else {
-    requestAnimationFrame(() => positionSpotlightAndPopover(s));
+    requestAnimationFrame(() => positionSpotlightAndPopover(s, false));
   }
 }
 
-function completeCurrentOnboardingAction() {
-  if (!obActive || obActionPassed) return;
+function completeCurrentOnboardingAction(source = "touch") {
+  if (!obActive || obActionPassed || obPreviewing) return;
   const steps = getOnboardingSteps();
   const cur = steps[obStepIdx];
+  if (!cur) return;
   obActionPassed = true;
-  playSfx((cur && cur.sfx) || "ok");
-  haptic(18);
+
+  // Live Preview Modal / View Step (Word List, Official Download Center, Sync Center, Settings):
+  if (cur.preview) {
+    obPreviewing = true;
+    playSfx("flip");
+    haptic("flip", source);
+    const ov = document.getElementById("onboardingOverlay");
+    const ban = document.getElementById("obPreviewBanner");
+    const txt = document.getElementById("obPreviewText");
+    if (ov) ov.classList.add("preview-paused");
+    if (txt) txt.textContent = cur.preview.banner || "✨ 功能实景预览中";
+    if (ban) ban.classList.add("show");
+    obPreviewCleanup = cur.preview.close || null;
+    try { cur.preview.open && cur.preview.open(); } catch (e) {}
+    clearTimeout(obPreviewTimer);
+    obPreviewTimer = setTimeout(() => {
+      if (obActive && obPreviewing) finishOnboardingPreviewNow();
+    }, cur.preview.durationMs || 2600);
+    return;
+  }
+
+  // Real Live Action Step (Card Flip, Known rating with SFX/haptic/PPT-slide, History Back):
+  if (typeof cur.runLive === "function") {
+    try { cur.runLive(source); } catch (e) {}
+  } else {
+    playSfx((cur && cur.sfx) || "ok");
+    haptic("ok", source);
+  }
+  if (cur.hidePopOnDemo && window.innerWidth < 960) {
+    const pop = document.getElementById("onboardingCard");
+    if (pop) pop.classList.add("hide-for-demo");
+    if (cur.demoToast) showKeyToast(cur.demoToast, "ok");
+  }
   renderOnboardingStep();
   clearTimeout(obAutoNextTimer);
   obAutoNextTimer = setTimeout(() => {
     if (obActive) nextOnboardingStep();
-  }, 950);
+  }, cur.holdMs || 1400);
 }
 
-// Intercept clicks inside the highlighted spotlight cutout so clicking the real button completes the step without altering progress!
+// Intercept clicks inside the highlighted spotlight cutout
 document.addEventListener("click", e => {
-  if (!obActive) return;
+  if (!obActive || obPreviewing) return;
   const pop = document.getElementById("onboardingCard");
-  if (pop && pop.contains(e.target)) return; // allow clicking popover buttons normally
+  if (pop && pop.contains(e.target)) return;
   const steps = getOnboardingSteps();
   const cur = steps[obStepIdx];
   if (obCurrentTargetEl && obCurrentTargetEl.contains(e.target)) {
     e.preventDefault();
     e.stopPropagation();
     if (cur && cur.actions && cur.actions.includes("click_target")) {
-      completeCurrentOnboardingAction();
+      completeCurrentOnboardingAction("touch");
     } else {
       nextOnboardingStep();
     }
@@ -428,23 +729,35 @@ document.addEventListener("click", e => {
 }, true);
 
 window.addEventListener("resize", () => {
-  if (!obActive) return;
+  if (!obActive || obPreviewing) return;
   const steps = getOnboardingSteps();
-  if (steps[obStepIdx]) positionSpotlightAndPopover(steps[obStepIdx]);
+  if (steps[obStepIdx]) positionSpotlightAndPopover(steps[obStepIdx], true);
 }, { passive: true });
 
-window.handleOnboardingAction = function (kind) {
+window.handleOnboardingAction = function (kind, count) {
   if (!obActive) return false;
+  if (obPreviewing) {
+    if (kind === "key_enter") { finishOnboardingPreviewNow(); return true; }
+    return true;
+  }
   const steps = getOnboardingSteps();
   const cur = steps[obStepIdx];
   if (!cur) return true;
-  if (cur.actions && cur.actions.includes(kind)) {
-    completeCurrentOnboardingAction();
+  const c = Number(count) || 1;
+  let matched = false;
+  if (cur.actions) {
+    if (cur.actions.includes(kind)) matched = true;
+    else if (kind === "vol_up" && cur.actions.includes("vol_up_" + Math.min(3, c))) matched = true;
+    else if (kind === "vol_down" && cur.actions.includes("vol_down_" + Math.min(3, c))) matched = true;
+  }
+  if (matched) {
+    const src = (kind === "vol_up" || kind === "vol_down") ? "vol" : "touch";
+    completeCurrentOnboardingAction(src);
     return true;
   }
   if (kind === "key_enter") {
     nextOnboardingStep();
     return true;
   }
-  return true; // swallow stray keys while tour is open
+  return true;
 };

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#FF7828">
-<title>叮卡 DingDeck｜真题词频降序 · 一按即「叮」的高效刷词刷题台</title>
+<title>叮卡·全科词题速刷台｜DingDeck</title>
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="style.css">
@@ -30,14 +30,27 @@
   <span class="zen-pill-desk">⤢ 展开侧栏</span><span class="zen-pill-mob">⤢ 展开菜单</span><kbd class="kbd zen-pill-kbd">Esc</kbd>
 </button>
 
-<!-- Interactive Spotlight Coach-Mark Onboarding Tour (Gliding Cutout Ring + Smart Popover) -->
+<!-- Interactive Spotlight Coach-Mark Onboarding Tour (Seamless Single-Layer SVG Mask + Live Preview Banner + Smart Popover) -->
 <div class="ob-tour" id="onboardingOverlay" aria-hidden="true">
+  <svg class="ob-mask-svg" id="obMaskSvg" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <mask id="obHoleMask">
+        <rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF"></rect>
+        <rect id="obMaskHole" x="0" y="0" width="0" height="0" rx="16" ry="16" fill="#000000"></rect>
+      </mask>
+    </defs>
+    <rect x="0" y="0" width="100%" height="100%" fill="rgba(6, 11, 22, 0.72)" mask="url(#obHoleMask)"></rect>
+  </svg>
   <div class="ob-shield" id="obShieldTop"></div>
   <div class="ob-shield" id="obShieldBottom"></div>
   <div class="ob-shield" id="obShieldLeft"></div>
   <div class="ob-shield" id="obShieldRight"></div>
   <div class="ob-spotlight" id="obSpotlight"></div>
   <div class="ob-pop" id="onboardingCard"></div>
+</div>
+<div class="ob-preview-banner" id="obPreviewBanner">
+  <span id="obPreviewText">✨ 功能实景预览中…</span>
+  <button class="ob-preview-next" onclick="finishOnboardingPreviewNow()">继续下一步 →</button>
 </div>
 
 <!-- Floating Live Layout Edit Bar (Mobile homepage dock layout) -->
@@ -295,6 +308,16 @@
             <span class="set-slider-end">1.2s</span>
           </div>
         </div>
+        <div class="set-row" id="rowSlideStyle">
+          <div class="set-meta">
+            <div class="set-title">切词滑动风格</div>
+            <div class="set-sub">选择 PPT 整卡平滑推入，或仅文字向左轻滑淡出</div>
+          </div>
+          <div class="set-seg" id="segSlideStyle" role="group" aria-label="切词滑动风格">
+            <button type="button" data-val="ppt" class="active" onclick="changeCardSlideStyle('ppt')">整卡推入</button>
+            <button type="button" data-val="text-fade" onclick="changeCardSlideStyle('text-fade')">仅文字轻滑</button>
+          </div>
+        </div>
         <div class="set-row">
           <div class="set-meta">
             <div class="set-title">按键节奏音效</div>
@@ -339,6 +362,45 @@
             <option value="en-US">美式 (en-US)</option>
             <option value="en-GB">英式 (en-GB)</option>
           </select>
+        </div>
+      </div>
+
+      <div class="set-group-lbl">动效与性能偏好（低配设备防卡顿）</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">全局动效总开关</div>
+            <div class="set-sub">关闭后一键禁用全部过渡与动态效果，极致流畅省电</div>
+          </div>
+          <button class="ios-switch on" id="btnAnimMaster" role="switch" aria-checked="true" onclick="toggleAnimPref('animMaster')"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">切词滑动动效</div>
+            <div class="set-sub">控制切下一词与上下翻词时的整卡推入 / 文字轻滑动画</div>
+          </div>
+          <button class="ios-switch on" id="btnAnimCardSlide" role="switch" aria-checked="true" onclick="toggleAnimPref('animCardSlide')"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">专注模式展开/收起过渡</div>
+            <div class="set-sub">控制自动专注模式下侧栏收放与窗口放大过渡动画</div>
+          </div>
+          <button class="ios-switch on" id="btnAnimZenMorph" role="switch" aria-checked="true" onclick="toggleAnimPref('animZenMorph')"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">电影背景动态与虚化</div>
+            <div class="set-sub">控制沉浸模式慢推镜头（Ken Burns）、切景淡入与对焦虚化</div>
+          </div>
+          <button class="ios-switch on" id="btnAnimBackdrop" role="switch" aria-checked="true" onclick="toggleAnimPref('animBackdrop')"></button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">按键与弹窗微动效</div>
+            <div class="set-sub">控制按键按压弹跳、释义浮现、弹窗缩放与提示条动效</div>
+          </div>
+          <button class="ios-switch on" id="btnAnimUiMicro" role="switch" aria-checked="true" onclick="toggleAnimPref('animUiMicro')"></button>
         </div>
       </div>
 

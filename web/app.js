@@ -1,4 +1,4 @@
-/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.4 */
+/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.4.0 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
@@ -194,8 +194,14 @@ let state = {
   layout: { order: "prev-top", dockPos: 38 },
   deskZenLayout: { x: 9, y: 10, w: 82, h: 78 },
   daily: 200,
-  briefRevealMs: 550, // 「秒懂」后简明释义停留时长（0–5000ms，0=关闭直接切词，默认 0.55 秒）
-  slideAnimMs: 480,   // 卡片左右平移推入过渡时长（0–1200ms，0=无动画瞬切，默认 0.48 秒舒缓不眼花）
+  briefRevealMs: 550,   // 「秒懂」后简明释义停留时长（0–5000ms，0=关闭直接切词，默认 0.55 秒）
+  slideAnimMs: 480,     // 卡片左右平移推入过渡时长（0–1200ms，0=无动画瞬切，默认 0.48 秒舒缓不眼花）
+  cardSlideStyle: "ppt",// 'ppt' (PPT整卡平滑推入) | 'text-fade' (仅文字向左轻滑淡出)
+  animMaster: true,     // 全局动效总开关（低配设备关闭一键禁用全部动效）
+  animCardSlide: true,  // 切词滑动动效开关
+  animZenMorph: true,   // 专注模式展开/收起过渡动效开关
+  animBackdrop: true,   // 电影沉浸背景慢推镜头与虚化动效开关
+  animUiMicro: true,    // 按键弹跳、释义浮现与弹窗微动效开关
   autoSpeak: true,
   accent: "en-US",
   listMasked: true,
@@ -327,7 +333,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -440,6 +446,7 @@ function applyVisualPrefs() {
   syncDailySelectUI();
   syncBriefRevealUI();
   syncSlideAnimUI();
+  syncMotionPrefsUI();
   document.getElementById("selAccent").value = state.accent || "en-US";
   setSwitchUI("btnAutoSpeak", !!state.autoSpeak);
   syncVolumeUI(state.volume ?? 75);
@@ -769,10 +776,62 @@ function cleanupPptGhost() {
   }
 }
 
+function isCardSlideAnimEnabled() {
+  return state.animMaster !== false && state.animCardSlide !== false && getSlideAnimMs() > 0;
+}
+
+function isZenMorphAnimEnabled() {
+  return state.animMaster !== false && state.animZenMorph !== false;
+}
+
+function syncMotionPrefsUI() {
+  const master = state.animMaster !== false;
+  document.body.classList.toggle("no-all-anim", !master);
+  document.body.classList.toggle("no-zen-anim", !master || state.animZenMorph === false);
+  document.body.classList.toggle("no-backdrop-anim", !master || state.animBackdrop === false);
+  document.body.classList.toggle("no-micro-anim", !master || state.animUiMicro === false);
+
+  setSwitchUI("btnAnimMaster", master);
+  setSwitchUI("btnAnimCardSlide", state.animCardSlide !== false);
+  setSwitchUI("btnAnimZenMorph", state.animZenMorph !== false);
+  setSwitchUI("btnAnimBackdrop", state.animBackdrop !== false);
+  setSwitchUI("btnAnimUiMicro", state.animUiMicro !== false);
+
+  const style = state.cardSlideStyle === "text-fade" ? "text-fade" : "ppt";
+  const seg = document.getElementById("segSlideStyle");
+  if (seg) {
+    seg.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.val === style));
+  }
+}
+
+function changeCardSlideStyle(style) {
+  state.cardSlideStyle = (style === "text-fade") ? "text-fade" : "ppt";
+  syncMotionPrefsUI();
+  playSfx("flip");
+  saveState();
+  showKeyToast(state.cardSlideStyle === "text-fade" ? "切词动效已切换：仅文字轻滑淡出" : "切词动效已切换：整卡平滑推入（PPT风）", "ok");
+}
+
+function toggleAnimPref(key) {
+  const allowed = ["animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro"];
+  if (!allowed.includes(key)) return;
+  state[key] = (state[key] === false);
+  syncMotionPrefsUI();
+  playSfx("flip");
+  saveState();
+  const names = {
+    animMaster: "全局动效总开关",
+    animCardSlide: "切词滑动动效",
+    animZenMorph: "专注模式展开/收起过渡",
+    animBackdrop: "电影背景动态与虚化",
+    animUiMicro: "按键与弹窗微动效",
+  };
+  showKeyToast(`${names[key]}：${state[key] ? "已开启" : "已关闭"}`, "");
+}
+
 function capturePptOutgoingGhost(direction = "next") {
   cleanupPptGhost();
-  // 用户将滑动时长设为 0 秒时直接无动画瞬切
-  if (getSlideAnimMs() <= 0) return null;
+  if (!isCardSlideAnimEnabled() || state.cardSlideStyle === "text-fade") return null;
   // 首次触发桌面端专注展开动画时避免与水平推入抢夺几何过渡
   if (document.body.classList.contains("desk-zen-pre") || document.body.classList.contains("desk-zen-animating") || document.body.classList.contains("desk-zen-exiting")) {
     return null;
@@ -875,6 +934,9 @@ function flushPendingVocabCommit() {
     const src = pendingCommit.source || "touch";
     pendingCommit = null;
     const snap = capturePptOutgoingGhost("next");
+    if (!snap && isCardSlideAnimEnabled() && state.cardSlideStyle === "text-fade") {
+      cardEnterAnim = "card-inner-in-right";
+    }
     commitVocabCardNow(lv, true, src);
     if (snap) animatePptPush(snap);
   }
@@ -1000,6 +1062,37 @@ function getVocabDaySlices(data) {
   return tabs;
 }
 
+function seededShuffle(arr, seed) {
+  const out = arr.slice();
+  let s = (Number(seed) >>> 0) || 1337;
+  const rand = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function changeVocabSort(mode) {
+  if (!isVocabSubject()) return;
+  const ui = state.vocabUI[state.subject];
+  ui.sort = (mode === "asc" || mode === "rand") ? mode : "desc";
+  if (ui.sort === "rand") {
+    ui.randSeed = ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) || 1337;
+  }
+  listLimit = 150;
+  playSfx("flip");
+  saveState();
+  rebuildCurrentQueue(false);
+  const label = ui.sort === "asc" ? "词频升序 ↑" : (ui.sort === "rand" ? "随机乱序 🔀" : "词频降序 ↓");
+  showKeyToast(`已切换「${label}」，已同步至扫词表、刷卡与四选一`, "ok");
+}
+
 function getVocabFiltered(data) {
   ensureVocabState(state.subject);
   const ui = state.vocabUI[state.subject];
@@ -1041,6 +1134,13 @@ function getVocabFiltered(data) {
   if (hasBoth) {
     if (ui.sub === "rev") filtered = items.filter(x => x.kind === "rev");
     else if (ui.sub === "new") filtered = items.filter(x => x.kind === "new");
+  }
+  const sortMode = ui.sort || "desc";
+  if (sortMode === "asc") {
+    filtered = filtered.slice().reverse();
+  } else if (sortMode === "rand") {
+    if (!ui.randSeed) ui.randSeed = ((Date.now() ^ 0x5A17) >>> 0) || 1337;
+    filtered = seededShuffle(filtered, ui.randSeed);
   }
   return { tab, tabs, filtered, hasBoth };
 }
@@ -1130,7 +1230,7 @@ function goHistoryBack(source = "touch") {
   }
   const snap = capturePptOutgoingGhost("prev");
   cardMode = "brief"; // 默认只显示单词下方简明中文，卡片高度稳定不跳动！
-  cardEnterAnim = (snap || getSlideAnimMs() <= 0) ? "" : "anim-from-left";
+  cardEnterAnim = !isCardSlideAnimEnabled() ? "" : (snap ? "" : (state.cardSlideStyle === "text-fade" ? "card-inner-in-left" : "anim-from-left"));
   playSfx("flip");
   haptic("flip", source);
   if (source === "vol") showKeyToast("← 上翻一词", "");
@@ -1153,7 +1253,7 @@ function goHistoryForward(source = "touch") {
     historyCursor = -1;
     cardMode = "hidden";
   }
-  cardEnterAnim = (snap || getSlideAnimMs() <= 0) ? "" : "anim-from-right";
+  cardEnterAnim = !isCardSlideAnimEnabled() ? "" : (snap ? "" : (state.cardSlideStyle === "text-fade" ? "card-inner-in-right" : "anim-from-right"));
   playSfx("flip");
   haptic("flip", source);
   if (source === "vol") showKeyToast(returnedToLatest ? "⏭ 已回到最新词" : "→ 下翻一词", returnedToLatest ? "ok" : "");
@@ -1166,7 +1266,7 @@ function exitHistoryMode() {
   const snap = capturePptOutgoingGhost("next");
   historyCursor = -1;
   cardMode = "hidden";
-  cardEnterAnim = (snap || getSlideAnimMs() <= 0) ? "" : "anim-from-right";
+  cardEnterAnim = !isCardSlideAnimEnabled() ? "" : (snap ? "" : (state.cardSlideStyle === "text-fade" ? "card-inner-in-right" : "anim-from-right"));
   playSfx("flip");
   showKeyToast(queue.length ? "⏭ 已回到最新词" : "⏭ 已返回通关页", "ok");
   renderCurrentSubject();
@@ -1510,6 +1610,31 @@ function transitionToNextVocabCard(level, silent, source = "touch") {
     playSfx(level);
     haptic(level, source);
   }
+  // 风格 B：仅文字向左轻滑淡出（卡片外框纹丝不动）
+  if (isCardSlideAnimEnabled() && state.cardSlideStyle === "text-fade") {
+    const inner = document.querySelector("#vocabCardEl > div:first-child");
+    if (inner) {
+      const baseMs = getSlideAnimMs();
+      const outMs = Math.max(90, Math.min(260, Math.round(baseMs * 0.34)));
+      const inMs = Math.max(120, Math.min(340, Math.round(baseMs * 0.48)));
+      document.documentElement.style.setProperty("--text-slide-out-ms", outMs + "ms");
+      document.documentElement.style.setProperty("--text-slide-in-ms", inMs + "ms");
+      inner.classList.remove("card-inner-in-right", "card-inner-in-left");
+      inner.classList.add("card-inner-slide-out-left");
+      pendingCommit = {
+        level,
+        source,
+        phase: "slide",
+        timer: setTimeout(() => {
+          pendingCommit = null;
+          cardEnterAnim = "card-inner-in-right";
+          commitVocabCardNow(level, true, source);
+        }, outMs),
+      };
+      return;
+    }
+  }
+  // 风格 A：PPT 同款整卡双卡同步推入（或关闭动效时直接瞬切）
   const snap = capturePptOutgoingGhost("next");
   cardEnterAnim = "";
   commitVocabCardNow(level, true, source);
@@ -1840,12 +1965,15 @@ function rebuildCurrentQueue(resetDone) {
 }
 
 function shuffleCurrentQueue() {
+  if (isVocabSubject()) {
+    changeVocabSort("rand");
+    return;
+  }
   for (let i = queue.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [queue[i], queue[j]] = [queue[j], queue[i]];
   }
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
-  if (isVocabSubject()) prepareVocabQuizOpts(DATA_CACHE[state.subject]);
   renderCurrentSubject();
 }
 
@@ -1931,7 +2059,7 @@ function renderVocabSubject(data) {
         <button class="pill-btn accent" style="padding:8px 18px;font-size:13px" onclick="listLimit+=200;renderCurrentSubject()">
           已显示 ${pageItems.length} / 共 ${show.length} 词 · 点击加载更多 (+200 词)
         </button>
-      </div>` : (show.length > 50 ? `<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">已全部显示 共 ${show.length} 词（按真题词频严格降序）</div>` : ""))
+      </div>` : (show.length > 50 ? `<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted)">已全部显示 共 ${show.length} 词（${ui.sort==='asc'?'按真题词频升序排列':(ui.sort==='rand'?'当前为随机乱序 · 与刷卡/四选一同步':'按真题词频严格降序')}）</div>` : ""))
       : `<div style="padding:26px;text-align:center;color:var(--muted)">无匹配词条</div>`);
 
     const existingInput = st.querySelector(".search-in");
@@ -1941,9 +2069,16 @@ function renderVocabSubject(data) {
       const cntEl = st.querySelector(".list-count-pill");
       if (cntEl) cntEl.textContent = `${show.length} 词`;
     } else {
+      const sortMode = ui.sort || "desc";
       st.innerHTML = `
         <div class="list-tools">
           <input class="search-in" placeholder="搜索英文或中文（共 ${filtered.length} 词）..." value="${esc(listSearch)}" oninput="listSearch=this.value;listLimit=150;renderCurrentSubject()">
+          <select class="list-sort-sel" id="selListSort" title="切换排序（同步应用于扫词表、刷卡与四选一）" onchange="changeVocabSort(this.value)">
+            <option value="desc" ${sortMode==='desc'?'selected':''}>词频降序 ↓</option>
+            <option value="asc" ${sortMode==='asc'?'selected':''}>词频升序 ↑</option>
+            <option value="rand" ${sortMode==='rand'?'selected':''}>随机乱序 🔀</option>
+          </select>
+          ${sortMode === "rand" ? `<button class="pill-btn list-reshuffle-btn" onclick="changeVocabSort('rand')" title="重新生成一组随机顺序">换一组</button>` : ""}
           <span class="badge list-count-pill" style="white-space:nowrap">${show.length} 词</span>
           <button class="pill-btn" onclick="state.listMasked=!state.listMasked;saveState();renderCurrentSubject()">${state.listMasked?"显示全中文":"开启遮罩"}</button>
         </div>
@@ -2090,10 +2225,14 @@ function renderVocabSubject(data) {
         <span class="blb-meta">${queue.length ? `距最新 ${stepsBack} 词` : `共 ${vocabHistory.length} 词`}<kbd class="kbd blb-kbd">G</kbd></span>
       </button>` : "";
 
+    const isInnerTextAnim = enterCls === "card-inner-in-right" || enterCls === "card-inner-in-left";
+    const cardAnimCls = isInnerTextAnim ? "" : enterCls;
+    const innerAnimCls = isInnerTextAnim ? enterCls : "";
+
     st.innerHTML = `
       <div class="zen-top-spacer"></div>
-      <div class="card imm-vocab-card ${inHistory ? 'history-card' : ''} ${enterCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
-        <div>
+      <div class="card imm-vocab-card ${inHistory ? 'history-card' : ''} ${cardAnimCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
+        <div class="${innerAnimCls}">
           <div class="card-top">${kindBadge}<span class="imm-scene-tag" id="immSceneCaption">SCENE</span>${rankBadge}</div>
           <div class="word-area">
             <div class="word-text">${esc(item.w)}</div>
@@ -2343,7 +2482,19 @@ function triggerDesktopZenIfEnabled() {
   if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
   if (document.body.classList.contains("desk-zen")) return;
 
+  if (!isZenMorphAnimEnabled()) {
+    document.body.classList.add("desk-zen");
+    return;
+  }
+
   // Mobile (< 960px): Exact-height bar pinning + 2-frame desk-zen-pre synchronization so ALL bars, spacers & card scale glide in 100% lockstep with ZERO jitter!
+  if (!isZenMorphAnimEnabled()) {
+    clearZenStageInline();
+    clearMobileZenBarInline();
+    document.body.classList.remove("desk-zen");
+    return;
+  }
+
   if (window.innerWidth < 960) {
     const mySeq = ++zenAnimSeq;
     clearTimeout(zenAnimTimer);
@@ -2411,6 +2562,13 @@ function exitDesktopZen() {
   cleanupPptGhost();
   if (deskLayoutEditMode) finishDeskLayoutEdit();
   if (!document.body.classList.contains("desk-zen")) return;
+
+  if (!isZenMorphAnimEnabled()) {
+    clearZenStageInline();
+    clearMobileZenBarInline();
+    document.body.classList.remove("desk-zen");
+    return;
+  }
 
   if (window.innerWidth < 960) {
     const mySeq = ++zenAnimSeq;

@@ -685,7 +685,7 @@ def main():
 
         icon_path = BUNDLE_DIR / "assets" / "app_icon.ico"
         win = webview.create_window(
-            title="叮卡 DingDeck · 真题高频闪卡与全科刷题台",
+            title="叮卡·全科词题速刷台（DingDeck）",
             url=local_url,
             width=1280,
             height=840,

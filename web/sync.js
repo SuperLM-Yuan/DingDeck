@@ -160,6 +160,12 @@ function applyRemoteStateSafely(remoteState) {
     deskZenLayout: state.deskZenLayout ? Object.assign({}, state.deskZenLayout) : undefined,
     briefRevealMs: state.briefRevealMs,
     slideAnimMs: state.slideAnimMs,
+    cardSlideStyle: state.cardSlideStyle,
+    animMaster: state.animMaster,
+    animCardSlide: state.animCardSlide,
+    animZenMorph: state.animZenMorph,
+    animBackdrop: state.animBackdrop,
+    animUiMicro: state.animUiMicro,
     onlineCustomBg: state.onlineCustomBg,
   };
 

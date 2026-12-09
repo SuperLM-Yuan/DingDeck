@@ -263,10 +263,13 @@ async function clearDownloadedVisualPack() {
 /* ==================== UNIFIED "全部" + 官方下载中心 MODAL ==================== */
 async function openAllDecksModal(initialTab) {
   if (initialTab === "store" || initialTab === "mine") allDecksTab = initialTab;
-  await loadStoreCatalog(false);
-  await refreshVisualPackStatus();
   renderAllDecksModal();
   document.getElementById("allDecksModal").classList.add("open");
+  await loadStoreCatalog(false);
+  await refreshVisualPackStatus();
+  if (document.getElementById("allDecksModal")?.classList.contains("open")) {
+    renderAllDecksModal();
+  }
 }
 
 function switchAllDecksTab(tab) {
