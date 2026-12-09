@@ -1,11 +1,40 @@
+<div align="center">
+
+<img src="assets/app_icon.png" width="96" height="96" alt="DingDeck Logo" />
+
 # 叮卡 · DingDeck
 
-<p align="center">
-  <b><a href="#中文说明">中文说明</a></b> &nbsp;|&nbsp; <b><a href="#english">English</a></b>
-</p>
+**历年真题全量词频降序 × 一按即「叮」的开源离线闪卡与全科刷题台**
+*Frequency-ranked, key-tap rhythmic offline flashcard & multi-subject study studio*
 
-> **历年真题全量词频降序 × 一按即「叮」的开源离线闪卡与全科刷题台**
-> *Frequency-ranked, key-tap rhythmic offline flashcard & multi-subject study studio*
+[![Release](https://img.shields.io/badge/Release-v2.3.1-2563EB?style=flat-square&logo=github)](../../releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-0EA5E9?style=flat-square)](#下载即用github-releases)
+[![Vocab](https://img.shields.io/badge/Built--in%20Vocab-20%2C500%2B%20Entries-10B981?style=flat-square)](#1-历年全量真题词频大词库--全量降序--多天计划双轨学习)
+[![Sync](https://img.shields.io/badge/Sync-Cloud%20%2B%20LAN%20SSE-8B5CF6?style=flat-square)](#4-双引擎跨端实时同步--离线容灾)
+[![License](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
+
+**[中文说明](#中文说明)** &nbsp;·&nbsp; **[English](#english)** &nbsp;·&nbsp; **[立即下载 Releases](../../releases)** &nbsp;·&nbsp; **[云同步服务端部署指南](server/DEPLOY_GUIDE.md)**
+
+</div>
+
+---
+
+<div align="center">
+
+### 📱 手机端主推：单手音量键全盲刷 × 三级情绪化震动反馈 · *Android One-Handed Blind Study & Graded Haptics*
+<img src="assets/showcase/demo_mobile_blind_study.gif" width="92%" alt="DingDeck Android Blind Study & Emotional Haptics Demo" />
+
+<br/><br/>
+
+### 🎬 手机端全屏电影沉浸视觉（一词一图）× 11 科全量离线刷词刷题 · *Mobile Cinema Immersive & Multi-Subject*
+<img src="assets/showcase/demo_mobile_immersive.gif" width="92%" alt="DingDeck Mobile Cinema Immersive & Multi-Subject Demo" />
+
+<br/><br/>
+
+### 🎨 手机端可视化主页布局拖拽 × 独立震动双开关 × 夜间模式 × 六级阅读卷 · *Layout Customizer, Haptics & Reading Exam*
+<img src="assets/showcase/demo_mobile_customize.gif" width="92%" alt="DingDeck Mobile Layout Customizer & Reading Exam Demo" />
+
+</div>
 
 ---
 
@@ -24,10 +53,15 @@
 | **Windows 10/11 (x64)** | `DingDeck-v2.3.1-Windows-x64.exe` | 原生 WebView2 单窗口桌面端 · 三栏 Pro 工作台 · 自动专注沉浸模式 · 磁盘原子持久化 · 局域网/云端实时同步 |
 | **Android 5.0+** | `DingDeck-v2.3.1-Android.apk` | 原生离线 App（桌面名：**叮卡**）· 物理音量键盲刷 · 原生 PCM 节奏音效 · **三级情绪化震动与双独立开关** · 布局拖拽自定义 |
 
-### 核心特性
+### 核心特性与实机展示
 
 #### 1. 历年全量真题词频大词库 × 「全量降序 / 多天计划」双轨学习
 所有英语词库均基于历年真实考试语料做确定性词形还原与频次统计，按真实考频**严格降序排列**（0 缺失释义与词性），并同时提供**「全量降序连刷」**与**「每日词量分天冲刺（Day 1 ~ Day N + 隔天复习）」**两种节奏：
+
+<div align="center">
+  <img src="assets/showcase/showcase_decks_list.png" width="90%" alt="六级卷听合并全量 6958 词扫词表" />
+  <p><sub>▲ 左侧上下双区独立滚动（学科与计划同屏常驻），右侧为 6,958 词「六级卷听全量」极速分页扫词表（标注卷面+听力明细频次）</sub></p>
+</div>
 
 | 分类 | 内置词库 / 题库 | 规模 | 数据来源与特色 |
 | :--- | :--- | :--- | :--- |
@@ -43,36 +77,48 @@
 | **全科题库** | **自动控制原理（816）** | 63 道全真母题 | 单选 30 / 简答 12 / 绘图计算 21 · 内置 13 张高清工程配图与公式地图 |
 | **全科题库** | **考研政治（101）** | 114 道冲刺题 | 单选 48 / 多选 51 / 分析 15 · 多选题逐项判分与考点解析 |
 
-> **扫词表极速分页**：针对 6,000+ 词全量大词库采用分批渲染（首屏 150 词 + 按需加载）与全库实时无失焦检索，桌面端与手机端均毫秒级响应。
+#### 2. 桌面端 Pro 工作台 × 自动专注模式 × 聚光灯交互式引导
+电脑端同样提供完整三栏专业工作台、电影级磨砂玻璃沉浸舞台与自动进入专注沉浸模式（Zen Mode），首次启动通过聚光灯实操引导快速上手：
 
-#### 2. 电影级沉浸视觉记忆 & 官方下载中心
-- **双视觉主题自由切换**：支持「经典极简卡片风」与「电影级沉浸视觉记忆风」（桌面端配备磨砂玻璃居中舞台，移动端保持通透全屏沉浸布局）。
-- **四级智能视觉引擎**：官方专属一词一图 → 按需下载的高清视觉资源包（不占主安装包体积）→ 自定义词库可选联网补图 → 24 组轻量离线精选场景优雅降级。
-- **内置官方下载中心**：支持在线拉取官方扩展词库与高清视觉包，内置「航空与低空高频词 · 视觉体验包（12 词一词一图）」供即刻体验。
+<div align="center">
+  <img src="assets/showcase/demo_zen_study.gif" width="90%" alt="桌面端自动专注沉浸模式演示" />
+  <p><sub>▲ Windows 桌面端三栏 Pro 工作台：按「秒懂」自动收起四周侧栏进入专注沉浸模式（Zen Mode），按 Esc 随时展开</sub></p>
+  <br/>
+  <img src="assets/showcase/demo_immersive.gif" width="90%" alt="桌面端电影级沉浸视觉演示" />
+  <p><sub>▲ 桌面端电影级沉浸视觉风：磨砂玻璃居中舞台 + 官方一词一图丝滑切景</sub></p>
+  <br/>
+  <img src="assets/showcase/demo_onboarding.gif" width="90%" alt="聚光灯交互式新手引导演示" />
+  <p><sub>▲ 聚光灯实操式 6 步新手引导：支持真实点击高亮区与键盘 Space / 3 / ← 响应</sub></p>
+</div>
 
-#### 3. 双端深度打磨的专注交互体验
-- **Windows 桌面端 Pro 工作台**：
-  - 左侧**上下双区独立滚动**（学科列表与学习计划同屏常驻）+ 右侧冲刺仪表盘与可点击回看的**最近刷词足迹**；
-  - **自动进入专注沉浸模式（Zen Mode）**：开始刷词/刷题后四周侧栏丝滑收起、中心主卡片与单词排版同步放大，按 `Esc` 或点击右上角浮标随时展开；
-  - **全键盘无鼠标盲刷**：`Space` 显隐释义 · `1/2/3` 不认识/模糊/秒懂 · `←/→` 上一词/返回 · `R` 朗读单词 · `E` 朗读例句；
-  - **聚光灯交互式新手引导**：首次启动通过高亮框与实操检测丝滑引导核心操作，完成后自动持久化不再重复弹出（可在设置中随时重播）。
-- **Android 手机端单手盲刷体验**：
-  - **物理音量键全盲刷**：音量下键 1 击秒懂 / 2 击模糊（常驻释义待续） / 3 击不认识（常驻释义+进错词本）；音量上键 1 击展释义 / 2 击隐释义 / 3 击回看上一词；
-  - **原生低延迟 `AudioTrack` PCM 节奏音效** + 底部可拖动快捷音量条；
-  - **三级情绪化震动反馈（Android 原生波形）**：
-    - **秒懂 / 答对**：短促轻快上扬双轻弹，爽脆积极；
-    - **模糊**：节奏放缓、力度微降的迟滞双顿，提示略感犹豫；
-    - **不认识 / 答错**：三段递减下坠长震，营造明显沉重提醒；
-    - 设置页提供 **「手按屏幕选择震动」** 与 **「音量键选择震动」** 两枚独立开关，互不干扰。
-  - **可视化主页布局自定义**：支持实时拖拽调整三键高度与「上一词」组件顺序。
+- **自动进入专注沉浸模式（Zen Mode）**：开始刷词/刷题后四周侧栏丝滑收起、中心主卡片与单词排版同步放大，按 `Esc` 或点击右上角浮标随时展开；
+- **全键盘无鼠标盲刷**：`Space` 显隐释义 · `1/2/3` 不认识/模糊/秒懂 · `←/→` 上一词/返回 · `R` 朗读单词 · `E` 朗读例句。
 
-#### 4. 双引擎跨端实时同步 & 离线容灾
-- **云端账号实时同步**：默认直连官方云服务器（普通用户仅需用户名+密码即可跨网实时同步），同时在「设置 → 自建服务器连接」保留极客私有节点入口与软件内图文部署教程。
-- **免网页原生局域网直连**：同 Wi-Fi 下通过 UDP 局域网自动发现 + HTTP/SSE 实时双向合并，无需公网服务器也可在电脑与手机间毫秒级同步进度。
-- **离线优先 + 本地双备份 + 三色健康灯**：本地存档与云端静默双备份，头像角标绿/黄/红三色直观呈现连接与存储健康状态，弱网/断网 10 秒超时自动优雅加载本地进度并在联网后无损单调合并。
+#### 3. Android 单手盲刷 × 三级情绪化震动反馈与独立双开关
+- **物理音量键全盲刷**：音量下键 1 击秒懂 / 2 击模糊（常驻释义待续） / 3 击不认识（常驻释义+进错词本）；音量上键 1 击展释义 / 2 击隐释义 / 3 击回看上一词；
+- **原生低延迟 `AudioTrack` PCM 节奏音效** + 底部可拖动快捷音量条；
+- **三级情绪化震动反馈（Android 原生 `VibrationEffect` 振幅波形）**：
+  - **秒懂 / 答对**：短促轻快上扬双轻弹，爽脆积极；
+  - **模糊**：节奏放缓、力度微降的迟滞双顿，提示略感犹豫；
+  - **不认识 / 答错**：三段递减下坠长震，营造明显沉重提醒；
+  - 设置页提供 **「手按屏幕选择震动」** 与 **「音量键选择震动」** 两枚独立开关，互不干扰。
+- **可视化主页布局自定义**：支持实时拖拽调整三键高度与「上一词」组件顺序。
 
-#### 5. 课后阅读检验卷 & AI 自定义词表导入
-- **仿六级真题风阅读检验卷**：每组刷完或点击「阅读卷」，严格按「不认识 >> 模糊 > 秒懂」加权自动生成含 **Section A 选词填空 + Section C 仔细阅读** 的检验卷。
+#### 4. 双引擎跨端实时同步 & Apple 风格设置中心
+
+<div align="center">
+  <img src="assets/showcase/showcase_settings_sync.png" width="90%" alt="设置中心与双引擎同步面板" />
+  <p><sub>▲ Apple 风格统一圆角设置中心（含独立震动双开关）× 零配置官方云同步 / 局域网直连面板</sub></p>
+</div>
+
+- **云端账号实时同步**：默认直连官方云服务器（普通用户仅需用户名+密码即可跨网实时同步），同时在「设置 → 自建服务器连接」保留极客私有节点入口与软件内图文部署教程；
+- **免网页原生局域网直连**：同 Wi-Fi 下通过 UDP 自动发现 + HTTP/SSE 实时双向合并，无需公网服务器也可在电脑与手机间毫秒级同步进度；
+- **离线优先 + 本地双备份 + 三色健康灯**：头像角标绿/黄/红三色直观呈现连接与存储健康状态，弱网/断网 10 秒超时自动优雅加载本地存档并在联网后无损单调合并。
+
+#### 5. 电影级沉浸视觉、官方下载中心与课后阅读检验卷
+- **四级智能视觉引擎**：官方专属一词一图 → 按需下载的高清视觉资源包（不占主安装包体积）→ 自定义词库可选联网补图 → 24 组轻量离线精选场景优雅降级；
+- **内置官方下载中心**：支持在线拉取官方扩展词库与高清视觉包，内置「航空与低空高频词 · 视觉体验包（12 词一词一图）」；
+- **仿六级真题风阅读检验卷**：每组刷完或点击「阅读卷」，严格按「不认识 >> 模糊 > 秒懂」加权自动生成含 **Section A 选词填空 + Section C 仔细阅读** 的检验卷；
 - **一键导入自定义词表**：内置 AI 格式转换提示词一键复制，支持粘贴或文件导入任意自定义 JSON 词表。
 
 ### 仓库目录结构
@@ -80,7 +126,7 @@
 ```text
 DingDeck/
 ├─ android/                     # Android 原生壳工程 (AndroidManifest.xml + MainActivity.java)
-├─ assets/                      # 应用图标 (.ico / .png)
+├─ assets/                      # 应用图标 (.ico / .png) 与 README/Release 演示动图 (showcase/)
 ├─ data/                        # 开放式 JSON 词库、题库与下载中心目录（唯一数据源）
 │  ├─ cet6.json                 # 六级精选 800 词 + 60 熟词僻义（99 套真题词频更新）
 │  ├─ cet6_merged_full.json     # 六级卷面+听力合并去重全量（6,958 词）
@@ -179,8 +225,6 @@ All English decks are built via deterministic lemmatization and frequency counti
 | **Exam Banks** | **Kaoyan Math I (301)** | 66 curated problems | Choice / Fill-in / Proof · Offline KaTeX math rendering & step-by-step hints |
 | **Exam Banks** | **Automatic Control (816)** | 63 curated problems | Choice / Short-answer / Bode & root-locus plots · 13 bundled engineering diagrams & cheatsheet |
 | **Exam Banks** | **Kaoyan Politics (101)** | 114 sprint items | Single-choice / Multi-choice / Essay with item-by-item scoring |
-
-> **Fast Paginated Word List**: Large 6,000+ word decks render smoothly with chunked pagination (150 items initial + load-more) and non-blurring full-deck instant search.
 
 #### 2. Cinema Immersive Visual Mode & Official Download Center
 - **Dual Visual Themes**: Switch between Minimalist Card Style and Cinema Immersive Mode (desktop frosted-glass center stage + full-bleed mobile canvas).
