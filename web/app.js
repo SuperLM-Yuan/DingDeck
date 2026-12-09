@@ -1,7 +1,8 @@
-/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.0 */
+/* DingDeck (叮卡) Multi-Subject Study Engine v2.3.1 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
+  { id: "cet6_merged_full", label: "六级卷听全量", ico: "合", color: "#1D4ED8", total: 6958, tag: "6958词·卷听合并", desc: "1990–2026 六级99套卷面+103套听力全量去重合并（按总词频降序）", type: "vocab", fullMode: true },
   { id: "cet6_full", label: "六级全量词频", ico: "全", color: "#0369A1", total: 6201, tag: "6201词·频次降序", desc: "1990–2026 99套六级历年真题完整全量词库（按词频降序）", type: "vocab", fullMode: true },
   { id: "cet6_listening", label: "六级听力全量", ico: "听", color: "#0284C7", total: 4503, tag: "4503词·103套音频", desc: "1991–2026 103套六级真题听力完整全量词库（按词频降序）", type: "vocab", fullMode: true },
   { id: "cet4_listening", label: "四级听力全量", ico: "四", color: "#0891B2", total: 1992, tag: "1992词·42套音频", desc: "1993–2026 42套四级真题听力完整全量词库（按词频降序）", type: "vocab", fullMode: true },
@@ -133,9 +134,35 @@ function playSfx(kind) {
   } catch (e) {}
 }
 
-function haptic(ms) {
-  if (ANDROID_MODE && typeof window.AndroidBridge.vibrate === "function") {
-    try { window.AndroidBridge.vibrate(ms); } catch (e) {}
+function haptic(kindOrMs, source = "touch") {
+  // 独立控制「手按屏幕选择」与「物理音量键盲刷」震动开关
+  if (source === "vol") {
+    if (state.hapticVol === false) return;
+  } else {
+    if (state.hapticTouch === false) return;
+  }
+  const kind = typeof kindOrMs === "string" ? kindOrMs
+    : (kindOrMs >= 30 ? "no" : (kindOrMs >= 20 ? "mid" : (kindOrMs >= 15 ? "ok" : "flip")));
+
+  if (ANDROID_MODE) {
+    if (typeof window.AndroidBridge.vibratePattern === "function") {
+      try { window.AndroidBridge.vibratePattern(kind); return; } catch (e) {}
+    }
+    if (typeof window.AndroidBridge.vibrate === "function") {
+      const ms = kind === "no" ? 45 : (kind === "mid" ? 26 : (kind === "ok" ? 16 : 12));
+      try { window.AndroidBridge.vibrate(ms); return; } catch (e) {}
+    }
+    return;
+  }
+  // 移动端浏览器优雅降级 Web Vibration API
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    const patterns = {
+      ok: [18, 34, 24],
+      mid: [55, 65, 72],
+      no: [95, 55, 110, 55, 145],
+      flip: [12],
+    };
+    try { navigator.vibrate(patterns[kind] || [12]); } catch (e) {}
   }
 }
 
@@ -158,6 +185,8 @@ let state = {
   dark: false,
   sfx: true,
   volKey: true,
+  hapticTouch: true,
+  hapticVol: true,
   volume: 75,
   layout: { order: "prev-top", dockPos: 38 },
   daily: 200,
@@ -167,6 +196,7 @@ let state = {
   customDecks: [],
   vocabUI: {
     cet6: { day: "d1", sub: "all", mode: "card" },
+    cet6_merged_full: { day: "all", sub: "all", mode: "card" },
     cet6_full: { day: "all", sub: "all", mode: "card" },
     cet6_listening: { day: "all", sub: "all", mode: "card" },
     cet4_listening: { day: "all", sub: "all", mode: "card" },
@@ -176,6 +206,7 @@ let state = {
   },
   vocabProg: {
     cet6: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
+    cet6_merged_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
     cet6_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
     cet6_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
     cet4_listening: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} },
@@ -289,7 +320,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (saved.layout && typeof saved.layout === "object") {
@@ -394,6 +425,8 @@ function applyVisualPrefs() {
   if (ds) ds.textContent = state.sfx ? "音效开" : "静音";
   setSwitchUI("btnSfxSet", !!state.sfx);
   setSwitchUI("btnVolKey", !!state.volKey);
+  setSwitchUI("btnHapticTouch", state.hapticTouch !== false);
+  setSwitchUI("btnHapticVol", state.hapticVol !== false);
   syncDailySelectUI();
   document.getElementById("selAccent").value = state.accent || "en-US";
   setSwitchUI("btnAutoSpeak", !!state.autoSpeak);
@@ -648,15 +681,15 @@ window.__onVolumeDownTap = function (count) {
     if (ui.mode !== "card" || (!queue.length && historyCursor < 0)) return;
     if (waitingNext && historyCursor < 0) {
       if (count === 1) {
-        confirmWaitingNext();
+        confirmWaitingNext("vol");
       } else if (count === 2) {
         waitingNext.level = "mid";
-        playSfx("mid"); haptic(20);
+        playSfx("mid"); haptic("mid", "vol");
         showKeyToast("已改为模糊 · 单击音量下键切下一词", "mid");
         renderCurrentSubject();
       } else if (count >= 3) {
         waitingNext.level = "no";
-        playSfx("no"); haptic(32);
+        playSfx("no"); haptic("no", "vol");
         showKeyToast("已改为不认识 · 单击音量下键切下一词", "no");
         renderCurrentSubject();
       }
@@ -664,13 +697,13 @@ window.__onVolumeDownTap = function (count) {
     }
     if (count === 1) {
       showKeyToast("叮！秒懂过关", "ok");
-      markVocabCard("ok");
+      markVocabCard("ok", false, false, "vol");
     } else if (count === 2) {
       showKeyToast("模糊 · 记好后单击音量下键继续", "mid");
-      markVocabCard("mid");
+      markVocabCard("mid", false, false, "vol");
     } else if (count >= 3) {
       showKeyToast("不认识 · 记好后单击音量下键继续", "no");
-      markVocabCard("no");
+      markVocabCard("no", false, false, "vol");
     }
     return;
   }
@@ -682,11 +715,11 @@ window.__onVolumeDownTap = function (count) {
   if (!isObj) {
     if (count === 1) {
       showKeyToast("叮！已掌握过关", "ok");
-      markSubjectiveQ(true);
+      markSubjectiveQ(true, "vol");
     } else if (count >= 2) {
       showKeyToast("进错题本 · 3题后回炉", "no");
-      if (!revealed) { revealed = true; renderCurrentSubject(); playSfx("no"); haptic(30); }
-      else markSubjectiveQ(false);
+      if (!revealed) { revealed = true; renderCurrentSubject(); playSfx("no"); haptic("no", "vol"); }
+      else markSubjectiveQ(false, "vol");
     }
   }
 };
@@ -701,21 +734,21 @@ window.__onVolumeUpTap = function (count) {
     if (!curItem) return;
     if (c === 1) {
       cardMode = "full";
-      playSfx("flip");
+      playSfx("flip"); haptic("flip", "vol");
       showKeyToast("显示释义与例句", "");
       renderCurrentSubject();
     } else if (c === 2) {
       cardMode = historyCursor >= 0 ? "brief" : "hidden";
-      playSfx("flip");
+      playSfx("flip"); haptic("flip", "vol");
       showKeyToast("已隐藏释义", "");
       renderCurrentSubject();
     } else if (c >= 3) {
-      goHistoryBack();
+      goHistoryBack("vol");
       showKeyToast("← 翻到上一词", "");
     }
   } else if (!isVocabSubject() && queue.length) {
     revealed = (c === 1) ? true : (c === 2 ? false : !revealed);
-    playSfx("flip");
+    playSfx("flip"); haptic("flip", "vol");
     renderCurrentSubject();
   }
 };
@@ -856,7 +889,7 @@ function onVocabCardTap() {
   renderCurrentSubject();
 }
 
-function goHistoryBack() {
+function goHistoryBack(source = "touch") {
   flushPendingVocabCommit();
   if (!vocabHistory.length) {
     showKeyToast("还没有已刷过的上一词哦", "");
@@ -873,11 +906,11 @@ function goHistoryBack() {
   cardMode = "brief"; // 默认只显示单词下方简明中文，卡片高度稳定不跳动！
   cardEnterAnim = "anim-from-left"; // 上一词从屏幕左边滑入！
   playSfx("flip");
-  haptic(12);
+  haptic("flip", source);
   renderCurrentSubject();
 }
 
-function goHistoryForward() {
+function goHistoryForward(source = "touch") {
   flushPendingVocabCommit();
   if (historyCursor < 0) return;
   if (historyCursor < vocabHistory.length - 1) {
@@ -889,7 +922,7 @@ function goHistoryForward() {
   }
   cardEnterAnim = "anim-from-right"; // 下一词/当前词从屏幕右边滑入！
   playSfx("flip");
-  haptic(12);
+  haptic("flip", source);
   renderCurrentSubject();
 }
 
@@ -1177,7 +1210,7 @@ function bindCardSwipe(cardEl) {
   });
 }
 
-function rerateHistoryCard(newLevel) {
+function rerateHistoryCard(newLevel, source = "touch") {
   if (historyCursor < 0 || !vocabHistory[historyCursor]) return;
   const rec = vocabHistory[historyCursor];
   const prog = state.vocabProg[state.subject];
@@ -1185,7 +1218,7 @@ function rerateHistoryCard(newLevel) {
   const uid = rec.item.uid;
 
   playSfx(newLevel);
-  haptic(newLevel === "ok" ? 15 : (newLevel === "mid" ? 22 : 35));
+  haptic(newLevel, source);
 
   if (rec.level === newLevel) {
     showKeyToast("当前已是该选项（左滑返回新词）", newLevel);
@@ -1222,21 +1255,21 @@ function rerateHistoryCard(newLevel) {
   renderCurrentSubject();
 }
 
-function confirmWaitingNext() {
+function confirmWaitingNext(source = "touch") {
   if (!waitingNext) return;
   const lv = waitingNext.level;
   waitingNext = null;
   playSfx("flip");
-  haptic(12);
-  commitVocabCardNow(lv, true);
+  haptic("flip", source);
+  commitVocabCardNow(lv, true, source);
 }
 
-function markVocabCard(level, silent, skipFlash) {
+function markVocabCard(level, silent, skipFlash, source = "touch") {
   if (layoutEditMode) return;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   // 如果当前正处于右滑回看历史单词模式，点击下方三个按钮直接修改该词的选项！
   if (historyCursor >= 0) {
-    rerateHistoryCard(level);
+    rerateHistoryCard(level, source);
     return;
   }
   // 如果上一张秒懂词还处在短暂释义展示中，立即先提交上一张再处理新操作
@@ -1248,7 +1281,7 @@ function markVocabCard(level, silent, skipFlash) {
   if (!skipFlash && ui.mode === "card" && (level === "mid" || level === "no")) {
     if (!silent) {
       playSfx(level);
-      haptic(level === "mid" ? 22 : 35);
+      haptic(level, source);
     }
     cardMode = "full";
     waitingNext = { level };
@@ -1260,7 +1293,7 @@ function markVocabCard(level, silent, skipFlash) {
   if (!skipFlash && ui.mode === "card" && cardMode === "hidden") {
     if (!silent) {
       playSfx(level);
-      haptic(15);
+      haptic(level, source);
     }
     cardMode = "brief";
     renderCurrentSubject();
@@ -1268,20 +1301,20 @@ function markVocabCard(level, silent, skipFlash) {
       level,
       timer: setTimeout(() => {
         pendingCommit = null;
-        commitVocabCardNow(level, true);
+        commitVocabCardNow(level, true, source);
       }, 380),
     };
     return;
   }
-  commitVocabCardNow(level, silent);
+  commitVocabCardNow(level, silent, source);
 }
 
-function commitVocabCardNow(level, silent) {
+function commitVocabCardNow(level, silent, source = "touch") {
   const data = DATA_CACHE[state.subject];
   if (!queue.length) return;
   if (!silent) {
     playSfx(level);
-    haptic(level === "ok" ? 15 : (level === "mid" ? 22 : 35));
+    haptic(level, source);
   }
   const item = queue.shift();
   const ui = state.vocabUI[state.subject];
@@ -1359,11 +1392,11 @@ function chooseVocabQuiz(idx) {
   });
   if (opt.ok) {
     playSfx("ok");
-    haptic(15);
-    setTimeout(() => markVocabCard("ok", true, true), 420);
+    haptic("ok", "touch");
+    setTimeout(() => markVocabCard("ok", true, true, "touch"), 420);
   } else {
     playSfx("no");
-    haptic(35);
+    haptic("no", "touch");
     const item = queue[0];
     state.vocabProg[state.subject].wrong[item.uid] = 1;
     saveState();
@@ -1407,7 +1440,7 @@ function selectQuizOption(key) {
   quizAnswered = true; revealed = true;
   const isOk = (key === q.answer);
   playSfx(isOk ? "ok" : "no");
-  haptic(isOk ? 15 : 35);
+  haptic(isOk ? "ok" : "no", "touch");
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
   else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
@@ -1423,7 +1456,7 @@ function submitMultiChoice() {
   quizAnswered = true; revealed = true;
   const isOk = (picked === q.answer);
   playSfx(isOk ? "ok" : "no");
-  haptic(isOk ? 15 : 35);
+  haptic(isOk ? "ok" : "no", "touch");
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
   else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
@@ -1431,11 +1464,11 @@ function submitMultiChoice() {
   renderCurrentSubject(picked);
 }
 
-function markSubjectiveQ(ok) {
+function markSubjectiveQ(ok, source = "touch") {
   if (!queue.length) return;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   playSfx(ok ? "ok" : "no");
-  haptic(ok ? 15 : 35);
+  haptic(ok ? "ok" : "no", source);
   const q = queue.shift();
   const prog = state.quizProg[state.subject];
   if (ok) { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
@@ -1966,12 +1999,27 @@ function toggleVolKey() {
   }
   applyVisualPrefs(); saveState(); renderCurrentSubject();
 }
+function toggleHapticTouch() {
+  state.hapticTouch = (state.hapticTouch === false);
+  applyVisualPrefs(); saveState();
+  if (state.hapticTouch) haptic("ok", "touch");
+  showKeyToast(state.hapticTouch ? "已开启手按屏幕分级震动" : "已关闭手按屏幕震动", "");
+}
+function toggleHapticVol() {
+  state.hapticVol = (state.hapticVol === false);
+  applyVisualPrefs(); saveState();
+  if (state.hapticVol) haptic("ok", "vol");
+  showKeyToast(state.hapticVol ? "已开启音量键盲刷分级震动" : "已关闭音量键盲刷震动", "");
+}
 function toggleAutoSpeak() { state.autoSpeak = !state.autoSpeak; applyVisualPrefs(); saveState(); }
 function changeAccent(v) { state.accent = v; saveState(); }
 function changeDaily(v) {
   const n = Math.max(5, Math.min(1000, Math.round(Number(v) || 200)));
   state.daily = n;
-  for (const k of Object.keys(state.vocabUI)) { state.vocabUI[k].day = "d1"; state.vocabUI[k].sub = "all"; }
+  for (const k of Object.keys(state.vocabUI)) {
+    if (state.vocabUI[k].day !== "all") state.vocabUI[k].day = "d1";
+    state.vocabUI[k].sub = "all";
+  }
   syncDailySelectUI();
   saveState();
   if (isVocabSubject()) rebuildCurrentQueue(false);

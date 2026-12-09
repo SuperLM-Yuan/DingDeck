@@ -574,6 +574,45 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
 
         @JavascriptInterface
+        public void vibratePattern(final String kind) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                v.cancel();
+                long[] timings;
+                int[] amps;
+                if ("ok".equals(kind)) {
+                    // 秒懂 / 答对：短促轻快上扬双轻弹「哒-哒！」(欢快爽感)
+                    timings = new long[]{0, 18, 34, 24};
+                    amps = new int[]{0, 130, 0, 225};
+                } else if ("mid".equals(kind)) {
+                    // 模糊：略微迟滞下沉双顿「嗡…嗡」(微沮丧犹豫感)
+                    timings = new long[]{0, 55, 65, 72};
+                    amps = new int[]{0, 160, 0, 108};
+                } else if ("no".equals(kind)) {
+                    // 不认识 / 答错：沉重三段下坠长叹「咚—呜…嗯…」(明显沮丧感)
+                    timings = new long[]{0, 95, 55, 110, 55, 145};
+                    amps = new int[]{0, 235, 0, 155, 0, 78};
+                } else {
+                    // 翻牌 / 切科 / 撤回：极轻短点微触感
+                    timings = new long[]{0, 12};
+                    amps = new int[]{0, 75};
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (v.hasAmplitudeControl()) {
+                        v.vibrate(VibrationEffect.createWaveform(timings, amps, -1));
+                    } else {
+                        v.vibrate(VibrationEffect.createWaveform(timings, -1));
+                    }
+                } else {
+                    //noinspection deprecation
+                    v.vibrate(timings, -1);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
         public boolean copyText(final String text) {
             if (text == null) return false;
             runOnUiThread(new Runnable() {

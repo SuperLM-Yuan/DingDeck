@@ -633,6 +633,7 @@ def main():
         info = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=5).read().decode("utf-8"))
         ping = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/sync/ping", timeout=5).read().decode("utf-8"))
         d1 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6", timeout=5).read().decode("utf-8"))
+        d1_merged = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_merged_full", timeout=5).read().decode("utf-8"))
         d1_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_full", timeout=5).read().decode("utf-8"))
         d1_lis = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_listening", timeout=5).read().decode("utf-8"))
         d_ky1_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/kaoyan_en1_full", timeout=5).read().decode("utf-8"))
@@ -663,6 +664,7 @@ def main():
             "lan_url": info["lan_url"],
             "lan_ping_ok": ping.get("ok") is True,
             "cet6_vocab": len(d1["vocab"]),
+            "cet6_merged_vocab": len(d1_merged["vocab"]),
             "cet6_full_vocab": len(d1_full["vocab"]),
             "cet6_listening_vocab": len(d1_lis["vocab"]),
             "kaoyan_en1_full_vocab": len(d_ky1_full["vocab"]),
