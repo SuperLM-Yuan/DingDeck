@@ -1,27 +1,31 @@
 <div align="center">
 
-<img src="assets/app_icon.png" width="88" height="88" alt="叮卡应用图标">
+<img src="assets/app_icon.png" width="96" height="96" alt="叮卡 DingDeck">
 
-# 叮卡 DingDeck
+# 叮卡 DingDeck · 全科词题速刷台
 
-**背单词、刷真题，把自己的教材做成复习卡。**
+[![Version v2.6.0](https://img.shields.io/badge/Version-v2.6.0-2563EB?style=flat-square&logo=github&logoColor=white)](#download)
+[![Platform Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-0EA5E9?style=flat-square)](#download)
+[![SRS Dual Mode](https://img.shields.io/badge/SRS-Dual%20Mode-F97316?style=flat-square)](#plans)
+[![Vocab 27,546 entries](https://img.shields.io/badge/Vocab-27%2C546%20Entries-10B981?style=flat-square)](#decks)
+[![Sync Cloud and LAN](https://img.shields.io/badge/Sync-Cloud%20%2B%20LAN-8B5CF6?style=flat-square)](#sync)
+[![License MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 
-Windows · Android · 离线学习 · 可选个人 AI 接口
+**背单词、刷真题，把自己的教材做成复习卡。**<br>
+*Offline flashcards, spaced repetition and exam practice for Android and Windows*
 
-[下载安装](https://github.com/SuperLM-Yuan/DingDeck/releases) · [跟着示例试一次](#try-it) · [学习计划](#plans) · [从源码构建](#build) · [English](#english)
+**[下载 Releases](https://github.com/SuperLM-Yuan/DingDeck/releases)** &nbsp;·&nbsp; [快速上手](#try-it) &nbsp;·&nbsp; [学习计划](#plans) &nbsp;·&nbsp; [教材制卡](#materials) &nbsp;·&nbsp; [学习战绩](#records) &nbsp;·&nbsp; [源码构建](#build) &nbsp;·&nbsp; [English](#english)
 
 </div>
 
-同一道极限题，解析用了洛必达法则，你却用等价无穷小算出了答案。下次复习时，你能分清**见过哪些方法、自己真正用过哪些方法**吗？
-
-叮卡把题目和解题过程分开记录。导入试题，写下思路，再打开成就墙，就能看到同一个知识点在不同题目里出现和使用的次数。
-
 <p align="center">
   <img src="assets/showcase/demo_v260_intro.gif" width="100%" alt="从叮卡桌面端导入两道极限题，填写解题过程并查看知识点成就墙">
-  <br><sub>v2.6.0 实录 · 两道题都涉及洛必达法则，这次解题用的是等价无穷小。</sub>
+  <br><sub>v2.6.0 实录 · 导入试卷 → 写下解题思路 → 在成就墙查看用过的知识点</sub>
 </p>
 
-## 下载与升级
+<a id="download"></a>
+
+## 📥 下载与升级
 
 在 [GitHub Releases](https://github.com/SuperLM-Yuan/DingDeck/releases) 的 Assets 中选择对应安装包。下表列出 **v2.6.0** 的文件名。日常背词、做题、导题和本地制卡都可以离线使用。
 
@@ -34,7 +38,9 @@ Windows · Android · 离线学习 · 可选个人 AI 接口
 
 <a id="try-it"></a>
 
-## 用两道极限题试一次
+## 🚀 快速上手 · 用两道极限题试一次
+
+同一道极限题，解析用了洛必达法则，你却用等价无穷小算出了答案。叮卡会把**题目涉及的方法**和**你实际用过的方法**分开记录。在成就墙上，同一个知识点可以跨试卷累计。
 
 桌面端点击左上角 **＋ 导入**，手机端打开 **设置 → 导入学习资料 → 导入**。选择「试题文本」，粘贴下面的内容，点击「本地预览」，核对答案和知识点后确认导入。
 
@@ -64,7 +70,7 @@ A. 0  B. 1  C. 1/2  D. 不存在
 
 <a id="plans"></a>
 
-## 每个库都能有自己的复习节奏
+## 🧠 双模式学习计划 · 每个库都有自己的节奏
 
 在「设置 → 本库日程」单独设置。比如六级词汇按考试日期倒推，数学题库每天自由刷 10 题。切换模式会保留已学内容和复习进度。
 
@@ -85,7 +91,9 @@ A. 0  B. 1  C. 1/2  D. 不存在
 - **跨天继续**　第二天重新打开，先看昨天的完成情况。一直开着跨过零点，应用会衔接今天的队列。
 - **考试倒计时**　桌面端点击「编辑倒计时」，或在设置里的「冲刺仪表盘」添加、修改、移除考试。倒计时由你填写，所有题库共用，日期不会自动跟随考试公告更新。
 
-## 把自己的试卷和教材带进来
+<a id="materials"></a>
+
+## 📚 试卷导入与教材制卡
 
 | 资料 | 从哪里导入 | 叮卡会做什么 |
 | --- | --- | --- |
@@ -103,7 +111,9 @@ A. 0  B. 1  C. 1/2  D. 不存在
 
 导题预览会去重，缺少答案或选项不完整的题目会提示检查。扫描版 PDF 请先做 OCR。复杂公式、图片题和跨页表格可能丢失信息，导入前请对照原文。可以先用一章试试，再决定是否导入整本书。
 
-## 学完以后，看看哪些内容真正用上了
+<a id="records"></a>
+
+## 🏆 动态阅读卷与学习战绩
 
 <table>
   <tr><th width="50%">用今天学过的词做一份阅读卷</th><th width="50%">从学习记录追到一张卡片</th></tr>
@@ -121,9 +131,12 @@ A. 0  B. 1  C. 1/2  D. 不存在
 
 <sub>本页 v2.6.0 动图录自项目实际界面，采用示例题目、模拟日期和独立学习记录。竖屏演示使用浏览器移动端布局。</sub>
 
-## 内置内容与操作
+<a id="decks"></a>
 
-开箱可用 **8 个英语词库、3 个学科题库**。不同词库之间存在重复词，表内按各库独立计数。
+## 🎯 内置词库、题库与快捷操作
+
+**8 个英语词库 · 27,546 条词汇记录 · 3 个学科题库 · 243 道题**<br>
+词汇数量按各库独立计数，同一个词可能同时出现在精选、听力和全量词库中。
 
 | 方向 | 内置内容 |
 | --- | --- |
@@ -152,7 +165,9 @@ A. 0  B. 1  C. 1/2  D. 不存在
 
 </details>
 
-## 数据、同步与个人 AI
+<a id="sync"></a>
+
+## ☁️ 离线学习、跨端同步与个人 AI
 
 | 场景 | 数据如何处理 |
 | --- | --- |
@@ -164,7 +179,7 @@ A. 0  B. 1  C. 1/2  D. 不存在
 
 <a id="build"></a>
 
-## 从源码运行与构建
+## 🛠️ 从源码运行与构建
 
 建议使用 Python 3.10 或更高版本。在仓库根目录运行以下命令。
 
