@@ -85,7 +85,6 @@ body.dark .brand-logo { color: #0F172A; }
   background: var(--card); border: 1px solid var(--border); border-radius: 12px;
   padding: 7px 9px; margin: 2px 0 7px; box-shadow: 0 4px 14px rgba(18,42,70,0.06);
 }
-.day-drawer-sub { margin-top: 6px; display: flex; justify-content: flex-start; }
 
 /* Toolbar rows */
 .scroll-row {
@@ -1141,9 +1140,9 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
     transition: height .38s cubic-bezier(.22, 1, .36, 1), opacity .3s ease, transform .38s cubic-bezier(.22, 1, .36, 1), border-color .3s ease;
   }
   .dtb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .dtb-crumb { font-size: 15.5px; font-weight: 800; color: var(--text); white-space: nowrap; }
-  .dtb-crumb span { color: var(--muted); font-weight: 500; margin: 0 6px; }
-  .dtb-sub { display: flex; align-items: center; gap: 8px; }
+  .dtb-crumb { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size: 15.5px; font-weight: 800; color: var(--text); white-space: nowrap; }
+  .dtb-crumb > span:first-of-type { color: var(--muted); font-weight: 500; margin: 0 6px; }
+
   .dtb-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 
   .app > .progress-wrap {
@@ -1240,13 +1239,26 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
   }
   .ins-action:hover { border-color: var(--primary); background: var(--primary-soft); }
 
-  .countdown-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
-  .cd-pill {
-    background: var(--card); border: 1px solid var(--border); border-radius: 9px;
-    padding: 6px 8px; font-size: 11px; color: var(--muted);
-    display: flex; justify-content: space-between; align-items: center;
+  .dashboard-title { display: inline-flex; align-items: center; gap: 7px }
+  .dashboard-percent { color: var(--primary); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums }
+  .countdown-row {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    margin-bottom: 10px; max-height: 88px; overflow-y: auto; scrollbar-width: thin;
   }
-  .cd-pill b { color: var(--primary); font-size: 13px; }
+  .countdown-row:empty { display:none }
+  .countdown-row:has(.cd-wide) { grid-template-columns: minmax(0, 1fr) }
+  .countdown-row .cd-pill:last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .cd-pill {
+    min-width: 0; cursor: pointer; gap: 4px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px;
+    padding: 6px 8px; font: inherit; font-size: 11.5px; line-height: 18px; color: var(--muted);
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .cd-pill:hover { border-color: var(--primary) }
+  .cd-caption { overflow: hidden; text-overflow: ellipsis; text-align: left }
+  .cd-pill time { justify-self: center }
+  .cd-pill b { justify-self: end; color: var(--primary); font-size: 13px; }
 
   .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
   .kpi-box {
@@ -1900,10 +1912,14 @@ body.no-zen-trans, body.no-zen-trans * {
   border: 1px solid var(--border);
   box-shadow: 0 6px 20px rgba(15, 35, 65, 0.14);
   font-size: 11.5px; font-weight: 700; cursor: pointer;
-  opacity: 0; pointer-events: none; transform: translateY(-6px);
+  visibility: hidden; opacity: 0; pointer-events: none; transform: translateY(-6px);
   transition: opacity .14s ease, transform .22s cubic-bezier(0.22, 1, 0.36, 1), border-color .22s ease;
 }
-.zen-exit-pill:hover { opacity: 1 !important; border-color: var(--primary); transform: translateY(-1px); }
+@media (hover: hover) and (pointer: fine) {
+  body.desk-zen:not(.desk-zen-pre) .zen-exit-pill:hover {
+    opacity: 1; border-color: var(--primary); transform: translateY(-1px);
+  }
+}
 .zen-pill-desk, .zen-pill-kbd { display: none; }
 .zen-pill-mob { display: inline; }
 body.immersive .zen-exit-pill {
@@ -1912,7 +1928,7 @@ body.immersive .zen-exit-pill {
   backdrop-filter: var(--imm-glass-blur); -webkit-backdrop-filter: var(--imm-glass-blur);
 }
 body.desk-zen:not(.desk-zen-pre) .zen-exit-pill {
-  opacity: 0.72; pointer-events: auto; transform: translateY(0);
+  visibility: visible; opacity: 0.72; pointer-events: auto; transform: translateY(0);
   transition: opacity .34s ease .08s, transform .36s cubic-bezier(0.22, 1, 0.36, 1) .06s, border-color .22s ease;
 }
 

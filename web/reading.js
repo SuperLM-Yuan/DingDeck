@@ -56,7 +56,7 @@ function blankTargetInSentence(sentence, word) {
 function buildReadingExamPaper(data, tab, filtered, prog) {
   const { wrong, fuzzy, ok } = pickWeightedReadingWords(filtered, prog);
   const allPool = [...wrong, ...fuzzy, ...ok];
-  if (allPool.length < 6) return null;
+  if (!allPool.length) return null;
 
   // Assign priority tier tag for transparent feedback
   const tierOf = (item) => prog.wrong[item.uid] ? "no" : (prog.fuzzy[item.uid] ? "mid" : "ok");
@@ -182,21 +182,21 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
       const c = others[Math.floor(Math.random() * others.length)];
       if (idx % 2 === 0) {
         // Meaning-in-context comprehension question -> distractors use other words' exam Chinese meanings
-        if (!seenM.has(c.m)) { seenM.add(c.m); picks.push({ text: `${formatPos(c)} ${c.m}`, ok: false }); }
+        if (!seenM.has(c.m)) { seenM.add(c.m); picks.push({ text: `${formatPos(c)} ${c.m}`, ok: false, uid: c.uid }); }
       } else {
         // Sentence-comprehension paraphrase question -> distractors use other words' authentic sentences' Chinese meanings!
         const cCn = getCnForWord(c);
-        if (!seenM.has(cCn)) { seenM.add(cCn); picks.push({ text: cCn, ok: false }); }
+        if (!seenM.has(cCn)) { seenM.add(cCn); picks.push({ text: cCn, ok: false, uid: c.uid }); }
       }
     }
 
     let stem = "";
     if (idx % 2 === 0) {
       stem = `${46 + idx}. What does the word "<u>${esc(item.w)}</u>" in Paragraph ${paraNum} most likely mean in this context?`;
-      picks.push({ text: `${formatPos(item)} ${item.m}`, ok: true });
+      picks.push({ text: `${formatPos(item)} ${item.m}`, ok: true, uid: item.uid });
     } else {
       stem = `${46 + idx}. Based on the key sentence containing "<u>${esc(item.w)}</u>" in Paragraph ${paraNum}, which statement accurately reflects the author's point?`;
-      picks.push({ text: cn, ok: true });
+      picks.push({ text: cn, ok: true, uid: item.uid });
     }
     for (let i = picks.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -209,7 +209,7 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
       item,
       tier,
       stem,
-      options: picks.map((p, oi) => ({ letter: ["A", "B", "C", "D"][oi], text: p.text, ok: p.ok })),
+      options: picks.map((p, oi) => ({ letter: ["A", "B", "C", "D"][oi], text: p.text, ok: p.ok, uid: p.uid })),
       ansLetter: ["A", "B", "C", "D"][ansIdx],
       sent,
       cn,
@@ -241,19 +241,144 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
   };
 }
 
-function startGroupReadingExam(forceNew) {
-  const data = DATA_CACHE[state.subject];
-  if (!data || !isVocabSubject()) return;
-  const prog = state.vocabProg[state.subject];
+function readingPool() {
+  const sid = state.subject, data = DATA_CACHE[sid], prog = state.vocabProg[sid];
   const { tab, filtered } = getVocabFiltered(data);
-  if (forceNew || !activeReadingPaper || activeReadingPaper.tabTitle !== tab.title || activeReadingPaper.subjectName !== data.name) {
-    activeReadingPaper = buildReadingExamPaper(data, tab, filtered, prog);
-    activeBlankIdx = 0;
+  const free = prog.schedule.mode === 'free';
+  const cur = prog.plan.lastActiveDay, today = prog.plan.days[cur];
+  const ids = free ? Object.values(prog.journal).filter(e => e.day === cur && !e.deleted).map(e => e.uid)
+    : tab.dayNum ? [...tab.newIds, ...tab.revIds] : filtered.map(x => x.uid);
+  const map = getVocabMapByUid(data);
+  const items = [...new Set(ids)].filter(id => map.has(id)).map(uid => ({ ...map.get(uid), uid }));
+  const key = free ? 'free/' + getTodayDateStr() : 'strict/' + tab.id;
+  const threshold = free ? Math.min(30, Math.max(1, today.newTarget + today.revTarget)) : 1;
+  return { data, prog, key, items, threshold, title: free ? '今日所学' : tab.title };
+}
+
+function readingEntryHtml() {
+  const { items, threshold } = readingPool();
+  const missing = threshold - items.length;
+  if (!items.length && state.vocabProg[state.subject].schedule.mode === 'strict') {
+    return '<div class="done-box"><h2>这组没有可出题的词</h2><p>切换到有词的 Day 即可生成阅读卷。</p></div>';
   }
-  state.vocabUI[state.subject].mode = "reading";
+  return `<div class="done-box"><h2>${missing > 0 ? '再学 ' + missing + ' 个词解锁阅读卷' : '阅读卷已就绪'}</h2>
+    <p>已收录 ${items.length} 个词 · 作答后保留原题，再次进入时追加新题。</p>
+    ${missing > 0 ? '' : '<button class="primary-btn" onclick="startGroupReadingExam(false)">进入阅读卷</button>'}</div>`;
+}
+
+function saveReadingAnswer(uid) {
+  const paper = activeReadingPaper;
+  paper.started = true;
+  paper.updatedAt = Date.now();
+  if (uid) {
+    const xp = state.vocabProg[state.subject].exposure[paper.id];
+    xp.filled[uid] = (xp.filled[uid] || 0) + 1;
+    xp.updatedAt = Date.now();
+  }
+  saveState();
+}
+
+// Count literal occurrences in displayed English text. Ignore hidden cloze
+// answers and render passes. Each new version owns one immutable exposure id.
+function countReadingText(data, xp, text) {
+  const counts = new Map();
+  for (const token of text.toLowerCase().match(/[a-z]+(?:['-][a-z]+)*/g) || []) {
+    counts.set(token, (counts.get(token) || 0) + 1);
+  }
+  for (const item of data.vocab) {
+    const word = item.w.toLowerCase().trim(), id = 'v_' + item.r;
+    const count = word.includes(' ') ? text.toLowerCase().split(word).length - 1 : counts.get(word);
+    if (count) xp.seen[id] = (xp.seen[id] || 0) + count;
+  }
+  xp.updatedAt = Date.now();
+}
+
+function startGroupReadingExam(forceNew) {
+  if (!isVocabSubject()) return;
+  const { data, prog, key, items, threshold, title } = readingPool();
+  const ui = state.vocabUI[state.subject];
+  ui.mode = 'reading';
+  dayDrawerOpen = false;
+  if (!prog.papers) prog.papers = {};
+  if (!prog.exposure) prog.exposure = {};
+  let paper = prog.papers[key];
+  if (!items.length || (items.length < threshold && !paper?.started)) {
+    activeReadingPaper = null;
+    renderCurrentSubject();
+    return;
+  }
+  const covered = new Set(paper?.covered || []);
+  const fresh = items.filter(x => !covered.has(x.uid));
+  const rebuild = !paper || (!paper.started && (forceNew || fresh.length)) || (forceNew && paper.submitted);
+  if (rebuild) {
+    paper = buildReadingExamPaper(data, { title }, items, prog);
+    if (!paper) return;
+    paper.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    paper.covered = [];
+    paper.extra = [];
+    prog.papers[key] = paper;
+    const xp = prog.exposure[paper.id] = { seen: {}, filled: {} };
+    const text = [
+      ...paper.secAParagraphs.flat().map(x => x.lead + x.before + ' ' + x.after),
+      ...paper.secCParagraphs.flat().map(x => x.lead + x.sent),
+      ...paper.secCQuestions.map(q => q.stem.replace(/<[^>]+>/g, '')),
+    ].join(' ');
+    countReadingText(data, xp, text);
+  }
+  if (rebuild || fresh.length) {
+    // Compact supplemental questions reference the source deck by uid.
+    // Once started, all previously numbered questions stay in place.
+    const used = new Set([...paper.secAItems, ...paper.secCQuestions].map(q => q.item.uid));
+    const added = (rebuild ? items : fresh).filter(x => !used.has(x.uid));
+    for (const item of added) {
+      const choices = [item.uid];
+      const meanings = new Set([item.m]);
+      const offset = Math.floor(Math.random() * items.length);
+      for (let i = 0; i < items.length && choices.length < 4; i++) {
+        const other = items[(i + offset) % items.length];
+        if (!meanings.has(other.m)) { meanings.add(other.m); choices.push(other.uid); }
+      }
+      const index = Math.floor(Math.random() * choices.length);
+      [choices[0], choices[index]] = [choices[index], choices[0]];
+      paper.extra.push({ uid: item.uid, choices, qnum: 51 + paper.extra.length });
+    }
+    if (added.length) countReadingText(data, prog.exposure[paper.id], added.map(x => x.w).join(' '));
+    paper.covered.push(...(rebuild ? items : fresh).map(x => x.uid));
+    paper.updatedAt = Date.now();
+    if (added.length) paper.submitted = false;
+  }
+  activeReadingPaper = paper;
+  activeBlankIdx = 0;
   saveState();
   renderCurrentSubject();
 }
+
+function extraReadingHtml(paper) {
+  if (!paper.extra.length) return '';
+  const map = getVocabMapByUid(DATA_CACHE[state.subject]);
+  return '<div class="cet-sec-title">Section D &nbsp; 词义加练 · ' + paper.extra.length + ' 题</div>' +
+    paper.extra.map(q => {
+      const item = map.get(q.uid);
+      if (!item) return '';
+      return `<div class="cet-q-block"><div class="cet-q-stem">${q.qnum}. 选择 <b>${esc(item.w)}</b> 的词义</div>
+        ${q.choices.map((uid,i) => {
+          const picked = paper.answersC[q.qnum] === uid;
+          const cls = paper.submitted ? uid === q.uid ? 'ok' : picked ? 'bad' : '' : picked ? 'sel' : '';
+          return `<button class="cet-opt ${cls}" onclick="pickExtraReading(${q.qnum},${i})">${'ABCD'[i]}. ${esc(map.get(uid)?.m)}</button>`;
+        }).join('')}</div>`;
+    }).join('');
+}
+
+function pickExtraReading(num, index) {
+  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+  const q = activeReadingPaper.extra.find(x => x.qnum === num);
+  const uid = q.choices[index];
+  if (activeReadingPaper.answersC[num] === uid) return;
+  activeReadingPaper.answersC[num] = uid;
+  saveReadingAnswer(uid);
+  renderCurrentSubject();
+}
+
 
 function selectReadingBlank(idx) {
   if (!activeReadingPaper || activeReadingPaper.submitted) return;
@@ -262,6 +387,7 @@ function selectReadingBlank(idx) {
   // Tapping an already-filled active blank clears it; otherwise activates it
   if (activeBlankIdx === idx && activeReadingPaper.answersA[b.qnum]) {
     delete activeReadingPaper.answersA[b.qnum];
+    saveReadingAnswer();
     playSfx("flip");
   } else {
     activeBlankIdx = idx;
@@ -276,11 +402,13 @@ function pickBankWord(letter) {
   if (!items.length) return;
   if (activeBlankIdx < 0 || activeBlankIdx >= items.length) activeBlankIdx = 0;
   const target = items[activeBlankIdx];
+  if (activeReadingPaper.answersA[target.qnum] === letter) return;
   // If this letter was used in another blank, move it cleanly
   for (const k of Object.keys(activeReadingPaper.answersA)) {
     if (activeReadingPaper.answersA[k] === letter) delete activeReadingPaper.answersA[k];
   }
   activeReadingPaper.answersA[target.qnum] = letter;
+  saveReadingAnswer(activeReadingPaper.bankWords.find(w => w.letter === letter)?.uid);
   playSfx("flip");
   haptic(10);
   // Auto-advance cursor to next unfilled blank
@@ -295,7 +423,10 @@ function pickBankWord(letter) {
 
 function pickReadingChoice(qnum, letter) {
   if (!activeReadingPaper || activeReadingPaper.submitted) return;
+  if (activeReadingPaper.answersC[qnum] === letter) return;
+  const q = activeReadingPaper.secCQuestions.find(q => q.qnum === qnum);
   activeReadingPaper.answersC[qnum] = letter;
+  saveReadingAnswer(q?.options.find(o => o.letter === letter)?.uid);
   playSfx("flip");
   haptic(10);
   renderCurrentSubject();
@@ -304,8 +435,10 @@ function pickReadingChoice(qnum, letter) {
 function submitReadingExam() {
   if (!activeReadingPaper || activeReadingPaper.submitted) return;
   activeReadingPaper.submitted = true;
+  activeReadingPaper.started = true;
+  activeReadingPaper.updatedAt = Date.now();
   const prog = state.vocabProg[state.subject];
-  let right = 0, total = activeReadingPaper.secAItems.length + activeReadingPaper.secCQuestions.length;
+  let right = 0, total = activeReadingPaper.secAItems.length + activeReadingPaper.secCQuestions.length + activeReadingPaper.extra.length;
   activeReadingPaper.secAItems.forEach(b => {
     if (activeReadingPaper.answersA[b.qnum] === b.ansLetter) right++;
     else prog.wrong[b.item.uid] = 1;
@@ -314,6 +447,10 @@ function submitReadingExam() {
     if (activeReadingPaper.answersC[q.qnum] === q.ansLetter) right++;
     else prog.wrong[q.item.uid] = 1;
   });
+  for (const q of activeReadingPaper.extra) {
+    if (activeReadingPaper.answersC[q.qnum] === q.uid) right++;
+    else prog.wrong[q.uid] = 1;
+  }
   activeReadingPaper.score = { right, total, pct: total ? Math.round(right * 100 / total) : 0 };
   playSfx(activeReadingPaper.score.pct >= 70 ? "ok" : "mid");
   haptic(25);
@@ -413,7 +550,7 @@ function renderReadingExamHtml(paper) {
                     : (q.tier === "mid" ? `<span class="badge rev" style="margin-left:6px">强化·模糊词</span>` : "");
     return `
       <div class="cet-q-block">
-        <div class="cet-q-stem">${q.stem}${tierBadge}</div>
+        <div class="cet-q-stem">${esc(q.stem.replace(/<\/?u>/g, ''))}${tierBadge}</div>
         ${q.options.map(o => {
           let cls = "cet-opt";
           if (sub) {
@@ -444,13 +581,13 @@ function renderReadingExamHtml(paper) {
 
       ${scoreHtml}
 
-      <div class="cet-sec-title">Section A &nbsp; Banked Cloze（选词填空 · 第 26–${25 + paper.secAItems.length} 题）</div>
+      ${paper.secAItems.length ? `<div class="cet-sec-title">Section A &nbsp; Banked Cloze（选词填空 · 第 26–${25 + paper.secAItems.length} 题）</div>
       <div class="cet-dir">
         <b>Directions:</b> In this section, there is a passage with ${paper.secAItems.length} blanks. Select one word for each blank from the word bank below. Click any blank, then tap a choice letter (A–${paper.bankWords[paper.bankWords.length - 1]?.letter || "L"}) to fill it in.
       </div>
       <div class="cet-passage">${secAParaHtml}</div>
       ${bankHtml}
-      ${secAExpHtml}
+      ${secAExpHtml}` : ''}
 
       <div class="cet-sec-title">Section C &nbsp; Careful Reading（仔细阅读 · 第 46–${45 + paper.secCQuestions.length} 题）</div>
       <div class="cet-dir">
@@ -458,11 +595,12 @@ function renderReadingExamHtml(paper) {
       </div>
       <div class="cet-passage">${secCParaHtml}</div>
       ${secCQHtml}
+      ${extraReadingHtml(paper)}
 
       ${!sub ? `
         <div style="display:flex;gap:9px;margin-top:14px">
           <button class="primary-btn" style="flex:1;padding:12px;margin:0;font-size:15px" onclick="submitReadingExam()">交卷并查看逐题精析</button>
-          <button class="pill-btn" style="padding:10px 14px" onclick="startGroupReadingExam(true)">换题</button>
+          ${paper.started ? '' : '<button class="pill-btn" onclick="startGroupReadingExam(true)">换题</button>'}
         </div>` : `
         <div style="text-align:center;margin-top:12px">
           <button class="primary-btn" onclick="startGroupReadingExam(true)">再出一套新阅读卷</button>

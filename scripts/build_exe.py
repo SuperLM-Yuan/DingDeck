@@ -56,6 +56,7 @@ def build_exe() -> pathlib.Path:
         "--clean",
         "--onefile",
         "--windowed",
+        "--paths", str(ROOT / "server"),
         "--name", exe_name,
         "--icon", str(ROOT / "assets" / "app_icon.ico"),
         "--collect-all", "webview",

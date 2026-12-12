@@ -1,7 +1,7 @@
-/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.5.0 */
+/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.6.0 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
-  { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 每天200+隔天复200", type: "vocab" },
+  { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 自由记忆与严格顺延", type: "vocab" },
   { id: "cet6_merged_full", label: "六级卷听全量", ico: "合", color: "#1D4ED8", total: 6958, tag: "6958词·卷听合并", desc: "1990–2026 六级99套卷面+103套听力全量去重合并（按总词频降序）", type: "vocab", fullMode: true },
   { id: "cet6_full", label: "六级全量词频", ico: "全", color: "#0369A1", total: 6201, tag: "6201词·频次降序", desc: "1990–2026 99套六级历年真题完整全量词库（按词频降序）", type: "vocab", fullMode: true },
   { id: "cet6_listening", label: "六级听力全量", ico: "听", color: "#0284C7", total: 4503, tag: "4503词·103套音频", desc: "1991–2026 103套六级真题听力完整全量词库（按词频降序）", type: "vocab", fullMode: true },
@@ -42,10 +42,10 @@ function getAllSubjects() {
     label: d.name,
     ico: d.ico || (d.name || "词").slice(0, 1),
     color: d.color || "#EA580C",
-    total: (d.vocab || []).length,
-    tag: d.isOfficialPack ? `${(d.vocab || []).length}词·官方扩展` : `${(d.vocab || []).length}词·自定义`,
+    total: (d.questions || d.vocab || []).length,
+    tag: d.questions ? d.questions.length + (d.isBook ? "张·教材卡" : "题·自定义") : d.isOfficialPack ? `${(d.vocab || []).length}词·官方扩展` : `${(d.vocab || []).length}词·自定义`,
     desc: d.meta || "用户自定义导入词表",
-    type: "vocab",
+    type: d.questions ? "quiz" : "vocab",
     isCustom: true,
     isOfficialPack: !!d.isOfficialPack,
   }));
@@ -242,6 +242,7 @@ let queue = [];
 let revealed = false;
 let hintOpen = false;
 let quizAnswered = false;
+let lastQuizPick = null;
 let quizOptions = [];
 let multiSelected = new Set();
 let listSearch = "";
@@ -291,8 +292,8 @@ function renderMd(mdText) {
   if (!mdText) return "";
   const mathSlots = [];
   let s = String(mdText);
-  s = s.replace(/\$\$([\s\S]*?)\$\$/g, (m) => { const idx = mathSlots.length; mathSlots.push(m); return `@@MATH${idx}@@`; });
-  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$(?!\$)/g, (m) => { const idx = mathSlots.length; mathSlots.push(m); return `@@MATH${idx}@@`; });
+  s = s.replace(/\$\$([\s\S]*?)\$\$/g, (m) => { const idx = mathSlots.length; mathSlots.push(esc(m)); return `@@MATH${idx}@@`; });
+  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\$)\$(?!\$)/g, (m) => { const idx = mathSlots.length; mathSlots.push(esc(m)); return `@@MATH${idx}@@`; });
   const lines = s.split(/\r?\n/);
   let html = [], inTable = false, tableRows = [];
   function fmtInline(t) {
@@ -340,6 +341,7 @@ function mergeState(saved) {
   for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
+  if (readExamCountdowns(saved.examCountdowns)) state.examCountdowns = saved.examCountdowns;
   if (saved.layout && typeof saved.layout === "object") {
     state.layout = Object.assign({ order: "prev-top", dockPos: 38 }, saved.layout);
   }
@@ -349,6 +351,7 @@ function mergeState(saved) {
   if (Array.isArray(saved.customDecks)) {
     state.customDecks = saved.customDecks;
     saved.customDecks.forEach(d => {
+      if (d.questions) { initializeQuizDeck(d); return; }
       if (!state.vocabUI[d.id]) state.vocabUI[d.id] = { day: "d1", sub: "all", mode: "card" };
       if (!state.vocabProg[d.id]) state.vocabProg[d.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
     });
@@ -447,7 +450,7 @@ function applyVisualPrefs() {
   setSwitchUI("btnVolKey", !!state.volKey);
   setSwitchUI("btnHapticTouch", state.hapticTouch !== false);
   setSwitchUI("btnHapticVol", state.hapticVol !== false);
-  syncDailySelectUI();
+
   syncBriefRevealUI();
   syncSlideAnimUI();
   syncMotionPrefsUI();
@@ -457,48 +460,6 @@ function applyVisualPrefs() {
   if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
 }
 
-const PRESET_DAILY = [10, 50, 100, 150, 200, 250];
-function syncDailySelectUI() {
-  const sel = document.getElementById("selDaily");
-  const optC = document.getElementById("optCustomDaily");
-  const row = document.getElementById("customDailyRow");
-  const inp = document.getElementById("customDailyIn");
-  const val = Number(state.daily) || 200;
-  if (PRESET_DAILY.includes(val)) {
-    if (optC) optC.textContent = "自定义词数...";
-    if (sel) sel.value = String(val);
-    if (row) row.style.display = "none";
-  } else {
-    if (optC) optC.textContent = `自定义 (${val} 词/天)`;
-    if (sel) sel.value = "custom";
-    if (inp) inp.value = String(val);
-    if (row) row.style.display = "none";
-  }
-}
-
-function onDailySelectChange(v) {
-  const row = document.getElementById("customDailyRow");
-  const inp = document.getElementById("customDailyIn");
-  if (v === "custom") {
-    if (row) row.style.display = "flex";
-    if (inp) { inp.value = String(state.daily || 200); inp.focus(); }
-    return;
-  }
-  if (row) row.style.display = "none";
-  changeDaily(v);
-}
-
-function applyCustomDaily() {
-  const inp = document.getElementById("customDailyIn");
-  const n = Math.round(Number(inp && inp.value));
-  if (!Number.isFinite(n) || n < 5 || n > 1000) {
-    alert("请输入 5 到 1000 之间的整数词数！");
-    return;
-  }
-  changeDaily(n);
-  syncDailySelectUI();
-  showKeyToast(`已设置每天新词 ${n} 个！`, "ok");
-}
 
 function syncVolumeUI(val) {
   const v = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
@@ -609,6 +570,7 @@ function buildBottomCarousel() {
     if (carouselSuppress) return;
     clearTimeout(carouselScrollTimer);
     carouselScrollTimer = setTimeout(() => {
+      if (carouselSuppress || !wrap.clientWidth) return;
       const center = wrap.scrollLeft + wrap.clientWidth / 2;
       let bestId = state.subject, bestDist = 1e9;
       wrap.querySelectorAll(".subj-card").forEach(card => {
@@ -639,9 +601,10 @@ function updateBottomCarouselActive(scrollIntoCenter, instant) {
     if (isAct) activeCard = c;
   });
   if (scrollIntoCenter && activeCard) {
+    clearTimeout(carouselScrollTimer);
     carouselSuppress = true;
     const target = Math.max(0, activeCard.offsetLeft - (wrap.clientWidth - activeCard.offsetWidth) / 2);
-    wrap.scrollTo({ left: target, behavior: instant ? "auto" : "smooth" });
+    wrap.scrollTo({ left: target, behavior: instant ? "instant" : "smooth" });
     setTimeout(() => { carouselSuppress = false; }, instant ? 80 : 420);
   }
 }
@@ -666,16 +629,14 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   listSearch = "";
   listLimit = 150;
   if (isVocabSubject()) ensureVocabState(id);
+  else if (!state.quizUI[id]) initializeQuizDeck(state.customDecks.find(d => d.id === id));
   saveState();
   updateBottomCarouselActive(scrollCarousel, instant);
   document.getElementById("stage").innerHTML = `<div class="done-box"><p>正在加载 ${esc(id)} 题库...</p></div>`;
   try {
     await loadSubjectData(id);
-    if (isVocabSubject() && typeof applyDailyFirstOpenBehavior === "function") {
-      applyDailyFirstOpenBehavior(id, DATA_CACHE[id]);
-    } else if (!isVocabSubject() && typeof ensureQuizSrsState === "function") {
-      ensureQuizSrsState(id);
-    }
+    if (state.subject !== id) return;
+    applyDailyFirstOpenBehavior(id, DATA_CACHE[id]);
     rebuildCurrentQueue(false);
     if (scrollCarousel) requestAnimationFrame(() => updateBottomCarouselActive(true, instant));
   } catch (e) {
@@ -939,14 +900,14 @@ function animatePptPush(snap) {
 function flushPendingVocabCommit() {
   if (pendingCommit) {
     clearTimeout(pendingCommit.timer);
-    const lv = pendingCommit.level;
+    const { level: lv, stamp } = pendingCommit;
     const src = pendingCommit.source || "touch";
     pendingCommit = null;
     const snap = capturePptOutgoingGhost("next");
     if (!snap && isCardSlideAnimEnabled() && state.cardSlideStyle === "text-fade") {
       cardEnterAnim = "card-inner-in-right";
     }
-    commitVocabCardNow(lv, true, src);
+    commitVocabCardNow(lv, true, src, stamp);
     if (snap) animatePptPush(snap);
   }
 }
@@ -958,6 +919,7 @@ function flushPendingVocabCommit() {
 window.__onVolumeDownTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_down", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
+  if (!prepareStudyInput()) return;
 
   if (isVocabSubject()) {
     const ui = state.vocabUI[state.subject];
@@ -978,16 +940,8 @@ window.__onVolumeDownTap = function (count) {
       }
       return;
     }
-    if (count === 1) {
-      showKeyToast("叮！秒懂过关", "ok");
-      markVocabCard("ok", false, false, "vol");
-    } else if (count === 2) {
-      showKeyToast("模糊 · 记好后单击音量下键继续", "mid");
-      markVocabCard("mid", false, false, "vol");
-    } else if (count >= 3) {
-      showKeyToast("不认识 · 记好后单击音量下键继续", "no");
-      markVocabCard("no", false, false, "vol");
-    }
+    const level = count === 1 ? "ok" : count === 2 ? "mid" : "no";
+    markVocabCard(level, false, false, "vol");
     return;
   }
 
@@ -1011,6 +965,7 @@ window.__onVolumeDownTap = function (count) {
 window.__onVolumeUpTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
+  if (!prepareStudyInput()) return;
   const c = Number(count) || 1;
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
     const curItem = historyCursor >= 0 ? vocabHistory[historyCursor]?.item : queue[0];
@@ -1038,23 +993,6 @@ window.__onVolumeUpTap = function (count) {
 };
 
 /* ==================== VOCAB ENGINE ==================== */
-function getVocabDaySlices(data) {
-  ensureVocabState(state.subject);
-  if (typeof buildDynamicVocabDayTabs === "function") {
-    return buildDynamicVocabDayTabs(state.subject, data).tabs;
-  }
-  const N = data.vocab.length;
-  const step = Number(state.daily) || 200;
-  const days = Math.ceil(N / step);
-  const dayTabs = [];
-  for (let d = 1; d <= days; d++) {
-    const newStart = (d - 1) * step, newEnd = Math.min(d * step, N);
-    const revStart = d > 1 ? (d - 2) * step : -1, revEnd = d > 1 ? (d - 1) * step : -1;
-    const label = d === 1 ? `新${newEnd - newStart}` : `复${revEnd - revStart}+新${newEnd - newStart}`;
-    dayTabs.push({ id: "d" + d, dayNum: d, title: "Day " + d, sub: label, detailLabel: label, status: "future", revStart, revEnd, newStart, newEnd });
-  }
-  return dayTabs;
-}
 
 function seededShuffle(arr, seed) {
   const out = arr.slice();
@@ -1091,9 +1029,8 @@ function getVocabFiltered(data) {
   ensureVocabState(state.subject);
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
-  const built = (typeof buildDynamicVocabDayTabs === "function")
-    ? buildDynamicVocabDayTabs(state.subject, data)
-    : { tabs: getVocabDaySlices(data), planMeta: { baseDays: 1, curDayNum: 1, totalDays: 1, overdueCount: 0 } };
+  ui.sub = "all";
+  const built = buildDynamicVocabDayTabs(state.subject, data);
   const tabs = built.tabs;
   const planMeta = built.planMeta;
   const tab = tabs.find(t => t.id === ui.day) || tabs[0];
@@ -1138,7 +1075,7 @@ function getVocabFiltered(data) {
 
   const hasBoth = revItems.length > 0 && newItems.length > 0;
   let filtered;
-  if (hasBoth && ui.sub === "all") {
+  if (hasBoth) {
     if (sortMode === "rand") {
       if (!ui.randSeed) ui.randSeed = ((Date.now() ^ 0x5A17) >>> 0) || 1337;
       filtered = seededShuffle(items, ui.randSeed);
@@ -1154,10 +1091,6 @@ function getVocabFiltered(data) {
     }
   } else {
     filtered = items;
-    if (hasBoth) {
-      if (ui.sub === "rev") filtered = revItems.slice();
-      else if (ui.sub === "new") filtered = newItems.slice();
-    }
     if (sortMode === "asc") {
       filtered = filtered.slice().reverse();
     } else if (sortMode === "rand") {
@@ -1165,7 +1098,7 @@ function getVocabFiltered(data) {
       filtered = seededShuffle(filtered, ui.randSeed);
     }
   }
-  return { tab, tabs, planMeta, filtered, hasBoth };
+  return { tab, tabs, planMeta, filtered };
 }
 
 function speakWord(word) {
@@ -1233,7 +1166,7 @@ function persistVocabHistory(doneKey) {
   if (!prog.history || typeof prog.history !== "object") prog.history = {};
   prog.history[doneKey] = vocabHistory.slice(-2500).map(r => ({
     uid: r.item.uid,
-    level: r.level || "ok",
+    level: r.level || "ok", srsSnap: r.srsSnap,
   }));
 }
 
@@ -1307,13 +1240,6 @@ function jumpToHistory(idx) {
 }
 
 /* ==================== DESKTOP PRO 3-COLUMN CHROME RENDERER ==================== */
-function getDaysUntil(yyyy, mm, dd) {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const target = new Date(yyyy, mm - 1, dd);
-  return Math.max(0, Math.ceil((target - today) / 86400000));
-}
-
 function renderDesktopSidebarSubjects() {
   const nav = document.getElementById("deskSubjNav");
   if (!nav) return;
@@ -1343,34 +1269,31 @@ function renderDesktopSidebarSubjects() {
   }).join("");
 }
 
-function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label) {
+function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label, metrics) {
   const el = document.getElementById("deskStatsCard");
   if (!el) return;
-  const pct = totalCnt ? Math.round(doneCnt * 100 / totalCnt) : 0;
-  const dCet = getDaysUntil(2026, 12, 12);
-  const dKy = getDaysUntil(2026, 12, 19);
+  const pct = totalCnt ? Math.min(100, Math.round(doneCnt * 100 / totalCnt)) : 0;
   el.innerHTML = `
     <div class="ins-title-row">
-      <span class="ins-title">冲刺仪表盘</span>
-      <span style="font-size:11px;font-weight:700;color:var(--primary)">${pct}%</span>
+      <span class="ins-title dashboard-title">冲刺仪表盘<span class="dashboard-percent">${pct}%</span></span>
+      <button class="ins-action" onclick="openExamEditor()">编辑倒计时</button>
     </div>
-    <div class="countdown-row">
-      <div class="cd-pill"><span>六级 12/12</span><b>${dCet}天</b></div>
-      <div class="cd-pill"><span>考研 12/19</span><b>${dKy}天</b></div>
-    </div>
-    <div class="kpi-grid">
-      <div class="kpi-box"><div class="kpi-num green">${doneCnt}</div><div class="kpi-lbl">已掌握</div></div>
-      <div class="kpi-box"><div class="kpi-num red">${wrongCnt}</div><div class="kpi-lbl">错词/题</div></div>
-      <div class="kpi-box"><div class="kpi-num">${remainCnt}</div><div class="kpi-lbl">待刷剩余</div></div>
-    </div>
-    <div class="ins-prog-meta"><span>${esc(label)}</span><span>${doneCnt} / ${totalCnt}</span></div>
-    <div class="bar"><div class="bar-fill" style="width:${pct}%"></div></div>`;
+    <div class="countdown-row">${examButtons()}</div>
+    <div class="dashboard-progress" role="button" tabindex="0" aria-label="查看学习战绩" onclick="openRecords()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openRecords()}">
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-num green">${doneCnt}</div><div class="kpi-lbl">已掌握</div></div>
+        <div class="kpi-box"><div class="kpi-num red">${wrongCnt}</div><div class="kpi-lbl">错词/题</div></div>
+        <div class="kpi-box"><div class="kpi-num">${remainCnt}</div><div class="kpi-lbl">待刷剩余</div></div>
+      </div>
+      <div class="ins-prog-meta"><span>${esc(label)}</span><span>${doneCnt} / ${totalCnt}</span></div>
+      <div class="bar"><div class="bar-fill" style="width:${pct}%;background:${metrics ? progressColor(metrics) : "var(--primary)"}"></div></div>
+    </div>`;
 }
 
 function renderDesktopVocabChrome(data, ctx) {
   renderDesktopSidebarSubjects();
   const ui = state.vocabUI[state.subject];
-  const { tab, tabs, planMeta, filtered, hasBoth, doneCnt, wrongCnt } = ctx;
+  const { tab, tabs, planMeta, filtered, doneCnt, wrongCnt } = ctx;
 
   const pt = document.getElementById("deskPlanTitle");
   if (pt) pt.textContent = "词表与计划";
@@ -1384,8 +1307,8 @@ function renderDesktopVocabChrome(data, ctx) {
       const stCls = (t.status && t.status !== "future" && t.status !== "neutral" && t.status !== "today")
         ? `day-status-${t.status}`
         : "";
-      const extBadge = t.isOverdueDay ? `<span class="day-ext-tag" title="因前期未满额动态顺延的天数">延</span>` : "";
-      return `<button class="sb-plan-item ${stCls} ${t.id === ui.day ? 'active' : ''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';saveState();rebuildCurrentQueue(false)">
+      const extBadge = dayBadge(t);
+      return `<button class="sb-plan-item ${stCls} ${t.id === ui.day ? 'active' : ''}" onclick="selectStudyDay('${t.id}')">
         <span>${esc(t.title)}${extBadge}</span>
         <span class="sb-plan-badge ${isWrong && wrongCnt ? 'red' : ''}">${esc(t.sub)}</span>
       </button>`;
@@ -1396,17 +1319,8 @@ function renderDesktopVocabChrome(data, ctx) {
   if (crumb) {
     const det = tab.detailLabel || tab.sub;
     const stCls = (tab.status && tab.status !== "future" && tab.status !== "neutral" && tab.status !== "today") ? `day-status-${tab.status}` : "";
-    const extBadge = tab.isOverdueDay ? `<span class="day-ext-tag">延</span>` : "";
+    const extBadge = dayBadge(tab);
     crumb.innerHTML = `${esc(data.name)}<span>/</span><span class="crumb-status-pill ${stCls}">${esc(tab.title)} · ${esc(det)}${extBadge}</span>`;
-  }
-  const dsub = document.getElementById("deskTopSub");
-  if (dsub) {
-    dsub.innerHTML = hasBoth ? `
-      <div class="seg">
-        <button class="${ui.sub==='all'?'active':''}" onclick="state.vocabUI[state.subject].sub='all';saveState();rebuildCurrentQueue(false)">全部</button>
-        <button class="${ui.sub==='rev'?'active':''}" onclick="state.vocabUI[state.subject].sub='rev';saveState();rebuildCurrentQueue(false)">复习</button>
-        <button class="${ui.sub==='new'?'active':''}" onclick="state.vocabUI[state.subject].sub='new';saveState();rebuildCurrentQueue(false)">新词</button>
-      </div>` : "";
   }
   const dr = document.getElementById("deskTopRight");
   if (dr) {
@@ -1422,7 +1336,9 @@ function renderDesktopVocabChrome(data, ctx) {
   const st = document.getElementById("stage");
   if (st) st.classList.toggle("wide-stage", ui.mode === "list" || ui.mode === "reading");
 
-  renderDesktopStatsCard(doneCnt, filtered.length, wrongCnt, queue.length, `${tab.title} 进度`);
+  const metrics = tab.progress;
+  if (metrics) renderDesktopStatsCard(metrics.totalDone, metrics.totalTarget, wrongCnt, queue.length, planTitle(tab, ctx.planMeta), metrics);
+  else renderDesktopStatsCard(doneCnt, filtered.length, wrongCnt, queue.length, tab.title + " 进度");
 
   const hc = document.getElementById("deskHistoryCard");
   if (hc) {
@@ -1472,6 +1388,8 @@ function renderDesktopQuizChrome(data, ctx) {
   const pn = document.getElementById("deskPlanNav");
   if (pn) {
     pn.innerHTML = `
+      <button class="sb-plan-item ${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">学习计划</button>
+      ${ui.view==="plan" ? quizDayButtons(data, true) : ""}
       <button class="sb-plan-item ${ui.view==='practice'?'active':''}" onclick="setQuizView('practice')"><span>全真刷题模式</span><span class="sb-plan-badge">${filtered.length}题</span></button>
       <button class="sb-plan-item ${ui.view==='due'?'active':''} ${dueCnt?'day-status-overdue':''}" onclick="setQuizView('due')"><span>今日应复 · 记忆曲线</span><span class="sb-plan-badge">${dueCnt}题</span></button>
       <button class="sb-plan-item ${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')"><span>错题本回炉</span><span class="sb-plan-badge ${wrongCnt?'red':''}">${wrongCnt}题</span></button>
@@ -1479,15 +1397,14 @@ function renderDesktopQuizChrome(data, ctx) {
   }
 
   const crumb = document.getElementById("deskCrumb");
-  const viewName = ui.view === "due" ? "今日应复 · 记忆曲线" : (ui.view === "wrong" ? "错题本回炉" : (ui.view === "cheatsheet" ? "公式与考点地图" : "全真刷题模式"));
+  const planTab = ui.view === "plan" ? quizStudyContext(data).tab : null;
+  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "due" ? "今日应复 · 记忆曲线" : (ui.view === "wrong" ? "错题本回炉" : (ui.view === "cheatsheet" ? "公式与考点地图" : "全真刷题模式"));
   if (crumb) crumb.innerHTML = `${esc(data.name)}<span>/</span>${viewName}`;
-  const dsub = document.getElementById("deskTopSub");
-  if (dsub) dsub.innerHTML = "";
   const dr = document.getElementById("deskTopRight");
   if (dr) {
     dr.innerHTML = ui.view === "practice" ? `
       <select class="pill-btn" onchange="setQuizSetFilter(this.value)">
-        <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 3 套卷</option>
+        <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 ${setNames.length} 套卷</option>
         ${setNames.map(sn => `<option value="${esc(sn)}" ${ui.setFilter===sn?'selected':''}>${esc(sn)}</option>`).join("")}
       </select>` : "";
   }
@@ -1649,7 +1566,11 @@ function rerateHistoryCard(newLevel, source = "touch") {
   renderCurrentSubject();
 }
 
-function transitionToNextVocabCard(level, silent, source = "touch") {
+function vocabRatingStamp() {
+  return { day: state.vocabProg[state.subject].plan.lastActiveDay, at: Date.now() };
+}
+
+function transitionToNextVocabCard(level, silent, source = "touch", stamp = vocabRatingStamp()) {
   if (!silent) {
     playSfx(level);
     haptic(level, source);
@@ -1667,12 +1588,13 @@ function transitionToNextVocabCard(level, silent, source = "touch") {
       inner.classList.add("card-inner-slide-out-left");
       pendingCommit = {
         level,
+        stamp,
         source,
         phase: "slide",
         timer: setTimeout(() => {
           pendingCommit = null;
           cardEnterAnim = "card-inner-in-right";
-          commitVocabCardNow(level, true, source);
+          commitVocabCardNow(level, true, source, stamp);
         }, outMs),
       };
       return;
@@ -1681,12 +1603,12 @@ function transitionToNextVocabCard(level, silent, source = "touch") {
   // 风格 A：PPT 同款整卡双卡同步推入（或关闭动效时直接瞬切）
   const snap = capturePptOutgoingGhost("next");
   cardEnterAnim = "";
-  commitVocabCardNow(level, true, source);
+  commitVocabCardNow(level, true, source, stamp);
   if (snap) animatePptPush(snap);
 }
 
 function confirmWaitingNext(source = "touch") {
-  if (!waitingNext) return;
+  if (!prepareStudyInput() || !waitingNext) return;
   const lv = waitingNext.level;
   waitingNext = null;
   playSfx("flip");
@@ -1700,15 +1622,11 @@ function isViewingReadOnlyVocabDay(data) {
   if (!ui) return false;
   const { tab } = getVocabFiltered(data);
   if (!tab) return false;
-  if (tab.isPast) {
-    return !(window.DingDeckCapabilities && window.DingDeckCapabilities.canMakeupPastDay(state.subject, tab.dayNum));
-  }
-  if (tab.isFuture && !tab.isFinalReview) return true;
-  return false;
+  return !!tab.locked;
 }
 
 function markVocabCard(level, silent, skipFlash, source = "touch") {
-  if (layoutEditMode) return;
+  if (layoutEditMode || !prepareStudyInput()) return;
   if (isViewingReadOnlyVocabDay(DATA_CACHE[state.subject])) return;
   if (dayDrawerOpen) dayDrawerOpen = false;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
@@ -1721,6 +1639,11 @@ function markVocabCard(level, silent, skipFlash, source = "touch") {
   flushPendingVocabCommit();
   if (!queue.length) return;
   const ui = state.vocabUI[state.subject];
+
+  if (source === "vol" && !silent) {
+    const message = { ok: "叮！秒懂过关", mid: "模糊 · 记好后单击音量下键继续", no: "不认识 · 记好后单击音量下键继续" };
+    showKeyToast(message[level], level);
+  }
 
   // 【模糊 / 不认识】：显示完整中文释义与例句并常驻页面，等用户记忆完后再单击音量下键/按钮切下一词！
   if (!skipFlash && ui.mode === "card" && (level === "mid" || level === "no")) {
@@ -1743,13 +1666,15 @@ function markVocabCard(level, silent, skipFlash, source = "touch") {
     }
     cardMode = "brief";
     renderCurrentSubject();
+    const stamp = vocabRatingStamp();
     pendingCommit = {
       level,
+      stamp,
       source,
       phase: "brief",
       timer: setTimeout(() => {
         pendingCommit = null;
-        transitionToNextVocabCard(level, true, source);
+        transitionToNextVocabCard(level, true, source, stamp);
       }, briefMs),
     };
     return;
@@ -1761,7 +1686,7 @@ function markVocabCard(level, silent, skipFlash, source = "touch") {
   commitVocabCardNow(level, silent, source);
 }
 
-function commitVocabCardNow(level, silent, source = "touch") {
+function commitVocabCardNow(level, silent, source = "touch", stamp) {
   const data = DATA_CACHE[state.subject];
   if (!queue.length) return;
   if (!silent) {
@@ -1771,13 +1696,13 @@ function commitVocabCardNow(level, silent, source = "touch") {
   const item = queue.shift();
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
-  const doneKey = ui.day + "_" + ui.sub;
+  const doneKey = studyHistoryKey(ui, prog);
   if (!prog.dayDone[doneKey]) prog.dayDone[doneKey] = {};
 
   const activeDayMatch = String(ui.day || "").match(/^d(\d+)$/);
   const activeDayNum = activeDayMatch ? Number(activeDayMatch[1]) : 0;
   const srsSnap = (typeof recordVocabSrsRating === "function")
-    ? recordVocabSrsRating(state.subject, data, item, level, activeDayNum)
+    ? recordVocabSrsRating(state.subject, data, item, level, activeDayNum, stamp)
     : null;
 
   const rec = {
@@ -1814,6 +1739,7 @@ function commitVocabCardNow(level, silent, source = "touch") {
   cardMode = "hidden";
   revealed = false;
   quizAnswered = false;
+  if (rollingStudyDate || checkStudyDate()) return;
   prepareVocabQuizOpts(data);
   renderCurrentSubject();
   if (ui.mode !== "list" && queue.length && state.autoSpeak) {
@@ -1855,6 +1781,7 @@ function undoLastVocab() {
 }
 
 function chooseVocabQuiz(idx) {
+  if (checkStudyDate()) return;
   if (quizAnswered || !queue.length) return;
   if (isViewingReadOnlyVocabDay(DATA_CACHE[state.subject])) return;
   if (dayDrawerOpen) dayDrawerOpen = false;
@@ -1868,7 +1795,10 @@ function chooseVocabQuiz(idx) {
   if (opt.ok) {
     playSfx("ok");
     haptic("ok", "touch");
-    setTimeout(() => markVocabCard("ok", true, true, "touch"), 420);
+    const picked = queue[0];
+    setTimeout(() => {
+      if (queue[0] === picked && quizAnswered) markVocabCard("ok", true, true, "touch");
+    }, 420);
   } else {
     playSfx("no");
     haptic("no", "touch");
@@ -1889,6 +1819,12 @@ function chooseVocabQuiz(idx) {
 function getQuizFiltered(data) {
   const ui = state.quizUI[state.subject];
   const prog = state.quizProg[state.subject];
+  if (ui.view === "plan") {
+    const { tab } = quizStudyContext(data);
+    if (tab.locked) return [];
+    const map = new Map(data.questions.map(q => [String(q.id), q]));
+    return interleaveRevAndNew(tab.revIds, tab.newIds).map(id => map.get(id)).filter(Boolean);
+  }
   if (ui.view === "due" && typeof getQuizDueList === "function") {
     return getQuizDueList(state.subject, data);
   }
@@ -1906,6 +1842,7 @@ function setQuizView(v) { state.quizUI[state.subject].view = v; playSfx("flip");
 function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; saveState(); rebuildCurrentQueue(false); }
 
 function selectQuizOption(key) {
+  if (checkStudyDate()) return;
   if (quizAnswered || !queue.length) return;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   const q = queue[0];
@@ -1922,12 +1859,14 @@ function selectQuizOption(key) {
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
   else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
+  commitTopicUse(state.subject, q.id);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
   renderCurrentSubject(key);
 }
 
 function submitMultiChoice() {
+  if (checkStudyDate()) return;
   if (quizAnswered || !queue.length) return;
   const q = queue[0];
   const picked = Array.from(multiSelected).sort().join("");
@@ -1939,12 +1878,14 @@ function submitMultiChoice() {
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
   else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
+  commitTopicUse(state.subject, q.id);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
   renderCurrentSubject(picked);
 }
 
 function markSubjectiveQ(ok, source = "touch") {
+  if (checkStudyDate()) return;
   if (!queue.length) return;
   if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   playSfx(ok ? "ok" : "no");
@@ -1953,27 +1894,31 @@ function markSubjectiveQ(ok, source = "touch") {
   const prog = state.quizProg[state.subject];
   if (ok) { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
   else { prog.wrong[q.id] = 1; delete prog.done[q.id]; queue.splice(Math.min(queue.length, 3), 0, q); }
+  commitTopicUse(state.subject, q.id);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, ok);
   saveState();
+  solutionDraft = null;
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
   renderCurrentSubject();
 }
 
 function nextAfterObjective(wasWrong) {
+  if (checkStudyDate()) return;
   if (!queue.length) return;
   const q = queue.shift();
+  solutionDraft = null;
   if (wasWrong) queue.splice(Math.min(queue.length, 4), 0, q);
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
   renderCurrentSubject();
 }
 
 /* ==================== QUEUE & RENDER ORCHESTRATOR ==================== */
-function rebuildCurrentQueue(resetDone) {
+function rebuildCurrentQueue(resetDone, resume = null) {
   const data = DATA_CACHE[state.subject];
   if (!data) return;
   cleanupPptGhost();
   flushPendingVocabCommit();
-  waitingNext = null; activeReadingPaper = null;
+  waitingNext = null; activeReadingPaper = null; solutionDraft = null;
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
   vocabHistory = []; historyCursor = -1; lastVocabRecord = null; cardMode = "hidden";
   if (typeof resetSrsSessionTrackers === "function") resetSrsSessionTrackers();
@@ -1982,20 +1927,21 @@ function rebuildCurrentQueue(resetDone) {
     const prog = state.vocabProg[state.subject];
     if (!prog.history || typeof prog.history !== "object") prog.history = {};
     const { tab, filtered } = getVocabFiltered(data);
-    const doneKey = tab.id + "_" + ui.sub;
-    const dayRec = (tab.dayNum && !tab.isFinalReview && prog.plan && prog.plan.days) ? prog.plan.days[String(tab.dayNum)] : null;
+    const doneKey = studyHistoryKey(ui, prog);
+    const dayRec = tab.dayNum ? prog.plan.days[prog.plan.lastActiveDay] : null;
+    if (tab.locked) {
+      queue = [];
+      renderCurrentSubject();
+      return;
+    }
     if (resetDone) {
       prog.dayDone[doneKey] = {};
       prog.history[doneKey] = [];
-      if (dayRec && !tab.isPast) {
-        if (ui.sub === "rev") dayRec.revDone = {};
-        else if (ui.sub === "new") dayRec.newDone = {};
-        else { dayRec.revDone = {}; dayRec.newDone = {}; }
-      }
+
       saveState();
       queue = filtered.slice();
     } else {
-      const dm = Object.assign({}, prog.dayDone[doneKey] || {}, (dayRec && dayRec.newDone) || {}, (dayRec && dayRec.revDone) || {});
+      const dm = Object.assign({}, dayRec ? {} : prog.dayDone[doneKey] || {}, (dayRec && dayRec.newDone) || {}, (dayRec && dayRec.revDone) || {});
       queue = filtered.filter(x => !dm[x.uid]);
       // Hydrate persistent study history across restarts (plus retroactively backfill previously studied words!)
       const byUid = new Map(filtered.map(x => [x.uid, x]));
@@ -2019,7 +1965,7 @@ function rebuildCurrentQueue(resetDone) {
         const item = byUid.get(e.uid);
         if (!item) return;
         const rec = {
-          item, level: e.level || "ok", doneKey, restored: true,
+          item, level: e.level || "ok", doneKey, restored: true, srsSnap: e.srsSnap,
           prevDayDone: false, prevMastered: false, prevWrong: false, prevFuzzy: false,
         };
         if (seenIdx.has(e.uid)) {
@@ -2035,6 +1981,14 @@ function rebuildCurrentQueue(resetDone) {
       vocabHistory = hydrated;
       lastVocabRecord = vocabHistory.length ? vocabHistory[vocabHistory.length - 1] : null;
     }
+    if (resume) {
+      const index = queue.findIndex(item => item.uid === resume.uid);
+      if (index >= 0) {
+        queue.unshift(queue.splice(index, 1)[0]);
+        cardMode = resume.cardMode;
+        waitingNext = resume.waitingNext;
+      }
+    }
     prepareVocabQuizOpts(data);
     renderCurrentSubject();
     if (ui.mode !== "list" && queue.length && state.autoSpeak) speakWord(queue[0].w);
@@ -2042,7 +1996,10 @@ function rebuildCurrentQueue(resetDone) {
     const ui = state.quizUI[state.subject];
     const prog = state.quizProg[state.subject];
     const list = getQuizFiltered(data);
-    if (resetDone) { list.forEach(q => delete prog.done[q.id]); saveState(); queue = list.slice(); }
+    if (ui.view === 'plan') {
+      const rec = prog.plan.days[prog.plan.lastActiveDay];
+      queue = resetDone ? list : list.filter(q => !rec.newDone[q.id] && !rec.revDone[q.id]);
+    } else if (resetDone) { list.forEach(q => delete prog.done[q.id]); saveState(); queue = list.slice(); }
     else { queue = (ui.view === "wrong" || ui.view === "due") ? list.slice() : list.filter(q => !prog.done[q.id]); }
     renderCurrentSubject();
   }
@@ -2062,39 +2019,47 @@ function shuffleCurrentQueue() {
 }
 
 function renderCurrentSubject(pickedKey) {
+  if (checkStudyDate()) return;
   const data = DATA_CACHE[state.subject];
   if (!data) return;
   if (isVocabSubject()) renderVocabSubject(data);
-  else renderQuizSubject(data, pickedKey);
+  else {
+    if (!quizAnswered) lastQuizPick = null;
+    if (pickedKey) lastQuizPick = pickedKey;
+    renderQuizSubject(data, lastQuizPick);
+  }
+  if (dayDrawerOpen) {
+    const active = document.querySelector('.day-drawer .day-pill.active');
+    if (active) active.parentElement.scrollLeft = Math.max(0, active.offsetLeft - active.parentElement.clientWidth / 3);
+  }
 }
 
 function renderVocabSubject(data) {
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
-  const { tab, tabs, planMeta, filtered, hasBoth } = getVocabFiltered(data);
-  const dayRec = (tab.dayNum && !tab.isFinalReview && prog.plan && prog.plan.days) ? prog.plan.days[String(tab.dayNum)] : null;
+  const { tab, tabs, planMeta, filtered } = getVocabFiltered(data);
+  const dayRec = tab.dayNum ? prog.plan.days[tab.locked ? tab.dayNum : prog.plan.lastActiveDay] : null;
 
   document.getElementById("progWrap").style.display = "block";
-  const doneMap = Object.assign({}, prog.dayDone[tab.id + "_" + ui.sub] || {}, (dayRec && dayRec.newDone) || {}, (dayRec && dayRec.revDone) || {});
+  const doneMap = Object.assign({}, dayRec ? {} : prog.dayDone[studyHistoryKey(ui, prog)] || {}, (dayRec && dayRec.newDone) || {}, (dayRec && dayRec.revDone) || {});
   const doneCnt = filtered.filter(x => doneMap[x.uid]).length;
   const wrongCnt = Object.keys(prog.wrong).length;
   document.getElementById("progLabel").textContent = `${data.name} · ${tab.title}`;
   document.getElementById("progNums").innerHTML = `已掌握 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错词 <b style="color:var(--red)">${wrongCnt}</b>`;
   document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
-
-  const subLabel = hasBoth ? (ui.sub === "rev" ? "·仅复" : (ui.sub === "new" ? "·仅新" : "")) : "";
-  const toggleStCls = (tab.status && tab.status !== "future" && tab.status !== "neutral" && tab.status !== "today") ? `day-status-${tab.status}` : "";
-  const toggleExt = tab.isOverdueDay ? `<span class="day-ext-tag">延</span>` : "";
+  showPlanProgress(tab, planMeta);
+  const toggleStCls = dayToggleClass(tab);
+  const toggleExt = dayBadge(tab);
   const toggleDetail = tab.detailLabel || tab.sub;
   const rolloverBanner = (planMeta && planMeta.overdueCount > 0)
     ? `<div class="day-rollover-note"><span>⏳ 原计划 ${planMeta.baseDays} 天 · 前期未满额已顺延 +${planMeta.overdueCount} 天（橙虚线）</span></div>`
     : "";
 
-  renderDesktopVocabChrome(data, { tab, tabs, planMeta, filtered, hasBoth, doneCnt, wrongCnt });
+  renderDesktopVocabChrome(data, { tab, tabs, planMeta, filtered, doneCnt, wrongCnt });
   document.getElementById("subToolbar").innerHTML = `
     <div class="control-row">
       <button class="day-toggle-btn ${toggleStCls} ${dayDrawerOpen ? 'open' : ''}" onclick="dayDrawerOpen=!dayDrawerOpen;playSfx('flip');renderCurrentSubject()">
-        <span class="dt-label">${esc(tab.title)} · ${esc(toggleDetail)}${subLabel}${toggleExt}</span>
+        <span class="dt-label">${esc(tab.title)} · ${esc(toggleDetail)}${toggleExt}</span>
         <span class="arrow">▾</span>
       </button>
       <div class="seg">
@@ -2107,29 +2072,21 @@ function renderVocabSubject(data) {
     ${dayDrawerOpen ? `
       <div class="day-drawer">
         ${rolloverBanner}
+        ${tab.dayNum && !tab.isToday ? `<button class="today-link" onclick="selectStudyDay('d${planMeta.curDayNum}')">回到今天 · Day ${planMeta.curDayNum} →</button>` : ''}
         <div class="scroll-row">
           ${tabs.map(t => {
             const pCls = (t.status && t.status !== "future" && t.status !== "neutral" && t.status !== "today") ? `day-status-${t.status}` : "";
-            const pExt = t.isOverdueDay ? `<span class="day-ext-tag">延</span>` : "";
-            return `<button class="day-pill ${pCls} ${t.id===ui.day?'active':''}" onclick="flushPendingVocabCommit();listLimit=150;state.vocabUI[state.subject].day='${t.id}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)"><span class="day-pill-head">${esc(t.title)}${pExt}</span><small>${esc(t.sub)}</small></button>`;
+            const pExt = dayBadge(t);
+            return `<button class="day-pill ${pCls} ${t.id===ui.day?'active':''}" onclick="selectStudyDay('${t.id}')"><span class="day-pill-head">${esc(t.title)}${pExt}</span><small>${esc(t.sub)}</small></button>`;
           }).join("")}
         </div>
-        ${hasBoth ? `
-          <div class="day-drawer-sub">
-            <div class="seg">
-              <button class="${ui.sub==='all'?'active':''}" onclick="state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">全部(复+新混刷)</button>
-              <button class="${ui.sub==='rev'?'active':''}" onclick="state.vocabUI[state.subject].sub='rev';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">只看复习</button>
-              <button class="${ui.sub==='new'?'active':''}" onclick="state.vocabUI[state.subject].sub='new';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">只看新词</button>
-            </div>
-          </div>` : ""}
       </div>` : ""}`;
 
   const st = document.getElementById("stage");
   applyMobileLayoutVars(st);
   st.classList.toggle("imm-desk-vocab-stage", ui.mode === "card" && (queue.length > 0 || historyCursor >= 0));
   if (ui.mode === "reading") {
-    if (!activeReadingPaper) activeReadingPaper = buildReadingExamPaper(data, tab, filtered, prog);
-    st.innerHTML = renderReadingExamHtml(activeReadingPaper);
+    st.innerHTML = activeReadingPaper ? renderReadingExamHtml(activeReadingPaper) : readingEntryHtml();
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     return;
   }
@@ -2143,7 +2100,7 @@ function renderVocabSubject(data) {
       let stTag = "";
       if (tab.dayNum && !tab.isFinalReview) {
         if (doneMap[x.uid]) stTag = `<span class="li-status-tag done">已学</span>`;
-        else if (tab.isPast) stTag = `<span class="li-status-tag roll">已顺延</span>`;
+        else if (tab.locked) stTag = `<span class="li-status-tag roll">已顺延</span>`;
         else if (x.kind === "rev") stTag = `<span class="li-status-tag rev">复习</span>`;
       }
       return `
@@ -2192,38 +2149,10 @@ function renderVocabSubject(data) {
     return;
   }
 
-  // Read-only Historical Progress Archive / Future Plan Preview (while reserving DingDeckCapabilities.canMakeupPastDay for future expansion)
-  const canMakeupPast = !!(window.DingDeckCapabilities && window.DingDeckCapabilities.canMakeupPastDay(state.subject, tab.dayNum));
-  if ((tab.isPast && !canMakeupPast) || (tab.isFuture && !tab.isFinalReview)) {
+  if (tab.locked) {
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     st.classList.remove("imm-desk-vocab-stage");
-    const m = tab.metrics || { revDone: 0, revTarget: 0, newDone: 0, newTarget: 0, totalDone: 0, totalTarget: 0, ratio: 0 };
-    const pct = m.totalTarget > 0 ? Math.round(m.ratio * 100) : 100;
-    const todayId = "d" + (planMeta ? planMeta.curDayNum : 1);
-    const badgeLabel = tab.isPast
-      ? (tab.status === "done" ? `✓ 已达标 · ${pct}%` : (tab.status === "mid" ? `完成 ${pct}% · 部分完成` : `完成 ${pct}% · 未过半`))
-      : (tab.isOverdueDay ? `顺延日程 · 动态追加` : `后续计划预览`);
-    const noteText = tab.isPast
-      ? (m.newDone < m.newTarget
-          ? `历史日程仅作进度归档展示；该日未完成的 ${m.newTarget - m.newDone} 个新词已自动顺延至后续与今日队列，已学词汇已按艾宾浩斯曲线排入复习。`
-          : `该日计划已圆满达标！所有已学词汇均已纳入艾宾浩斯记忆曲线，到期自动推回复习。`)
-      : (tab.isOverdueDay
-          ? `由于前期存在未满额天数，系统已将顺延新词自动排入本顺延日；完成今日任务后将按自然日顺序解锁。`
-          : `本计划日尚未到来，你可点击下方提前预览词表，或先回到今日继续冲刺。`);
-    st.innerHTML = `<div class="day-archive-card">
-      <div class="day-archive-badge day-status-${tab.status || 'future'}">${esc(badgeLabel)}</div>
-      <h2 class="day-archive-title">${esc(tab.title)}${tab.isOverdueDay ? '<span class="day-ext-tag">延</span>' : ''} · ${tab.isPast ? '历史学习成绩单' : '待解锁日程'}</h2>
-      <div class="day-archive-stats">
-        ${m.revTarget > 0 ? `<div class="day-archive-stat"><b>${tab.isPast ? `${m.revDone}/${m.revTarget}` : m.revTarget}</b><span>记忆复习</span></div>` : ""}
-        ${m.newTarget > 0 ? `<div class="day-archive-stat"><b>${tab.isPast ? `${m.newDone}/${m.newTarget}` : m.newTarget}</b><span>${tab.isOverdueDay ? '顺延新词' : '新学任务'}</span></div>` : ""}
-        <div class="day-archive-stat"><b>${tab.isPast ? `${m.totalDone}/${m.totalTarget}` : m.totalTarget}</b><span>当日总计</span></div>
-      </div>
-      <p class="day-archive-note">${esc(noteText)}</p>
-      <div class="day-archive-actions">
-        <button class="primary-btn" style="margin:0;padding:10px 18px" onclick="state.vocabUI[state.subject].day='${todayId}';state.vocabUI[state.subject].sub='all';dayDrawerOpen=false;saveState();rebuildCurrentQueue(false)">前往今日 Day ${planMeta ? planMeta.curDayNum : 1} 继续冲刺 →</button>
-        <button class="primary-btn" style="margin:0;padding:10px 16px;background:var(--primary-soft);color:var(--primary)" onclick="state.vocabUI[state.subject].mode='list';saveState();renderCurrentSubject()">查看当日词表与例句</button>
-      </div>
-    </div>`;
+    st.innerHTML = archiveHtml(tab, planMeta, false);
     return;
   }
 
@@ -2231,6 +2160,7 @@ function renderVocabSubject(data) {
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     st.innerHTML = `<div class="done-box">
       <h2>${ui.day==='wrong'?'错词本已清空！':'本组词汇全部通关！'}</h2>
+      ${tab.dayNum && !planMeta.strict ? '<button class="primary-btn" onclick="extendFreeQueue()">继续加练</button>' : ''}
       <p>建议立刻来做一套「本组专属真题风阅读检验卷」（重点强化刚才标为<b>不认识</b>与<b>模糊</b>的词汇，含选词填空 + 仔细阅读）！</p>
       <div style="margin:12px 0 8px">
         <button class="primary-btn" style="padding:11px 18px;font-size:14.5px;background:#EA580C" onclick="startGroupReadingExam(true)">📝 开始本组真题风阅读检验卷 →</button>
@@ -2452,8 +2382,10 @@ function renderQuizSubject(data, pickedKey) {
   renderDesktopQuizChrome(data, { setNames, wrongCnt, dueCnt, filtered, doneCnt, typeCounts });
 
   document.getElementById("subToolbar").innerHTML = `
+    ${ui.view === 'plan' ? quizDayButtons(data, false) : ''}
     <div class="control-row">
-      <div class="seg">
+      <div class="seg quiz-view-tabs">
+        <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">计划</button>
         <button class="${ui.view==='practice'?'active':''}" onclick="setQuizView('practice')">刷题模式</button>
         <button class="${ui.view==='due'?'active':''}" onclick="setQuizView('due')">今日应复 (${dueCnt})</button>
         <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本 (${wrongCnt})</button>
@@ -2461,7 +2393,7 @@ function renderQuizSubject(data, pickedKey) {
       </div>
       ${ui.view === 'practice' ? `
         <select class="pill-btn" onchange="setQuizSetFilter(this.value)">
-          <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 3 套卷</option>
+          <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 ${setNames.length} 套卷</option>
           ${setNames.map(sn => `<option value="${esc(sn)}" ${ui.setFilter===sn?'selected':''}>${esc(sn)}</option>`).join("")}
         </select>` : ""}
     </div>
@@ -2485,7 +2417,19 @@ function renderQuizSubject(data, pickedKey) {
   document.getElementById("progLabel").textContent = `${data.name} · ${ui.view === 'due' ? '今日记忆曲线复习' : (ui.view === 'wrong' ? '错题本回炉' : '已选题型')}`;
   document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 应复 <b>${dueCnt}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
   document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
-
+  showPlanProgress(null);
+  if (ui.view === 'plan') {
+    const { tab, planMeta } = quizStudyContext(data), m = tab.progress;
+    showPlanProgress(tab, planMeta);
+    renderDesktopStatsCard(m.totalDone, m.totalTarget, wrongCnt, queue.length, planTitle(tab, planMeta), m);
+    if (tab.locked) { st.innerHTML = archiveHtml(tab, planMeta, true); return; }
+    if (!queue.length) {
+      st.innerHTML = `<div class="done-box"><h2>本组练习完成</h2>
+        ${!planMeta.strict ? '<button class="primary-btn" onclick="extendFreeQueue()">继续加练</button>' : ''}
+        <button class="pill-btn" onclick="openRecords()">查看战绩</button></div>`;
+      return;
+    }
+  }
   if (!filtered.length) {
     st.innerHTML = `<div class="done-box"><h2>${ui.view==='due'?'今日记忆曲线暂无到期复习题！':(ui.view==='wrong'?'当前学科错题本已清空！':'请至少勾选一种题型')}</h2>
       <p>${ui.view==='due'?'已刷过的题目会按艾宾浩斯间隔（+1/+3/+7/+15/+30 天）自动在到期日推回这里复习。':(ui.view==='wrong'?'去刷题模式继续攻克高频母题吧。':'点击上方「题型开关」勾选想刷的题型即可开始。')}</p></div>`;
@@ -2502,6 +2446,12 @@ function renderQuizSubject(data, pickedKey) {
   }
 
   const q = queue[0];
+  if (q.qtype === "card") {
+    st.innerHTML = renderStudyFlashcard(q, prog);
+    renderKatexIn(st);
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind:"quiz", subject:state.subject, q, focused:true });
+    return;
+  }
   const qtObj = data.qtypes.find(x => x.id === q.qtype) || { label: q.qtype };
   const isObj = (q.qtype === "choice" || q.qtype === "single" || q.qtype === "multi");
   const isMulti = (q.qtype === "multi");
@@ -2509,7 +2459,7 @@ function renderQuizSubject(data, pickedKey) {
 
   let optsHtml = "";
   if (isObj && q.options) {
-    optsHtml = `<div class="quiz-opts">` + ["A", "B", "C", "D"].filter(k => q.options[k]).map(k => {
+    optsHtml = `<div class="quiz-opts">` + Object.keys(q.options).filter(k => /^[A-Z]$/.test(k) && q.options[k]).map(k => {
       let cls = "q-opt";
       if (quizAnswered) {
         const inAns = q.answer.includes(k), inPick = pickedKey && pickedKey.includes(k);
@@ -2528,13 +2478,14 @@ function renderQuizSubject(data, pickedKey) {
     <div class="card">
       <div>
         <div class="card-top">
-          <span class="badge ${q.is_plot?'rev':'new'}">${esc(qtObj.label)}</span>
+          <span class="badge ${q.is_plot?'rev':'new'}">${esc(importTypes[q.kind] || qtObj.label)}</span>
           ${qSrs ? `<span class="badge ${qSrs.cls === 'tag-rev' ? 'rev' : (qSrs.cls === 'tag-srs' ? 'tag-srs' : 'new')}">${esc(qSrs.text)}</span>` : ""}
           <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
           <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${queue.length} 题</span>
         </div>
         <div class="q-stem">${renderMd(q.stem)}</div>
         ${qFigsHtml}
+        ${solutionPanel(q, prog)}
         ${q.hint ? `
           <button class="hint-toggle" onclick="hintOpen=!hintOpen;playSfx('flip');renderCurrentSubject(${pickedKey ? `'${pickedKey}'` : ""})">
             ${hintOpen ? "▼ 收起零基础公式与解题提示" : "▶ 点击展开本题关键公式与零基础提示（不剧透答案）"}
@@ -2567,6 +2518,8 @@ function renderQuizSubject(data, pickedKey) {
 
 /* ==================== SETTINGS & GLOBAL ACTIONS ==================== */
 window.__closeAnyModal = function () {
+  if (document.getElementById("materialModal").classList.contains("open")) { closeMaterialImport(); return true; }
+  if (document.getElementById("examModal").classList.contains("open")) { closeExamEditor(); return true; }
   if (typeof obActive !== "undefined" && obActive) { finishOnboardingGuide(); return true; }
   if (layoutEditMode) { finishLayoutEdit(); return true; }
   const openModals = document.querySelectorAll(".modal-bg.open");
@@ -2633,14 +2586,6 @@ function triggerDesktopZenIfEnabled() {
 
   if (!isZenMorphAnimEnabled()) {
     document.body.classList.add("desk-zen");
-    return;
-  }
-
-  // Mobile (< 960px): Exact-height bar pinning + 2-frame desk-zen-pre synchronization so ALL bars, spacers & card scale glide in 100% lockstep with ZERO jitter!
-  if (!isZenMorphAnimEnabled()) {
-    clearZenStageInline();
-    clearMobileZenBarInline();
-    document.body.classList.remove("desk-zen");
     return;
   }
 
@@ -2825,18 +2770,10 @@ function toggleHapticVol() {
 }
 function toggleAutoSpeak() { state.autoSpeak = !state.autoSpeak; applyVisualPrefs(); saveState(); }
 function changeAccent(v) { state.accent = v; saveState(); }
-function changeDaily(v) {
-  const n = Math.max(5, Math.min(1000, Math.round(Number(v) || 200)));
-  state.daily = n;
-  for (const k of Object.keys(state.vocabUI)) {
-    if (state.vocabUI[k].day !== "all") state.vocabUI[k].day = "d1";
-    state.vocabUI[k].sub = "all";
-  }
-  syncDailySelectUI();
-  saveState();
-  if (isVocabSubject()) rebuildCurrentQueue(false);
-}
+
 function openSettings() {
+  updateExamSummary();
+  showScheduleSettings();
   if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
   if (typeof checkDesktopStorageHealth === "function") checkDesktopStorageHealth();
   if (typeof refreshVisualPackStatus === "function") refreshVisualPackStatus();
@@ -2848,7 +2785,7 @@ function closeLanModal() { if (typeof closeSyncModal === "function") closeSyncMo
 function copyLanUrl() { if (navigator.clipboard) navigator.clipboard.writeText(LAN_URL).then(() => alert("网址已复制！")); }
 
 function resetSubjectProgress() {
-  if (!confirm("确定清空当前学科的已背/已刷进度与错题本吗？")) return;
+  if (!confirm("确定清空当前学科的已背/已刷进度、日程、战绩、成就与错题本吗？")) return;
   if (isVocabSubject()) {
     state.vocabProg[state.subject] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {}, srs: {}, plan: null };
     const s = getAllSubjects().find(x => x.id === state.subject);
@@ -2917,6 +2854,14 @@ document.addEventListener("keydown", e => {
     else if (e.key === "ArrowLeft" || k === "a") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_left"); }
     else if (e.key === "Enter") { e.preventDefault(); window.handleOnboardingAction && window.handleOnboardingAction("key_enter"); }
     else if (e.key === "Escape") { e.preventDefault(); finishOnboardingGuide(); }
+    return;
+  }
+  if (document.getElementById("materialModal").classList.contains("open")) {
+    if (e.key === "Escape") { e.preventDefault(); closeMaterialImport(); }
+    return;
+  }
+  if (document.getElementById("examModal").classList.contains("open")) {
+    if (e.key === "Escape") { e.preventDefault(); closeExamEditor(); }
     return;
   }
   if (e.key === "Escape" && deskLayoutEditMode) {
@@ -3404,10 +3349,12 @@ function submitImportDeck() {
 }
 
 function deleteCustomDeck(id) {
-  if (!confirm("确定删除这个自定义词表及其背词进度吗？")) return;
+  if (!confirm("确定删除这个自定义库及其学习进度吗？")) return;
   state.customDecks = (state.customDecks || []).filter(d => d.id !== id);
   delete state.vocabUI[id];
   delete state.vocabProg[id];
+  delete state.quizUI[id];
+  delete state.quizProg[id];
   delete DATA_CACHE[id];
   if (state.subject === id) state.subject = "cet6";
   saveState();

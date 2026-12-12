@@ -31,6 +31,11 @@ import threading
 import time
 import urllib.parse
 
+if __package__:
+    from .study_merge import smart_merge_states
+else:
+    from study_merge import smart_merge_states
+
 SERVER_VERSION = "2.2.0"
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 DATA_DIR = pathlib.Path(os.environ.get("DINGDECK_DATA_DIR", str(BASE_DIR / "data")))
@@ -141,168 +146,6 @@ def init_db():
             conn.commit()
         finally:
             conn.close()
-
-
-def smart_merge_states(server_st: dict, client_st: dict) -> dict:
-    """Conflict-free monotonic merge of study progress across multiple devices."""
-    if not isinstance(server_st, dict) or not server_st:
-        return dict(client_st) if isinstance(client_st, dict) else {}
-    if not isinstance(client_st, dict) or not client_st:
-        return dict(server_st)
-
-    merged = json.loads(json.dumps(server_st))
-    s_ts = int((server_st.get("_syncMeta") or {}).get("updatedAt") or 0)
-    c_ts = int((client_st.get("_syncMeta") or {}).get("updatedAt") or 0)
-    client_newer = c_ts >= s_ts
-
-    # Scalar study settings (prefer newer timestamp)
-    for k in ("subject", "daily", "autoSpeak", "accent", "listMasked"):
-        if client_newer and k in client_st:
-            merged[k] = client_st[k]
-        elif k not in merged and k in client_st:
-            merged[k] = client_st[k]
-
-    # Merge customDecks by id (union, prefer newer version on same id)
-    decks_by_id = {}
-    for d in (server_st.get("customDecks") or []):
-        if isinstance(d, dict) and d.get("id"):
-            decks_by_id[d["id"]] = d
-    for d in (client_st.get("customDecks") or []):
-        if isinstance(d, dict) and d.get("id"):
-            if client_newer or d["id"] not in decks_by_id:
-                decks_by_id[d["id"]] = d
-    merged["customDecks"] = list(decks_by_id.values())
-
-    # Merge vocabUI & quizUI (prefer newer)
-    for ui_key in ("vocabUI", "quizUI"):
-        base_ui = dict(server_st.get(ui_key) or {})
-        inc_ui = client_st.get(ui_key) or {}
-        if isinstance(inc_ui, dict):
-            for sid, val in inc_ui.items():
-                if client_newer or sid not in base_ui:
-                    base_ui[sid] = val
-        merged[ui_key] = base_ui
-
-    # Merge vocabProg monotonically: union mastered & dayDone so offline study is NEVER lost!
-    vp_out = dict(merged.get("vocabProg") or {})
-    for sid, inc_p in (client_st.get("vocabProg") or {}).items():
-        if not isinstance(inc_p, dict):
-            continue
-        cur_p = dict(vp_out.get(sid) or {"mastered": {}, "wrong": {}, "fuzzy": {}, "dayDone": {}})
-        m_map = dict(cur_p.get("mastered") or {})
-        m_map.update(inc_p.get("mastered") or {})
-        f_map = dict(cur_p.get("fuzzy") or {})
-        f_map.update(inc_p.get("fuzzy") or {})
-        # Wrong list: union, then respect newer state's mastered clearings
-        w_map = dict(cur_p.get("wrong") or {})
-        if client_newer:
-            w_map = dict(inc_p.get("wrong") or {})
-            for k, v in (cur_p.get("wrong") or {}).items():
-                if k not in (inc_p.get("mastered") or {}):
-                    w_map[k] = v
-        else:
-            for k, v in (inc_p.get("wrong") or {}).items():
-                if k not in (cur_p.get("mastered") or {}):
-                    w_map[k] = v
-        dd_map = {}
-        for dk in set(list((cur_p.get("dayDone") or {}).keys()) + list((inc_p.get("dayDone") or {}).keys())):
-            sub_d = dict((cur_p.get("dayDone") or {}).get(dk) or {})
-            sub_d.update((inc_p.get("dayDone") or {}).get(dk) or {})
-            dd_map[dk] = sub_d
-        h_map = {}
-        cur_h = cur_p.get("history") if isinstance(cur_p.get("history"), dict) else {}
-        inc_h = inc_p.get("history") if isinstance(inc_p.get("history"), dict) else {}
-        for dk in set(list(cur_h.keys()) + list(inc_h.keys())):
-            merged_h = []
-            seen_h = {}
-            for src_list in (cur_h.get(dk) or [], inc_h.get(dk) or []):
-                if not isinstance(src_list, list):
-                    continue
-                for e in src_list:
-                    if not isinstance(e, dict) or not e.get("uid"):
-                        continue
-                    uid = str(e["uid"])
-                    lvl = str(e.get("level") or "ok")
-                    if uid in seen_h:
-                        merged_h[seen_h[uid]] = {"uid": uid, "level": lvl}
-                    else:
-                        seen_h[uid] = len(merged_h)
-                        merged_h.append({"uid": uid, "level": lvl})
-            if merged_h:
-                h_map[dk] = merged_h[-2500:]
-        # Merge SRS memory curve monotonically (prefer newer updatedAt per uid)
-        srs_map = dict(cur_p.get("srs") or {}) if isinstance(cur_p.get("srs"), dict) else {}
-        inc_srs = inc_p.get("srs") if isinstance(inc_p.get("srs"), dict) else {}
-        for uid, rec in inc_srs.items():
-            if not isinstance(rec, dict):
-                continue
-            prev_rec = srs_map.get(uid)
-            if not isinstance(prev_rec, dict) or int(rec.get("updatedAt") or 0) >= int(prev_rec.get("updatedAt") or 0):
-                srs_map[uid] = dict(rec)
-        # Merge dynamic day plan monotonically
-        cur_plan = cur_p.get("plan") if isinstance(cur_p.get("plan"), dict) else None
-        inc_plan = inc_p.get("plan") if isinstance(inc_p.get("plan"), dict) else None
-        if cur_plan and inc_plan:
-            m_days = {}
-            c_days = cur_plan.get("days") if isinstance(cur_plan.get("days"), dict) else {}
-            i_days = inc_plan.get("days") if isinstance(inc_plan.get("days"), dict) else {}
-            for dk in set(list(c_days.keys()) + list(i_days.keys())):
-                da = c_days.get(dk)
-                db = i_days.get(dk)
-                if not isinstance(da, dict):
-                    m_days[dk] = json.loads(json.dumps(db))
-                elif not isinstance(db, dict):
-                    m_days[dk] = json.loads(json.dumps(da))
-                else:
-                    base_d = json.loads(json.dumps(db if client_newer else da))
-                    nd = dict(da.get("newDone") or {})
-                    nd.update(db.get("newDone") or {})
-                    rd = dict(da.get("revDone") or {})
-                    rd.update(db.get("revDone") or {})
-                    base_d["newDone"] = nd
-                    base_d["revDone"] = rd
-                    base_d["sealed"] = bool(da.get("sealed") or db.get("sealed"))
-                    m_days[dk] = base_d
-            s_start = str(cur_plan.get("startDate") or "")
-            i_start = str(inc_plan.get("startDate") or "")
-            merged_plan = {
-                "startDate": min(s_start, i_start) if (s_start and i_start) else (s_start or i_start),
-                "dailyStep": (inc_plan.get("dailyStep") if client_newer else cur_plan.get("dailyStep")) or 200,
-                "baseDays": (inc_plan.get("baseDays") if client_newer else cur_plan.get("baseDays")) or 1,
-                "lastActiveDay": max(int(cur_plan.get("lastActiveDay") or 1), int(inc_plan.get("lastActiveDay") or 1)),
-                "days": m_days,
-            }
-        else:
-            merged_plan = json.loads(json.dumps(inc_plan or cur_plan)) if (inc_plan or cur_plan) else None
-        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map, "history": h_map, "srs": srs_map, "plan": merged_plan}
-    merged["vocabProg"] = vp_out
-
-    # Merge quizProg monotonically
-    qp_out = dict(merged.get("quizProg") or {})
-    for sid, inc_q in (client_st.get("quizProg") or {}).items():
-        if not isinstance(inc_q, dict):
-            continue
-        cur_q = dict(qp_out.get(sid) or {"done": {}, "wrong": {}})
-        d_map = dict(cur_q.get("done") or {})
-        d_map.update(inc_q.get("done") or {})
-        w_map = dict(inc_q.get("wrong") or {}) if client_newer else dict(cur_q.get("wrong") or {})
-        other_w = (cur_q.get("wrong") or {}) if client_newer else (inc_q.get("wrong") or {})
-        for k, v in other_w.items():
-            if k not in d_map:
-                w_map[k] = v
-        q_srs = dict(cur_q.get("srs") or {}) if isinstance(cur_q.get("srs"), dict) else {}
-        for qid, rec in (inc_q.get("srs") or {}).items():
-            if not isinstance(rec, dict):
-                continue
-            prev_rec = q_srs.get(qid)
-            if not isinstance(prev_rec, dict) or int(rec.get("updatedAt") or 0) >= int(prev_rec.get("updatedAt") or 0):
-                q_srs[qid] = dict(rec)
-        cs = str(cur_q.get("startDate") or "")
-        is_ = str(inc_q.get("startDate") or "")
-        qp_out[sid] = {"done": d_map, "wrong": w_map, "srs": q_srs, "startDate": min(cs, is_) if (cs and is_) else (cs or is_)}
-    merged["quizProg"] = qp_out
-
-    return merged
 
 
 def broadcast_sse(user_id: int, event_obj: dict):

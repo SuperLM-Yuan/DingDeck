@@ -2,6 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY server/dingdeck_server.py /app/server/dingdeck_server.py
+COPY server/study_merge.py /app/server/study_merge.py
 COPY web /app/web
 
 ENV DINGDECK_HOST=0.0.0.0

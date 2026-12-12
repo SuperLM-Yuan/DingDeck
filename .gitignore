@@ -1,3 +1,75 @@
+# Only publish the project and its build inputs. Keep local design work,
+# landing pages, extracted frames, test harnesses and scratch files local.
+/*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/requirements.txt
+
+!/android/
+/android/*
+!/android/AndroidManifest.xml
+!/android/src/
+!/src/
+/src/*
+!/src/*.py
+!/scripts/
+/scripts/*
+!/scripts/build_apk.py
+!/scripts/build_exe.py
+
+# Shared desktop sync code and the server build documented in README.
+!/server/
+/server/*
+!/server/dingdeck_server.py
+!/server/study_merge.py
+!/server/Dockerfile
+!/server/docker-compose.yml
+!/server/DEPLOY_GUIDE.md
+
+# Both native builds bundle the web client and the offline decks.
+!/web/
+/web/*
+!/web/*.js
+!/web/*.css
+!/web/index.html
+!/web/icon.png
+!/web/figures/
+!/web/packs/
+!/web/scenes/
+!/web/vendor/
+!/data/
+/data/*
+!/data/*.json
+
+# Include the two build icons and only the images embedded in README.md.
+# When updating the showcase, update this list with the README references.
+!/assets/
+/assets/*
+!/assets/app_icon.ico
+!/assets/app_icon.png
+!/assets/showcase/
+/assets/showcase/*
+!/assets/showcase/demo_mobile_blind_study.gif
+!/assets/showcase/demo_mobile_immersive.gif
+!/assets/showcase/demo_v232_desktop_zen_custom.gif
+!/assets/showcase/demo_v232_mobile_zen.gif
+!/assets/showcase/demo_v240_desktop_showcase.gif
+!/assets/showcase/demo_v240_mobile_onboarding.gif
+!/assets/showcase/demo_v240_mobile_ppt_motion.gif
+!/assets/showcase/demo_v240_sort_sync.gif
+!/assets/showcase/demo_v250_desktop_srs_plan.gif
+!/assets/showcase/demo_v250_mobile_quiz_srs.gif
+!/assets/showcase/demo_v250_mobile_srs_plan.gif
+!/assets/showcase/demo_v260_intro.gif
+!/assets/showcase/demo_v260_plan.gif
+!/assets/showcase/demo_v260_strict.gif
+!/assets/showcase/demo_v260_book.gif
+!/assets/showcase/demo_v260_reading.gif
+!/assets/showcase/demo_v260_records.gif
+!/assets/showcase/showcase_decks_list.png
+!/assets/showcase/showcase_settings_sync.png
+
 # Build & release artifacts (upload .exe / .apk via GitHub Releases)
 build/
 dist/

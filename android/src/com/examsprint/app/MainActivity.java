@@ -2,6 +2,8 @@ package com.examsprint.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -53,6 +55,18 @@ import java.util.zip.ZipInputStream;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private WebView webView;
+    private static final int PICK_MATERIAL = 3406;
+    private ValueCallback<Uri[]> fileSelection;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_MATERIAL && fileSelection != null) {
+            Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            fileSelection.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+            fileSelection = null;
+        }
+    }
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private long lastBackPress = 0L;
@@ -168,6 +182,23 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileSelection != null) fileSelection.onReceiveValue(null);
+                fileSelection = callback;
+                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                picker.addCategory(Intent.CATEGORY_OPENABLE);
+                picker.setType("*/*");
+                try {
+                    startActivityForResult(picker, PICK_MATERIAL);
+                } catch (android.content.ActivityNotFoundException e) {
+                    callback.onReceiveValue(null);
+                    fileSelection = null;
+                    Toast.makeText(MainActivity.this, "请安装文件选择器或使用粘贴导入", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+
             @Override
             public boolean onJsAlert(WebView view, String url, String message, final JsResult result) {
                 new AlertDialog.Builder(MainActivity.this)
