@@ -9,6 +9,8 @@
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="study.css">
+<link rel="stylesheet" href="materials.css">
 </head>
 <body>
 <!-- Full-Bleed VisionOS Cinema Immersive Backdrop (only active when uiStyle === 'immersive') -->
@@ -79,7 +81,7 @@
   <!-- ==================== DESKTOP PRO LEFT SIDEBAR (>= 960px) ==================== -->
   <aside class="desk-sidebar" id="deskSidebar">
     <div class="sb-brand">
-      <img class="brand-logo sb-logo brand-img" src="icon.png" alt="叮卡">
+      <img class="brand-logo sb-logo brand-img" src="icon.png" alt="叮卡" title="学习战绩" onclick="event.stopPropagation();openRecords()">
       <div class="sb-brand-txt">
         <div class="sb-brand-row">
           <span class="brand-title">叮卡 DingDeck</span>
@@ -94,7 +96,7 @@
         <span class="sb-section-lbl" style="padding:0;margin:0">学科与词库</span>
         <div style="display:flex;gap:5px">
           <button class="sb-add-btn" onclick="openAllDecksModal('store')" title="官方词库与视觉资源下载中心">⬇ 下载中心</button>
-          <button class="sb-add-btn" onclick="openImportDeckModal()" title="导入自定义词表">＋ 导入</button>
+          <button class="sb-add-btn" onclick="openMaterialImport()" title="导入词表、试题或教材">＋ 导入</button>
         </div>
       </div>
       <nav class="sb-nav" id="deskSubjNav"></nav>
@@ -122,7 +124,7 @@
     <!-- Mobile Compact Top Header (< 960px) -->
     <div class="header mobile-only">
       <div class="brand" style="cursor:pointer" onclick="openSyncModal()" title="点击查看多端同步状态">
-        <img class="brand-logo brand-img" src="icon.png" alt="叮卡">
+        <img class="brand-logo brand-img" src="icon.png" alt="叮卡" title="学习战绩" onclick="event.stopPropagation();openRecords()">
         <div style="min-width:0">
           <div class="brand-title">叮卡 DingDeck</div>
           <div class="brand-sub" id="syncBadge">本地进度记忆已就绪</div>
@@ -140,7 +142,6 @@
     <header class="desk-topbar" id="deskTopbar">
       <div class="dtb-left">
         <div class="dtb-crumb" id="deskCrumb">英语六级 · Day 1</div>
-        <div class="dtb-sub" id="deskTopSub"></div>
       </div>
       <div class="dtb-right" id="deskTopRight"></div>
     </header>
@@ -149,7 +150,7 @@
     <div id="subToolbar" class="mobile-only-block"></div>
 
     <!-- Progress Bar (Mobile & Medium widths) -->
-    <div class="progress-wrap" id="progWrap">
+    <div class="progress-wrap" id="progWrap" role="button" tabindex="0" aria-label="查看学习战绩" onclick="openRecords()" onkeydown="if(event.key==='Enter')openRecords()">
       <div class="progress-meta">
         <span id="progLabel">加载中...</span>
         <span id="progNums"></span>
@@ -193,6 +194,12 @@
 </div>
 
 <!-- Settings Modal (Apple-Grade Framed Sheet with 4 Uniform Rounded Corners) -->
+<div class="modal-bg" id="recordsModal" onclick="if(event.target===this)closeRecords()">
+  <section class="modal records-sheet" role="dialog" aria-modal="true" aria-label="学习战绩">
+    <header class="set-sheet-hdr"><h3>学习战绩</h3><button class="set-close-x" onclick="closeRecords()" aria-label="关闭">✕</button></header>
+    <div id="recordsContent"></div>
+  </section>
+</div>
 <div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
   <div class="modal settings-sheet">
     <div class="set-sheet-hdr">
@@ -202,6 +209,41 @@
     <div class="set-sheet-body">
       <!-- Account & Sync Status Row -->
       <div class="sync-status-card" id="settingsSyncCard" onclick="openSyncModal()"></div>
+
+      <div class="set-group">
+        <div class="set-row"><div class="set-meta"><div class="set-title">导入学习资料</div>
+          <div class="set-sub">试题、教材、词表与个人 AI 接口</div></div>
+          <button class="set-pill-btn accent" onclick="closeSettings();openMaterialImport()">导入</button></div>
+      </div>
+      <div class="set-group-lbl">本库日程 · <span id="scheduleName"></span></div>
+      <div class="set-group" id="scheduleForm">
+        <label class="set-row"><span class="set-title">日程模式</span>
+          <select id="scheduleMode" onchange="updateScheduleForm()">
+            <option value="free">自由记忆模式（推荐）</option>
+            <option value="strict">严格顺延打卡模式</option>
+          </select>
+        </label>
+        <label class="set-row"><span class="set-title" id="scheduleUnit"></span>
+          <input type="number" id="scheduleValue" min="1" max="1000" inputmode="numeric">
+        </label>
+        <label class="set-row"><span class="set-title">补齐后显示「补」角标</span>
+          <input type="checkbox" id="makeupMark">
+        </label>
+        <div class="set-row"><span id="scheduleHint" class="set-sub"></span>
+          <button class="set-pill-btn solid" onclick="saveScheduleForm()">保存日程</button>
+        </div>
+      </div>
+
+      <div class="set-group-lbl">冲刺仪表盘</div>
+      <div class="set-group">
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">考试倒计时</div>
+            <div id="examSummary" class="set-sub"></div>
+          </div>
+          <button class="set-pill-btn accent" onclick="openExamEditor()">编辑</button>
+        </div>
+      </div>
 
       <div class="set-group-lbl">外观与沉浸体验</div>
       <div class="set-group">
@@ -260,25 +302,6 @@
             <div class="set-sub">支持 AI 一键转换任意词表为叮卡格式</div>
           </div>
           <button class="set-pill-btn accent" onclick="closeSettings();openImportDeckModal()">导入词表</button>
-        </div>
-        <div class="set-row" style="flex-wrap:wrap">
-          <div class="set-meta">
-            <div class="set-title">每天新词量</div>
-            <div class="set-sub">隔天自动安排复习前一天已学新词</div>
-          </div>
-          <select id="selDaily" onchange="onDailySelectChange(this.value)">
-            <option value="10">10 词/天</option>
-            <option value="50">50 词/天</option>
-            <option value="100">100 词/天</option>
-            <option value="150">150 词/天</option>
-            <option value="200">200 词/天（推荐）</option>
-            <option value="250">250 词/天</option>
-            <option value="custom" id="optCustomDaily">自定义词数...</option>
-          </select>
-          <div id="customDailyRow" style="display:none;width:100%;margin-top:8px;gap:6px;align-items:center;justify-content:flex-end">
-            <input type="number" id="customDailyIn" min="5" max="1000" inputmode="numeric" placeholder="输入 5–1000 之间的词数" style="flex:1;max-width:190px;border:1.5px solid var(--primary);border-radius:9px;padding:6px 10px;font-size:13px;background:var(--card);color:var(--text);outline:none">
-            <button class="set-pill-btn solid" onclick="applyCustomDaily()">确定</button>
-          </div>
         </div>
         <div class="set-row set-row-col" id="rowBriefReveal">
           <div class="set-row-top">
@@ -453,12 +476,31 @@
   </div>
 </div>
 
+<div class="modal-bg" id="examModal" onclick="if(event.target===this)closeExamEditor()">
+  <form class="modal settings-sheet" role="dialog" aria-modal="true" aria-labelledby="examTitle" onsubmit="saveExamCountdowns(event)">
+    <div class="set-sheet-hdr">
+      <h3 id="examTitle">考试倒计时</h3>
+      <button type="button" class="set-close-x" onclick="closeExamEditor()" aria-label="取消">✕</button>
+    </div>
+    <div class="set-sheet-body">
+      <p class="set-sub">所有词库和题库共用这份清单。请按自己的考试安排填写日期，修改倒计时不会改变学习计划。</p>
+      <datalist id="examNames"></datalist>
+      <div id="examRows"></div>
+      <button type="button" class="set-pill-btn accent" onclick="addExamRow()">＋ 添加考试</button>
+    </div>
+    <div class="set-sheet-ftr">
+      <button type="button" class="set-pill-btn" onclick="closeExamEditor()">取消</button>
+      <button type="submit" class="set-pill-btn solid">保存倒计时</button>
+    </div>
+  </form>
+</div>
+
 <!-- All Decks & Official Download Center Modal ("全部") -->
 <div class="modal-bg" id="allDecksModal" onclick="if(event.target===this)closeAllDecksModal()">
   <div class="modal" style="max-width:500px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <h3 style="margin:0">全部学科与下载中心</h3>
-      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openImportDeckModal()">＋ 导入词表</button>
+      <button class="primary-btn" style="padding:6px 12px;font-size:12.5px;margin:0" onclick="closeAllDecksModal();openMaterialImport()">＋ 导入</button>
     </div>
     <div class="sync-tabs" id="allDecksTabs"></div>
     <div id="allDecksList" class="all-decks-list"></div>
@@ -493,6 +535,58 @@
 </div>
 
 <!-- Custom Wordlist Importer + AI Prompt Guide Modal -->
+<div id="materialModal" class="modal-bg" onclick="if(event.target===this)closeMaterialImport()">
+  <section class="modal settings-sheet" role="dialog" aria-modal="true" aria-labelledby="materialTitle">
+    <div class="set-sheet-hdr">
+      <h3 id="materialTitle">导入学习资料</h3>
+      <button class="set-close-x" aria-label="关闭" onclick="closeMaterialImport()">✕</button>
+    </div>
+    <div class="set-sheet-body">
+      <div class="seg material-tabs">
+        <button data-mode="text" onclick="materialMode('text')">试题文本</button>
+        <button data-mode="office" onclick="materialMode('office')">Word / Excel</button>
+        <button data-mode="json" onclick="materialMode('json')">AI 导题</button>
+        <button data-mode="book" onclick="materialMode('book')">教材制卡</button>
+      </div>
+      <div class="material-header"><input id="materialName" maxlength="32" aria-label="新题库名称" placeholder="题库名称，如 高数期末">
+        <select id="materialType" aria-label="题型" onchange="materialHelp()">
+          <option value="auto">自动识别</option><option value="single">单选 / 多选</option>
+          <option value="any">不定项</option><option value="judge">判断</option>
+          <option value="fill">填空</option><option value="short">简答</option>
+        </select>
+      </div>
+      <div class="material-info" id="materialHelp"></div>
+      <div class="material-tools">
+        <label class="pill-btn">选择文件<input hidden type="file" id="materialFile" onchange="readMaterial(this)"></label>
+        <button class="pill-btn" onclick="insertMaterialSample()">查看示例</button>
+        <button class="pill-btn" onclick="closeMaterialImport();openImportDeckModal()">导入英语词表</button>
+      </div>
+      <textarea id="materialText" class="deck-textarea" spellcheck="false" aria-label="资料原文" placeholder="粘贴题目或选择文件。可在这里修改原文。" oninput="clearMaterialPreview()"></textarea>
+      <details id="personalAI" class="ai-settings">
+        <summary>个人 AI 接口 <small>可选 · 默认离线</small></summary>
+        <p>使用兼容 Chat Completions 的接口。只有点击 AI 分析并确认后，才会把相应文本发送给该地址。服务商可能收费，地址需允许跨域请求。</p>
+        <input type="url" id="modelURL" aria-label="接口地址" placeholder="完整地址 https://…/v1/chat/completions">
+        <input id="modelName" placeholder="模型名称" aria-label="模型名称">
+        <input type="password" id="modelToken" autocomplete="off" aria-label="会话密钥" placeholder="API Key · 仅本次运行保留，本地模型可留空">
+        <button class="pill-btn" onclick="clearPersonalModel()">清空接口信息</button>
+      </details>
+      <div class="material-tools">
+        <button class="set-pill-btn solid" id="parseLocal" onclick="previewMaterial(false)">本地预览</button>
+        <button class="pill-btn" id="parseAI" onclick="previewMaterial(true)">用个人 AI 分析</button>
+        <button class="pill-btn" id="stopAI" hidden onclick="stopMaterialWork()">停止</button>
+      </div>
+      <div id="materialStatus" role="status"></div>
+      <p class="material-info">确认导入后，每题涉及的知识点会记一次遇见。启用进度同步时，导入的题库和知识卡也会随进度同步。</p>
+      <div id="materialPreview"></div>
+    </div>
+    <div class="set-sheet-ftr">
+      <span id="materialCount">预览后可修改答案和知识点</span>
+      <button disabled id="materialSave" class="set-pill-btn solid" onclick="saveMaterialDeck()">确认导入</button>
+    </div>
+  </section>
+</div>
+
+
 <div class="modal-bg" id="importDeckModal" onclick="if(event.target===this)closeImportDeckModal()">
   <div class="modal" style="max-width:540px">
     <h3 style="margin-bottom:6px">导入自定义词表（3 步极速录词）</h3>
@@ -661,6 +755,14 @@ docker compose up -d --build</pre>
 <script src="store.js"></script>
 <script src="onboarding.js"></script>
 <script src="reading.js"></script>
+<script src="srs.js"></script>
+<script src="schedule.js"></script>
+<script src="countdowns.js"></script>
+<script src="study-ui.js"></script>
+<script src="knowledge.js"></script>
+<script src="question-import.js"></script>
+<script src="materials.js"></script>
+<script src="records.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

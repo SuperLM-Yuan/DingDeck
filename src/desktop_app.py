@@ -25,6 +25,10 @@ import urllib.request
 import webbrowser
 import zipfile
 
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "server"))
+from study_merge import smart_merge_states
+
 
 def get_bundle_dir() -> pathlib.Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -257,80 +261,6 @@ def save_progress_disk(payload: dict):
                     os.remove(tmp)
                 except OSError:
                     pass
-
-
-def smart_merge_states(base_st: dict, inc_st: dict) -> dict:
-    if not isinstance(base_st, dict) or not base_st:
-        return dict(inc_st) if isinstance(inc_st, dict) else {}
-    if not isinstance(inc_st, dict) or not inc_st:
-        return dict(base_st)
-    merged = json.loads(json.dumps(base_st))
-    b_ts = int((base_st.get("_syncMeta") or {}).get("updatedAt") or 0)
-    i_ts = int((inc_st.get("_syncMeta") or {}).get("updatedAt") or 0)
-    inc_newer = i_ts >= b_ts
-
-    for k in ("subject", "daily", "autoSpeak", "accent", "listMasked"):
-        if inc_newer and k in inc_st:
-            merged[k] = inc_st[k]
-        elif k not in merged and k in inc_st:
-            merged[k] = inc_st[k]
-
-    decks_by_id = {}
-    for d in (base_st.get("customDecks") or []):
-        if isinstance(d, dict) and d.get("id"):
-            decks_by_id[d["id"]] = d
-    for d in (inc_st.get("customDecks") or []):
-        if isinstance(d, dict) and d.get("id"):
-            if inc_newer or d["id"] not in decks_by_id:
-                decks_by_id[d["id"]] = d
-    merged["customDecks"] = list(decks_by_id.values())
-
-    for ui_key in ("vocabUI", "quizUI"):
-        b_ui = dict(base_st.get(ui_key) or {})
-        i_ui = inc_st.get(ui_key) or {}
-        if isinstance(i_ui, dict):
-            for sid, val in i_ui.items():
-                if inc_newer or sid not in b_ui:
-                    b_ui[sid] = val
-        merged[ui_key] = b_ui
-
-    vp_out = dict(merged.get("vocabProg") or {})
-    for sid, inc_p in (inc_st.get("vocabProg") or {}).items():
-        if not isinstance(inc_p, dict):
-            continue
-        cur_p = dict(vp_out.get(sid) or {"mastered": {}, "wrong": {}, "fuzzy": {}, "dayDone": {}})
-        m_map = dict(cur_p.get("mastered") or {})
-        m_map.update(inc_p.get("mastered") or {})
-        f_map = dict(cur_p.get("fuzzy") or {})
-        f_map.update(inc_p.get("fuzzy") or {})
-        w_map = dict(inc_p.get("wrong") or {}) if inc_newer else dict(cur_p.get("wrong") or {})
-        other_w = (cur_p.get("wrong") or {}) if inc_newer else (inc_p.get("wrong") or {})
-        for k, v in other_w.items():
-            if k not in m_map:
-                w_map[k] = v
-        dd_map = {}
-        for dk in set(list((cur_p.get("dayDone") or {}).keys()) + list((inc_p.get("dayDone") or {}).keys())):
-            sub_d = dict((cur_p.get("dayDone") or {}).get(dk) or {})
-            sub_d.update((inc_p.get("dayDone") or {}).get(dk) or {})
-            dd_map[dk] = sub_d
-        vp_out[sid] = {"mastered": m_map, "wrong": w_map, "fuzzy": f_map, "dayDone": dd_map}
-    merged["vocabProg"] = vp_out
-
-    qp_out = dict(merged.get("quizProg") or {})
-    for sid, inc_q in (inc_st.get("quizProg") or {}).items():
-        if not isinstance(inc_q, dict):
-            continue
-        cur_q = dict(qp_out.get(sid) or {"done": {}, "wrong": {}})
-        d_map = dict(cur_q.get("done") or {})
-        d_map.update(inc_q.get("done") or {})
-        w_map = dict(inc_q.get("wrong") or {}) if inc_newer else dict(cur_q.get("wrong") or {})
-        other_w = (cur_q.get("wrong") or {}) if inc_newer else (inc_q.get("wrong") or {})
-        for k, v in other_w.items():
-            if k not in d_map:
-                w_map[k] = v
-        qp_out[sid] = {"done": d_map, "wrong": w_map}
-    merged["quizProg"] = qp_out
-    return merged
 
 
 def broadcast_lan_sse(event_obj: dict):

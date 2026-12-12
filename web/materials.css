@@ -1,0 +1,48 @@
+#materialModal { z-index:10100; padding:10px }
+#materialModal .settings-sheet { max-width:680px; max-height:94vh }
+#materialModal [hidden] { display:none }
+#materialModal .set-sheet-body { background:var(--bg); font-size:13px }
+.material-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:12px }
+.material-tabs button { padding:8px 1px; font-size:12px }
+.material-header,.material-check,.material-tools,.solution-actions,#materialModal .set-sheet-ftr {
+  display:flex; align-items:center; justify-content:space-between; gap:8px
+}
+.material-tools { flex-wrap:wrap; justify-content:flex-start; margin:10px 0 }
+.material-header input { flex:1 }
+#materialModal :is(input:not([type=checkbox]),select,textarea),.solution-panel :is(textarea,input) {
+  min-width:0; max-width:100%; border:1px solid var(--border); border-radius:9px;
+  background:var(--card); color:var(--text); padding:9px; font:inherit; font-size:13px; line-height:1.55
+}
+#materialModal textarea,.solution-panel textarea,.solution-panel input,.ai-settings input,.preview-question input:not([type=checkbox]) {
+  display:block; width:100%; margin:5px 0; resize:vertical; user-select:text
+}
+#materialText { height:142px }
+.solution-panel,.ai-settings,.preview-question {
+  border:1px solid var(--border); border-radius:12px; background:var(--card); padding:10px 12px;
+  margin:10px 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere
+}
+.solution-panel summary,.ai-settings summary,.preview-question summary { color:var(--primary); font-weight:700; cursor:pointer }
+.solution-panel small,.ai-settings small { font-size:11px; color:var(--muted); font-weight:450; margin-left:6px }
+.solution-panel[open] summary,.ai-settings[open] summary { margin-bottom:8px }
+.material-info,#materialCount,.ai-settings p,.preview-question label { font-size:12px; line-height:1.65; color:var(--muted) }
+.material-info { margin:10px 0 }
+#materialStatus { color:var(--primary); line-height:1.6; overflow-wrap:anywhere }
+.material-check { justify-content:flex-start; color:var(--primary); font-weight:700 }
+.material-check small { color:var(--red) }
+.material-check input { width:16px; height:16px; accent-color:var(--primary) }
+.concept-sources small { display:block; padding:4px 0; border-top:1px solid var(--border) }
+.solution-actions .pill-btn { flex-shrink:0 }
+@media(max-width:480px) {
+  #materialModal .set-sheet-body { padding:10px }
+  .material-tabs button { font-size:11px; white-space:normal }
+  .material-tools { gap:5px }
+  .material-tools .pill-btn { padding:6px; font-size:11px }
+  #materialModal .set-sheet-ftr { padding:10px }
+}
+
+
+.lesson-face { text-align:center; padding:24px 12px; cursor:pointer; line-height:1.7; overflow-wrap:anywhere }
+.lesson-question { color:var(--text); font-size:clamp(20px,2.4vw,30px); font-weight:750 }
+.lesson-face small { display:block; color:var(--muted); margin-top:14px }
+.lesson-answer { text-align:left; font-size:16px; margin:20px auto 0; padding:15px; border-radius:12px; background:var(--primary-soft); color:var(--text) }
+.concept-sources { max-height:145px; overflow:auto }

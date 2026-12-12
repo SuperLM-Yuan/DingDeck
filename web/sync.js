@@ -144,10 +144,46 @@ window.getSyncManifestUrl = function () {
   return "";
 };
 
+function mergeStudyFields(cur, inc) {
+  const result = {};
+  const configs = [cur.schedule, inc.schedule].filter(Boolean);
+  if (configs.length) result.schedule = configs.sort((a,b) =>
+    b.updatedAt-a.updatedAt || (b.prefAt||0)-(a.prefAt||0))[0];
+  for (const [name,stamp] of [['journal','at'],['concepts','updatedAt'],['exposure','updatedAt'],['papers','updatedAt']]) {
+    if (!cur[name] && !inc[name]) continue;
+    const merged = { ...cur[name] };
+    for (const [id, entry] of Object.entries(inc[name] || {})) {
+      if (!merged[id] || (entry[stamp]||0) > (merged[id][stamp]||0)) merged[id] = entry;
+    }
+    result[name] = merged;
+  }
+  const plans = [cur.plan,inc.plan].filter(Boolean);
+  if (plans.length) {
+    const plan = { ...plans.sort((a,b)=>b.lastActiveDay-a.lastActiveDay)[0], days: {} };
+    for (const source of plans) {
+      for (const [day,rec] of Object.entries(source.days)) {
+        const other = plan.days[day] || {};
+        const base = (rec.revision || 0) >= (other.revision || 0) ? rec : other;
+        plan.days[day] = { ...base, newDone: { ...other.newDone,...rec.newDone },
+          revDone: { ...other.revDone,...rec.revDone } };
+      }
+    }
+    for (const e of Object.values(result.journal || {})) {
+      if (e.deleted && plan.days[e.day]) {
+        delete plan.days[e.day].newDone[e.uid];
+        delete plan.days[e.day].revDone[e.uid];
+      }
+    }
+    result.plan = plan;
+  }
+  return result;
+}
+
+
 /* Smart client-side monotonic merge (preserves local device prefs like volume/layout/dark!) */
 function applyRemoteStateSafely(remoteState) {
   if (!remoteState || typeof remoteState !== "object") return false;
-  const prevSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily });
+  const prevSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily, exams: state.examCountdowns });
 
   // Preserve per-device UI prefs (dark, volume, volKey, layout, uiStyle, sfx)
   const localPrefs = {
@@ -192,17 +228,24 @@ function applyRemoteStateSafely(remoteState) {
           if (!e || !e.uid) return;
           if (seen.has(e.uid)) {
             const idx = seen.get(e.uid);
-            merged[idx] = { uid: e.uid, level: e.level || merged[idx].level || "ok" };
+            merged[idx] = { ...e, uid: e.uid, level: e.level || merged[idx].level || "ok" };
           } else {
             seen.set(e.uid, merged.length);
-            merged.push({ uid: e.uid, level: e.level || "ok" });
+            merged.push({ ...e, uid: e.uid, level: e.level || "ok" });
           }
         };
         ((cur.history || {})[dk] || []).forEach(pushEntry);
         ((inc.history || {})[dk] || []).forEach(pushEntry);
         if (merged.length) history[dk] = merged.slice(-2500);
       });
-      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone, history };
+      // Merge SRS memory curve monotonically (prefer newer updatedAt per uid)
+      const srs = Object.assign({}, cur.srs || {});
+      Object.keys(inc.srs || {}).forEach(uid => {
+        const a = srs[uid], b = (inc.srs || {})[uid];
+        if (!b || typeof b !== "object") return;
+        if (!a || (Number(b.updatedAt) || 0) >= (Number(a.updatedAt) || 0)) srs[uid] = Object.assign({}, b);
+      });
+      state.vocabProg[sid] = { mastered, wrong, fuzzy, dayDone, history, srs, ...mergeStudyFields(cur, inc) };
     });
   }
 
@@ -210,11 +253,20 @@ function applyRemoteStateSafely(remoteState) {
   if (remoteState.quizProg && typeof remoteState.quizProg === "object") {
     Object.keys(remoteState.quizProg).forEach(sid => {
       const inc = remoteState.quizProg[sid] || {};
-      const cur = state.quizProg[sid] || { done: {}, wrong: {} };
+      const cur = state.quizProg[sid] || { done: {}, wrong: {}, srs: {}, startDate: "" };
       const done = Object.assign({}, cur.done || {}, inc.done || {});
       const wrong = Object.assign({}, cur.wrong || {}, inc.wrong || {});
       Object.keys(done).forEach(k => { if (inc.done && inc.done[k] && !(inc.wrong && inc.wrong[k])) delete wrong[k]; });
-      state.quizProg[sid] = { done, wrong };
+      const srs = Object.assign({}, cur.srs || {});
+      Object.keys(inc.srs || {}).forEach(qid => {
+        const a = srs[qid], b = (inc.srs || {})[qid];
+        if (!b || typeof b !== "object") return;
+        if (!a || (Number(b.updatedAt) || 0) >= (Number(a.updatedAt) || 0)) srs[qid] = Object.assign({}, b);
+      });
+      const startDate = (cur.startDate && inc.startDate)
+        ? (inc.startDate < cur.startDate ? inc.startDate : cur.startDate)
+        : (cur.startDate || inc.startDate || "");
+      state.quizProg[sid] = { done, wrong, srs, startDate, ...mergeStudyFields(cur, inc) };
     });
   }
 
@@ -224,6 +276,7 @@ function applyRemoteStateSafely(remoteState) {
     remoteState.customDecks.forEach(d => {
       if (d && d.id) {
         byId.set(d.id, d);
+        if (d.questions) { initializeQuizDeck(d); return; }
         if (!state.vocabUI[d.id]) state.vocabUI[d.id] = { day: "d1", sub: "all", mode: "card" };
         if (!state.vocabProg[d.id]) state.vocabProg[d.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
       }
@@ -231,6 +284,10 @@ function applyRemoteStateSafely(remoteState) {
     state.customDecks = Array.from(byId.values());
   }
 
+  const exams = readExamCountdowns(remoteState.examCountdowns);
+  if (exams && exams.updatedAt > (state.examCountdowns?.updatedAt ?? -1)) {
+    state.examCountdowns = exams;
+  }
   if (remoteState.daily && Number.isFinite(Number(remoteState.daily))) {
     state.daily = Number(remoteState.daily);
   }
@@ -241,7 +298,7 @@ function applyRemoteStateSafely(remoteState) {
     try { window.AndroidBridge.saveProgress(JSON.stringify(state)); } catch (e) {}
   }
 
-  const nextSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily });
+  const nextSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily, exams: state.examCountdowns });
   return prevSnap !== nextSnap;
 }
 

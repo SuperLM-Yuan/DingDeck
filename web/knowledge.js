@@ -1,0 +1,188 @@
+// Topic evidence is separate from SRS. Seeing the same card again on a
+// render or retry must not award repeated XP for the same day and question.
+const topicPatterns = [
+  ['泰勒展开', /泰勒|麦克劳林|Taylor/i], ['洛必达法则', /洛[必毕]达|洛皮塔|l.h[oô]pital/i],
+  ['等价无穷小', /等价无穷小|无穷小替换/], ['极限', /极限|\\lim\b|lim[_\s(]/i],
+  ['变限积分求导', /变限积分|积分上限函数/], ['分部积分法', /分部积分/],
+  ['换元积分法', /换元积分|变量代换|换元法/], ['定积分', /定积分|\\int_/],
+  ['导数', /求导|导数|微分法|[fgy]['′]\s*\(/], ['极值', /极值|极大值|极小值/],
+  ['拐点', /拐点/], ['渐近线', /渐近线/], ['中值定理', /中值定理/],
+  ['偏导数', /偏导|\\partial/], ['二重积分', /二重积分|\\iint\b/],
+  ['微分方程', /微分方程/], ['幂级数', /幂级数/], ['级数收敛性', /级数.{0,10}(收敛|发散)|敛散性/],
+  ['特征值', /特征值|特征向量/], ['矩阵的秩', /矩阵.{0,5}秩|秩为|rank\(/i],
+  ['行列式', /行列式|\\det\b/], ['线性方程组', /线性方程组/], ['正交变换', /正交变换/],
+  ['二次型', /二次型/], ['正态分布', /正态分布/], ['条件概率', /条件概率/],
+  ['全概率公式', /全概率/], ['贝叶斯公式', /贝叶斯|Bayes/i], ['数学期望', /数学期望|期望值/],
+  ['方差', /方差/], ['概率密度', /概率密度/], ['传递函数', /传递函数/],
+  ['负反馈', /负反馈/], ['开环控制', /开环控制/], ['闭环控制', /闭环控制/],
+  ['二阶系统', /二阶系统/], ['阻尼比', /阻尼比/], ['超调量', /超调量/],
+  ['拉普拉斯变换', /拉普拉斯|拉氏变换/], ['根轨迹', /根轨迹/], ['稳态误差', /稳态误差/],
+  ['频率特性', /频率特性|伯德图|波特图/], ['劳斯判据', /劳斯/], ['奈奎斯特判据', /奈奎斯特/],
+  ['矛盾的普遍性与特殊性', /矛盾的普遍性|矛盾的特殊性/], ['具体问题具体分析', /具体问题具体分析/],
+  ['物质与意识', /物质与意识|物质决定意识/], ['实践与认识', /实践决定认识|实践与认识/],
+  ['劳动二重性', /劳动二重性/], ['商品二因素', /商品二因素|使用价值与价值/],
+  ['剩余价值', /剩余价值/], ['生产力与生产关系', /生产力.{0,5}生产关系/],
+  ['新质生产力', /新质生产力/], ['中国式现代化', /中国式现代化/],
+  ['奇偶性', /奇数|偶数|奇偶性/], ['幂函数求导', /幂函数求导|幂法则/],
+  ['泰勒展开', /(?:sin\s*x|e\^x)\s*(?:≈|=)\s*(?:x\s*-\s*x|1\s*\+\s*x)/i],
+  ['消防安全', /消防员|消防工作|消防部队|灭火救援/],
+  ['软件质量', /软件质量/], ['质量管理', /质量管理/], ['轨道电路', /轨道电路/],
+  ['职业道德', /职业道德/], ['职业技能鉴定', /职业技能鉴定/]
+];
+
+function topicNames(value) {
+  const parts = Array.isArray(value) ? value : String(value || '').split(/[,，、;；\n|｜]/);
+  return [...new Set(parts.filter(x => typeof x === 'string').map(x => x.trim().replace(/\s+/g,' ')).filter(Boolean))];
+}
+
+function matchTopics(text) {
+  return topicNames(topicPatterns.filter(([,re]) => re.test(text)).map(([name]) => name));
+}
+
+function questionTopics(q) {
+  if (q.topics?.length) return topicNames(q.topics);
+  const hint = String(q.hint || '').split('\n')[0].replace(/^.*?】\*{0,2}\s*/, '').split(/（对标|（背题|（真题/)[0];
+  const source = [q.stem, hint, q.explanation].join('\n');
+  const primary = matchTopics(hint+'\n'+q.stem);
+  const found = topicNames([...primary, ...matchTopics(q.explanation || '')]);
+  if (found.length) return found.slice(0,6);
+  const named = source.match(/(?:知识点|考点|依据|运用|根据)[：:\s]*[「《“]?([\u4e00-\u9fa5]{2,15}?(?:定理|定律|原理|法则|公式|理论|方法|性质|概念|算法))/);
+  if (named) return [named[1]];
+  if (hint && q.hint?.includes('【')) {
+    const tags = topicNames(hint.split('｜').pop().replace(/\$[^$]*\$/g,'').replace(/（.*?）/g,''));
+    if (tags.length) return tags.filter(x=>x.length >= 2 && x.length<=30).slice(0,3);
+  }
+  const phrase = String(q.stem).match(/^(?:关于|什么是|如何理解|简述|解释|试述|请说明)?([\u4e00-\u9fa5A-Za-z]{2,14}?)(?:的|是指|是|具有|包括|分为|属于|指的是|[？?])/);
+  return phrase && !/^(以下|下列|哪个|这些|这道题|关于)$/.test(phrase[1]) ? [phrase[1]] : [];
+}
+
+function solutionTopics(text, known) {
+  const evidence = text.split(/[，。；;\n]/).filter(s => !/(?:不用|不使用|不需要|未用|没有用|不采用|排除|无需|不能用)/.test(s)).join(' ');
+  return topicNames([...matchTopics(evidence), ...known.filter(name=>evidence.includes(name))]);
+}
+
+let solutionDraft;
+function conceptEntry(q, prog) {
+  const date = getTodayDateStr(), key = date + '/' + q.id;
+  if (!prog.concepts) prog.concepts = {};
+  if (!prog.concepts[key]) {
+    prog.concepts[key] = { date, uid:String(q.id), topics:questionTopics(q), used:[], updatedAt:Date.now() };
+    saveState();
+  }
+  const entry = prog.concepts[key];
+  if (solutionDraft?.question !== q || solutionDraft?.key !== key) {
+    solutionDraft = { question:q, key, text:'', used:entry.used.join('、'), open:false };
+  }
+  return entry;
+}
+
+function solutionPanel(q, prog) {
+  const entry = conceptEntry(q, prog), draft = solutionDraft;
+  return `<details class="solution-panel" ${draft.open ? 'open' : ''} ontoggle="if(this.isConnected && solutionDraft) solutionDraft.open=this.open">
+    <summary>${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看知识点' : '可选 · 记录实际用法'}</small></summary>
+    ${revealed ? `<label>题目涉及的知识点<input id="seenTopics" value="${esc(entry.topics.join('、'))}" onchange="correctSeenTopics(this.value)"></label>` : ''}
+    <textarea id="solutionText" rows="3" placeholder="写下推导或思路，如：用洛必达法则，分子分母分别求导…" oninput="editSolution(this.value)">${esc(draft.text)}</textarea>
+    <label>已使用的知识点 · 可修改，用顿号分隔
+      <input id="usedTopics" value="${esc(draft.used)}" placeholder="根据上方文字识别，也可手动填写" oninput="updateUsedTopics(this.value)">
+    </label>
+    <div class="solution-actions"><button class="pill-btn" onclick="analyzeSolution(this)">用个人 AI 分析</button>
+    <small id="solutionMessage">${quizAnswered ? '修改后自动保存' : '提交作答时记录，答错也可计入'}</small></div>
+  </details>`;
+}
+
+function correctSeenTopics(value) {
+  const e = state.quizProg[state.subject].concepts[solutionDraft.key];
+  e.topics = topicNames(value);
+  e.updatedAt = Date.now();
+  saveState();
+}
+
+function updateUsedTopics(value) {
+  solutionDraft.used = value;
+  if (quizAnswered) { commitTopicUse(state.subject, solutionDraft.question.id); saveState(); }
+}
+
+function editSolution(text) {
+  const entry = state.quizProg[state.subject].concepts[solutionDraft.key];
+  solutionDraft.text = text;
+  const value = solutionTopics(text, entry.topics).join('、');
+  document.getElementById('usedTopics').value = value;
+  updateUsedTopics(value);
+}
+
+function commitTopicUse(sid, qid) {
+  const draft = solutionDraft;
+  if (!draft || draft.question.id !== qid || draft.key !== getTodayDateStr()+'/'+qid) return;
+  const entry = state.quizProg[sid].concepts?.[draft.key];
+  if (!entry) return;
+  entry.used = topicNames(draft.used);
+  entry.updatedAt = Date.now();
+
+}
+
+async function analyzeSolution(button) {
+  const draft = solutionDraft, message = document.getElementById('solutionMessage');
+  if (!draft.text.trim()) { message.textContent='请先写下解题过程'; return; }
+  button.disabled = true;
+  message.textContent='分析中…';
+  try {
+    const q = draft.question, text = draft.text;
+    const result = await personalModel('只提取学习者实际写出或使用的方法。即使算错也保留，不要根据标准答案猜测。返回 JSON 对象 {"used":["方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)});
+    if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
+    if (!Array.isArray(result.used)) throw new Error('模型需要返回 used 数组');
+    const value = topicNames(result.used).join('、');
+    document.getElementById('usedTopics').value=value;
+    updateUsedTopics(value);
+    message.textContent = '请核对识别结果';
+  } catch(e) { message.textContent=e.message; }
+  finally { button.disabled=false; }
+}
+
+// Combine by topic across questions and, for the all-decks wall, across papers.
+function collectKnowledge(map, d, data) {
+  const byId = new Map(data.questions.map(q=>[String(q.id),q]));
+  const entries = {...d.p?.concepts};
+  for (const [key, old] of Object.entries(d.p?.journal || {})) {
+    if (old.deleted || entries[key]) continue;
+    const q = byId.get(String(old.uid));
+    if (q) entries[key] = { ...old, topics:questionTopics(q), used:[] };
+  }
+  function topic(name) {
+    if (!map.has(name)) map.set(name,{title:name, decks:new Set(), sources:new Set(), s:0,f:0,last:'',d,concept:true});
+    const item = map.get(name);
+    item.decks.add(d.label);
+    return item;
+  }
+  for (const q of data.questions) {
+    for (const name of questionTopics(q)) topic(name);
+  }
+  for (const e of Object.values(entries)) {
+    const q = byId.get(String(e.uid));
+    if (!q) continue;
+    for (const name of new Set([...e.topics, ...e.used])) {
+      const item = topic(name);
+      if (e.topics.includes(name)) item.s++;
+      if (e.used.includes(name)) item.f++;
+      if (e.date > item.last) item.last = e.date;
+      item.sources.add(d.label+' · '+q.set+' 第'+q.qnum+'题');
+    }
+  }
+}
+
+
+function renderStudyFlashcard(q, prog) {
+  return `<div class="card lesson-card">
+    <div class="card-top"><span class="badge new">知识卡 · ${esc(q.set)}</span><span class="badge">剩余 ${queue.length} 张</span></div>
+    <div class="lesson-face" role="button" tabindex="0" aria-expanded="${revealed}"
+      onclick="revealed=!revealed;playSfx('flip');renderCurrentSubject()"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();this.click()}">
+      <div class="lesson-question">${renderMd(q.stem)}</div>
+      ${revealed ? `<div class="lesson-answer">${renderMd(q.answer)}${renderMd(q.explanation)}</div>` : '<small>先回忆，再轻点查看答案</small>'}
+    </div>
+    ${solutionPanel(q,prog)}
+  </div>
+  <div class="dock ${revealed?'two':''}">
+    ${revealed ? '<button class="act-btn btn-no" onclick="markSubjectiveQ(false)">再练一次<small>3 张后回炉</small></button><button class="act-btn btn-ok" onclick="markSubjectiveQ(true)">已掌握<small>下一张</small></button>' :
+      '<button class="act-btn btn-full" onclick="revealed=true;playSfx(&quot;flip&quot;);renderCurrentSubject()">翻面核对</button>'}
+  </div>`;
+}

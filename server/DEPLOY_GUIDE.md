@@ -1,5 +1,7 @@
 # 叮卡 DingDeck 云端实时同步服务器 · 极简部署指南
 
+部署时请将同一版本的 `dingdeck_server.py` 和 `study_merge.py` 放在同一目录，以保留双模式日程、阅读卷和学习记录。
+
 `server/dingdeck_server.py` 是专为个人小服务器打造的 **零依赖、超轻量（< 20 MB 内存）** 云同步后端：
 - 仅使用 Python 3.9+ 标准库 + 内置 SQLite3（WAL 并发模式），无需安装 MySQL / Redis / 任何 pip 包。
 - 支持 **账号注册/登录（PBKDF2 加密 + JWT）**、**Windows EXE + Android APK + 网页全端跨网实时同步（SSE 秒级推送）**、**离线防覆盖智能合并**，并可顺便托管你的官方高清单词图库 `word_scenes/`。

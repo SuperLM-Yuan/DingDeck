@@ -115,7 +115,15 @@ def sdk_tool(bt_dir: pathlib.Path, name: str) -> str:
 
 
 def run(cmd, cwd=None):
-    print(">>", " ".join(str(x) for x in cmd))
+    # Older SDK batch launchers depend on find_java.exe and can return 0
+    # without producing classes.dex. Run the same tools with the project JDK.
+    tool = pathlib.Path(cmd[0])
+    if tool.suffix.lower() == ".bat" and tool.stem in ("d8", "apksigner"):
+        jar = tool.parent / "lib" / (tool.stem + ".jar")
+        if jar.is_file():
+            args = ["-cp", str(jar), "com.android.tools.r8.D8"] if tool.stem == "d8" else ["-jar", str(jar)]
+            cmd = [find_jdk_tool("java"), *args, *cmd[1:]]
+    print(">>", tool.name)
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.stdout.strip():
         print(p.stdout.strip())
