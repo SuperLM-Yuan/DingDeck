@@ -13,6 +13,7 @@ function openRecords() {
 }
 
 function closeRecords() {
+  stopWallDemo?.();
   document.getElementById('recordsModal').classList.remove('open');
 }
 document.addEventListener('keydown', e => {
@@ -45,6 +46,7 @@ function moveRecordDate(step) {
 }
 
 function renderRecords() {
+  stopWallDemo?.();
   const r = records, el = document.getElementById('recordsContent');
   const decks = recordDecks();
   const range = decks.filter(d => r.sid === '*' || d.id === r.sid);
@@ -63,9 +65,10 @@ function renderRecords() {
   let label = prefix, goal = '';
   if (dayView && r.sid !== '*' && plan && r.date >= plan.startDate) {
     const day = diffCalendarDays(plan.startDate,r.date) + 1;
-    label = 'Day ' + day + ' · ' + prefix;
+    const number=planDayLabel(deck.p,day);
+    if(number) label = 'Day ' + number + ' · ' + prefix;
     const rec = plan.days[day] || plan.forecast?.[day];
-    if (rec) {
+    if (rec && number) {
       const m = completionMetrics(rec, studyCredits(deck.p)[day]);
       goal = '计划进度 ' + m.totalDone + ' / ' + m.totalTarget;
     }
@@ -81,8 +84,8 @@ function renderRecords() {
       if (!date.startsWith(prefix) && !credit) continue;
       const time = e.at ? new Date(e.at).toTimeString().slice(0,5) : '';
       const key = [date, time, d.id, e.group, credit].join('/');
-      if (!sessions.has(key)) sessions.set(key, { d, date, time, at: e.at, day: credit ? group : e.day,
-        type: group ? group < e.day ? '补刷' : '提前刷' : '学习', group, events: [] });
+      if (!sessions.has(key)) sessions.set(key, { d, date, time, at: e.at, day:credit ? (e.groupNumber??group) : (e.planNumber===null?null:e.planNumber??e.day),
+        type: group ? group < e.day ? '补刷' : '提前刷' : '学习', group:e.groupNumber??group, events: [] });
       sessions.get(key).events.push(e);
     }
   }
@@ -103,7 +106,7 @@ function renderRecords() {
     <div class="record-heading">学习明细 <small>${done} 项${done > events.length ? ' · 含跨日补刷或提前刷，实际量只计一次' : ''}</small></div>
     ${r.groups.map((g,i)=>`<div class="study-session"><button onclick="toggleSession(${i})">
       <span><strong>${Number(g.date.slice(5,7))}月${Number(g.date.slice(8))}日 ${g.time}</strong> · ${g.type} ${g.events.length} ${g.d.quiz?'题':'词'}
-      <small>${esc(g.d.label)} · Day ${g.day}${g.group && g.day!==g.group ? ' → Day '+Number(g.group) : ''}</small></span>
+      <small>${esc(g.d.label)}${g.day?' · Day '+g.day:' · 自由练习'}${g.group && g.day!==g.group ? ' → Day '+Number(g.group) : ''}</small></span>
       <span>详情 ›</span></button><div id="session${i}" hidden></div></div>`).join('') ||
       '<p class="record-note">这段时间还没有学习记录。</p>'}`;
 }
@@ -203,14 +206,14 @@ async function loadWall(range) {
   }
   if (!body.isConnected) return;
   for (const item of concepts.values()) {
-    item.xp = item.s * 3 + item.f * 5;
+    item.xp = knowledgeXP(item);
     item.level = masteryRanks.filter(([min]) => min <= item.xp).length - 1;
     item.detail = item.sources.size ? '涉及 ' + item.sources.size + ' 道题，最近记录于 ' + item.last : '尚无学习记录';
     items.push(item);
   }
   r.items = items.sort((a,b)=>b.xp-a.xp || (b.rec?.updatedAt||0)-(a.rec?.updatedAt||0));
   body.innerHTML = `<div class="rank-strip">${masteryRanks.map(([v,name],i)=>`<div>${rankMark(i)}<b>${name}</b><small>${v} XP</small></div>`).join('')}</div>
-    <p class="record-note">遇见 +3 XP · 使用 +5 XP。单词统计阅读卷中的出现与选填。知识点按题归并，同一道题每天每项最多一次，答错也可记录方法。${failed?'有 '+failed+' 个库未能加载。':''}</p>
+    <p class="record-note">遇见 +3 XP · 使用 +5 XP。选择题当日首次直答正确，每个考点 +2 XP，答错不加。写出的方法答错也计分，同一题同一考点当天只取较高的作答奖励。${failed?'有 '+failed+' 个库未能加载。':''}</p>
     <input id="wallSearch" type="search" placeholder="搜索单词、释义或知识点" aria-label="搜索成就" oninput="records.search=this.value.trim().toLowerCase();records.focus=-1;records.limit=24;renderWall()">
     <div id="wallGrid"></div>`;
   renderWall();
@@ -233,6 +236,7 @@ function recallPlot(item) {
 }
 
 function renderWall() {
+  stopWallDemo?.();
   const r = records, grid = document.getElementById('wallGrid');
   const found = r.search ? r.items.filter(x => (x.title+' '+x.detail).toLowerCase().includes(r.search)) : r.items;
   const cards = r.visible = found.slice(0,r.limit);
@@ -242,26 +246,31 @@ function renderWall() {
     html += '<div class="wall-pair '+side+'">';
     cards.slice(i,i+2).forEach((x,j)=>{
       const open = r.focus === i + j;
-      html += `<button class="wall-item ${open?'expanded':''}" aria-expanded="${open}" onclick="toggleWallItem(${i+j})">
+      html += `<article class="wall-item ${open?'expanded':''}" aria-expanded="${open}" onclick="if(!event.target.closest('.wall-detail'))toggleWallItem(${i+j})">
+        <button class="wall-toggle" type="button" aria-expanded="${open}" aria-label="${esc(x.title)}" aria-controls="wallDetail${i+j}">
         <span class="wall-summary">
           <span class="wall-title"><strong>${esc(x.title)}</strong>${rankMark(x.level)}</span>
           <span class="wall-meta">已使用 ${x.f} 次　已遇见 ${x.s} 次</span>
         </span>
         <span class="wall-spine" aria-hidden="true">${esc(x.title)}</span>
-        <div class="wall-detail"><div>${open ? wallDetail(x) : ''}</div></div>
-      </button>`;
+        </button>
+        <div class="wall-detail" id="wallDetail${i+j}" ${open?'':'inert'}><div>${open ? wallDetail(x) : ''}</div></div>
+      </article>`;
     });
     html += '</div>';
   }
   grid.innerHTML = html + (found.length>cards.length ? '<button class="pill-btn more-wall" onclick="records.limit+=24;renderWall()">继续加载</button>' :
     !cards.length ? '<p class="record-note">没有匹配的词或题目</p>' : '');
-  if (r.focus>=0) renderKatexIn(grid);
+  if (cards[r.focus]?.concept) activateConceptDemo(grid.querySelector('.expanded'),cards[r.focus]);
 }
 
 
 function wallDetail(x) {
   const [min,name,color] = masteryRanks[x.level], next = masteryRanks[x.level+1]?.[0];
-  return `<div class="mastery-body"><small>${esc(x.concept ? [...x.decks].join(' · ') : x.d.label)}</small><p>${esc(x.detail)}</p>
+  return `<div class="mastery-body"><small>${esc(x.concept ? [...x.decks].join(' · ') : x.d.label)}</small>
+    ${x.concept ? conceptDemoHtml(x) : ''}
+    <p>${esc(x.detail)}</p>
+    ${x.concept ? `<small class="topic-breakdown">遇见 +${x.s*conceptXP.seen}　直答 +${x.direct*conceptXP.direct}　使用 +${x.f*conceptXP.used} XP</small>` : ''}
     <div class="record-heading" style="color:${color}">${name}<small>${x.xp}${next?' / '+next:''} XP</small></div>
     <div class="bar"><div class="bar-fill" style="background:${color};width:${next?100*(x.xp-min)/(next-min):100}%"></div></div>
     ${x.concept ? `<div class="concept-sources">${[...x.sources].slice(-5).map(source=>'<small>'+esc(source)+'</small>').join('')}</div>` : recallPlot(x)}</div>`;
@@ -271,6 +280,7 @@ function wallDetail(x) {
 // transition. Only the first expansion of a question needs math typesetting.
 function toggleWallItem(index) {
   const grid = document.getElementById('wallGrid');
+  stopWallDemo?.();
   const next = records.focus === index ? -1 : index;
   for (const i of [records.focus, next]) {
     if (i < 0) continue;
@@ -287,6 +297,36 @@ function toggleWallItem(index) {
     row.classList.toggle(i % 2 ? 'right' : 'left', open);
     button.classList.toggle('expanded', open);
     button.setAttribute('aria-expanded', String(open));
+    button.querySelector('.wall-toggle').setAttribute('aria-expanded',String(open));
+    button.querySelector('.wall-detail').toggleAttribute('inert',!open);
+    if (open && records.visible[i].concept) {
+      activateConceptDemo(button,records.visible[i]);
+      alignWallDemo(button);
+    }
   }
   records.focus = next;
+}
+
+// Keep the selected row in view as its height grows and the previous one
+// shrinks. Short filtered lists have no scroll range at the start.
+function alignWallDemo(card) {
+  const pane=document.getElementById('recordsContent');
+  const offset=()=>card.getBoundingClientRect().top-pane.getBoundingClientRect().top;
+  const initial=offset();
+  const duration=document.body.classList.contains('no-micro-anim') || matchMedia('(prefers-reduced-motion:reduce)').matches ? 0:380;
+  const started=performance.now();
+  let interrupted=false;
+  const cancel=()=>{interrupted=true;};
+  pane.addEventListener('wheel',cancel,{passive:true});
+  pane.addEventListener('pointerdown',cancel);
+  function follow(now) {
+    const t=duration?Math.min(1,Math.max(0,(now-started)/duration)):1;
+    if (!interrupted && card.isConnected && card.classList.contains('expanded')) {
+      pane.scrollTop+=offset()-(10+(initial-10)*(1-t)**3);
+      if (t<1) {requestAnimationFrame(follow);return;}
+    }
+    pane.removeEventListener('wheel',cancel);
+    pane.removeEventListener('pointerdown',cancel);
+  }
+  requestAnimationFrame(follow);
 }

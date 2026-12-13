@@ -546,6 +546,39 @@ class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
 
 
+class DeviceAIProfile:
+    """Local WebView bridge only. Never expose this through the LAN server."""
+    def __init__(self, folder, is_app):
+        self._path = pathlib.Path(folder) / "model.dpapi"
+        self._is_app = is_app
+
+    def save_profile(self, value):
+        if not self._is_app():
+            return False
+        try:
+            if not value:
+                self._path.unlink(missing_ok=True)
+                return True
+            import win32crypt
+            encrypted = win32crypt.CryptProtectData(value.encode("utf-8"), "DingDeck", None, None, None, 1)
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._path.with_suffix(".tmp")
+            tmp.write_bytes(encrypted)
+            tmp.replace(self._path)
+            return True
+        except Exception:
+            return False
+
+    def load_profile(self):
+        if not self._is_app() or not self._path.exists():
+            return ""
+        try:
+            import win32crypt
+            return win32crypt.CryptUnprotectData(self._path.read_bytes(), None, None, None, 1)[1].decode("utf-8")
+        except Exception:
+            return ""
+
+
 def main():
     port = find_free_port(18765)
     lan_ip = get_lan_ip()
@@ -614,7 +647,11 @@ def main():
         import webview
 
         icon_path = BUNDLE_DIR / "assets" / "app_icon.ico"
+        channel = "preview" if "-preview." in sys.executable.lower() or not getattr(sys, "frozen", False) else "release"
+        folder = pathlib.Path(os.environ.get("LOCALAPPDATA", str(pathlib.Path.home()))) / "DingDeck" / channel
+        bridge = DeviceAIProfile(folder, lambda: win.get_current_url() == local_url)
         win = webview.create_window(
+            js_api=bridge,
             title="叮卡·全科词题速刷台（DingDeck）",
             url=local_url,
             width=1280,

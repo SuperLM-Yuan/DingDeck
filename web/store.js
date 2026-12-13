@@ -309,7 +309,7 @@ function renderAllDecksModal() {
         <div class="ad-item ${s.id === state.subject ? 'active' : ''}" onclick="closeAllDecksModal();onCarouselCardTap('${s.id}')">
           <div class="ad-ico" style="background:${s.color}">${esc(s.ico)}</div>
           <div class="ad-body">
-            <div class="ad-title">${esc(s.label)} ${s.id === state.subject ? '<span class="badge rev" style="margin-left:5px">使用中</span>' : ''}${typeTag}</div>
+            <div class="ad-title">${esc(s.label)} ${planRibbon(s.id)} ${s.id === state.subject ? '<span class="badge rev" style="margin-left:5px">使用中</span>' : ''}${typeTag}</div>
             <div class="ad-meta">${esc(s.tag)} · 已掌握 ${done} / ${s.total}</div>
           </div>
           ${s.isCustom ? `<button class="ad-del" onclick="event.stopPropagation();deleteCustomDeck('${s.id}')">${s.isOfficialPack ? '卸载' : '删除'}</button>` : ""}

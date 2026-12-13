@@ -63,7 +63,7 @@ body.dark .exam-row input { color-scheme:dark }
 .activity-panel i { display:inline-block; width:8px; height:8px; background:#4e91cf; border-radius:2px }
 .activity-panel i+i { background:#39bbac }
 .activity-panel svg,.recall-plot { width:100%; max-height:196px; display:block }
-.records-sheet svg text { font-size:9px; fill:var(--muted) }
+.records-sheet .activity-panel svg text,.records-sheet .recall-plot text { font-size:9px; fill:var(--muted) }
 .study-session { margin-bottom:7px; padding:0 13px }
 .study-session>button { width:100%; padding:12px 0; background:none; border:none; text-align:left; color:var(--text); font-size:13px }
 .study-session>button>span+span { color:var(--primary); font-weight:bold; flex-shrink:0 }
@@ -92,7 +92,7 @@ body.dark .exam-row input { color-scheme:dark }
 .wall-item.expanded { border-color:var(--primary); box-shadow:var(--shadow) }
 .wall-item.expanded strong { white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical }
 .wall-spine {
-  position:absolute; inset:0; margin:auto; writing-mode:vertical-rl;
+  position:absolute; inset:0; margin:auto; writing-mode:vertical-rl; pointer-events:none;
   width:1.5em; max-height:calc(100% - 24px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   text-align:center; font-size:18px; line-height:1.5; font-weight:700; opacity:0;
 }
@@ -141,3 +141,77 @@ body.dark .exam-row input { color-scheme:dark }
 .today-link { border:0; background:none; color:var(--primary); font-size:12px; font-weight:650; padding:3px 1px 6px }
 .day-drawer .scroll-row { position:relative }
 .day-archive-actions .primary-btn { margin:0; padding:10px 14px }
+
+#topicReward {
+  margin:10px 0; padding:9px 12px; border-radius:10px; background:var(--primary-soft);
+  color:var(--primary); font-weight:650; font-size:13px; line-height:1.6;
+}
+.topic-breakdown { display:block; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+
+.plan-ribbon {
+  display:inline-flex; align-items:center; padding:1px 5px; border-radius:3px 6px 6px 3px;
+  background:var(--primary-soft); border-left:2px solid var(--primary); color:var(--primary);
+  font-size:10px; font-weight:750; line-height:1.5; flex:none; vertical-align:middle; white-space:nowrap
+}
+.sb-item { position:relative }
+.sb-name-row .plan-ribbon {
+  position:absolute; left:5px; top:1px; z-index:1;
+  line-height:14px; border:0; font-size:9.5px; padding:0 5px;
+  color:#fff; background:#107565; border-radius:4px 4px 4px 0;
+}
+.sb-item.planned .sb-ico { transform:translateY(5px) }
+.sb-item.planned .plan-ribbon::after {
+  content:""; position:absolute; top:100%; left:0;
+  border-style:solid; border-width:3px 4px 0 0; border-color:#074c45 transparent transparent transparent
+}
+.sc-name .plan-ribbon { font-size:9px }
+.passive-progress .bar { display:none }
+.passive-progress { border-color:var(--border) }
+.passive-progress .kpi-num.green,.passive-progress .kpi-num.red { color:var(--text) }
+.passive-progress .ins-prog-meta { margin-bottom:0 }
+#morePlans { padding:10px 14px; border-bottom:1px solid var(--border); font-size:13px }
+#morePlans summary { font-weight:650; color:var(--primary); cursor:pointer }
+#planCount { margin-left:5px; color:var(--muted); font-size:11px }
+#scheduleMember,#otherPlans input,#inkAsk { width:18px; height:18px; flex:none; accent-color:var(--primary) }
+#otherPlans { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; margin-top:8px; max-height:230px; overflow:auto }
+#otherPlans label { display:flex; align-items:center; padding:5px 0; gap:5px; cursor:pointer; overflow-wrap:anywhere }
+#scheduleForm .set-row:first-child .set-title { white-space:normal }
+.plan-invite { margin-bottom:6px }
+.paper-scan { width:100%; display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
+.scan-filters { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+.scan-filters select,.scan-filters input { flex:1 1 132px; min-width:0; padding:9px; font:inherit; font-size:13px; color:var(--text); background:var(--card); border:1px solid var(--border); border-radius:10px }
+#scanCount,.scan-q small { font-size:12px; color:var(--muted); margin:0 }
+.scan-q { border-radius:14px; margin-bottom:10px; background:var(--card); border:1px solid var(--border); padding:16px; overflow-wrap:anywhere; line-height:1.6 }
+.scan-q img { max-width:100%; max-height:320px }
+.scan-q summary,.course-unit summary { cursor:pointer; font-weight:650; color:var(--primary); padding:6px 0 }
+.scan-q details { margin-top:10px; border-top:1px solid var(--border) }
+.scan-opt { display:flex; gap:8px; align-items:baseline }
+.scan-opt>div { min-width:0 }
+.scan-q .katex-display,.course-unit .katex-display { overflow-x:auto; overflow-y:hidden; padding:5px 0 }
+.quiz-stage>.card { touch-action:pan-y pinch-zoom }
+.quiz-stage .q-stem { user-select:none }
+.quiz-prev { font-size:12px }
+
+.scan-by-type { display:grid; gap:5px; overflow-y:auto }
+.scan-by-type .sb-plan-item { background:var(--card); border:1px solid var(--border) }
+.scan-by-type .sb-plan-item.active { color:var(--primary); background:var(--primary-soft) }
+
+/* The outgoing question is an inert, clipped visual layer. The dock and
+   handwriting surface remain live at their original positions. */
+.quiz-outgoing {
+  position:fixed; overflow:hidden; pointer-events:none; user-select:none;
+  z-index:32; isolation:isolate; contain:layout paint;
+}
+.quiz-outgoing * { pointer-events:none!important }
+body:not(.desk-zen):not(.desk-zen-exiting) #stage.quiz-turn-active {
+  overflow-x:clip; overflow-clip-margin:10px;
+}
+.quiz-outgoing > .card { overflow-wrap:anywhere; box-sizing:border-box }
+.quiz-outgoing .katex-display { overflow:auto; padding:3px 0 }
+.quiz-dragging { transition:none!important; user-select:none; will-change:transform }
+/* The mobile card's default transform transition would apply the drag twice
+   when measuring the outgoing frame immediately after pointerup. */
+@media (max-width:959px) {
+  #stage.quiz-stage > .card { transition:none }
+}
+#stage > .done-box { touch-action:pan-y pinch-zoom }

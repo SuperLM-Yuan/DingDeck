@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#FF7828">
@@ -11,6 +12,9 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="study.css">
 <link rel="stylesheet" href="materials.css">
+<link rel="stylesheet" href="calculus.css">
+<link rel="stylesheet" href="concept-demos.css">
+<link rel="stylesheet" href="textbook.css">
 </head>
 <body>
 <!-- Full-Bleed VisionOS Cinema Immersive Backdrop (only active when uiStyle === 'immersive') -->
@@ -212,19 +216,31 @@
 
       <div class="set-group">
         <div class="set-row"><div class="set-meta"><div class="set-title">导入学习资料</div>
-          <div class="set-sub">试题、教材、词表与个人 AI 接口</div></div>
+          <div class="set-sub">试题、教材和英语词表</div></div>
           <button class="set-pill-btn accent" onclick="closeSettings();openMaterialImport()">导入</button></div>
       </div>
-      <div class="set-group-lbl">本库日程 · <span id="scheduleName"></span></div>
+      <div class="set-group ai-entry">
+        <span><strong>连接 AI</strong><small data-ai-status>可选，离线学习无需连接</small></span>
+        <button type="button" class="set-pill-btn accent" data-ai-open onclick="openAISetup()">连接</button>
+      </div>
+      <div class="set-group-lbl">学习计划 · <span id="scheduleName"></span></div>
       <div class="set-group" id="scheduleForm">
+        <label class="set-row"><span class="set-meta"><span class="set-title">本库加入学习计划</span>
+          <span class="set-sub" style="display:block">未加入时只记录学习量，仍会安排到期复习。</span></span>
+          <input type="checkbox" id="scheduleMember" onchange="updatePlanHint()">
+        </label>
+        <details id="morePlans"><summary>选择其他学科和词库 <span id="planCount"></span></summary>
+          <div class="set-sub">可多选。每个库独立设置，新增库从今天开始，退出保留记录。</div>
+          <div id="otherPlans"></div>
+        </details>
         <label class="set-row"><span class="set-title">日程模式</span>
-          <select id="scheduleMode" onchange="updateScheduleForm()">
+          <select id="scheduleMode" onchange="updateScheduleForm(true)">
             <option value="free">自由记忆模式（推荐）</option>
             <option value="strict">严格顺延打卡模式</option>
           </select>
         </label>
         <label class="set-row"><span class="set-title" id="scheduleUnit"></span>
-          <input type="number" id="scheduleValue" min="1" max="1000" inputmode="numeric">
+          <input type="number" oninput="enableThisPlan()" id="scheduleValue" min="1" max="1000" inputmode="numeric">
         </label>
         <label class="set-row"><span class="set-title">补齐后显示「补」角标</span>
           <input type="checkbox" id="makeupMark">
@@ -234,6 +250,17 @@
         </div>
       </div>
 
+      <div class="set-group-lbl">平板手写</div>
+      <div class="set-group">
+        <label class="set-row"><span class="set-meta"><span class="set-title">检测到笔时展开草稿纸</span>
+            <span class="set-sub" style="display:block">仅在平板尺寸的学科题或英语阅读卷中生效</span></span>
+          <input type="checkbox" id="autoPen" onchange="setAutoPen(this.checked)">
+        </label>
+        <label class="set-row"><span class="set-meta"><span class="set-title">识别笔迹前询问</span>
+          <span class="set-sub" style="display:block">关闭后，点击识别即发送到当前 AI 服务，可能计费。更换连接后重新询问。</span></span>
+          <input type="checkbox" id="inkAsk" onchange="setInkReminder(this.checked)">
+        </label>
+      </div>
       <div class="set-group-lbl">冲刺仪表盘</div>
       <div class="set-group">
         <div class="set-row">
@@ -333,10 +360,10 @@
         </div>
         <div class="set-row" id="rowSlideStyle">
           <div class="set-meta">
-            <div class="set-title">切词滑动风格</div>
-            <div class="set-sub">选择 PPT 整卡平滑推入，或仅文字向左轻滑淡出</div>
+            <div class="set-title">卡片翻页风格</div>
+            <div class="set-sub">整张卡片推入，或保留边框、仅让内容滑动淡入</div>
           </div>
-          <div class="set-seg" id="segSlideStyle" role="group" aria-label="切词滑动风格">
+          <div class="set-seg" id="segSlideStyle" role="group" aria-label="卡片翻页风格">
             <button type="button" data-val="ppt" class="active" onclick="changeCardSlideStyle('ppt')">整卡推入</button>
             <button type="button" data-val="text-fade" onclick="changeCardSlideStyle('text-fade')">仅文字轻滑</button>
           </div>
@@ -399,8 +426,8 @@
         </div>
         <div class="set-row">
           <div class="set-meta">
-            <div class="set-title">切词滑动动效</div>
-            <div class="set-sub">控制切下一词与上下翻词时的整卡推入 / 文字轻滑动画</div>
+            <div class="set-title">卡片翻页动效</div>
+            <div class="set-sub">背词、刷题和知识卡共用翻页动效，支持整卡推入或文字轻滑</div>
           </div>
           <button class="ios-switch on" id="btnAnimCardSlide" role="switch" aria-checked="true" onclick="toggleAnimPref('animCardSlide')"></button>
         </div>
@@ -535,6 +562,36 @@
 </div>
 
 <!-- Custom Wordlist Importer + AI Prompt Guide Modal -->
+<div id="aiModal" class="modal-bg" onclick="if(event.target===this)closeAISetup()">
+  <form class="modal ai-panel" role="dialog" aria-modal="true" aria-labelledby="aiTitle" onsubmit="event.preventDefault();connectAI()" autocomplete="off">
+    <header><h3 id="aiTitle">连接 AI</h3>
+      <button type="button" class="set-close-x" aria-label="关闭" onclick="closeAISetup()">✕</button>
+    </header>
+    <div id="aiCurrent" hidden></div>
+    <p id="aiIntro">选好服务商，粘贴密钥即可。识别手写笔迹需要支持图片的模型。</p>
+    <label for="aiProvider">AI 服务商</label>
+    <select id="aiProvider" onchange="chooseAIProvider()"></select>
+    <div id="aiCustom" hidden>
+      <label>完整接口地址<input id="modelURL" type="url" placeholder="https://…/v1/chat/completions" autocomplete="off"></label>
+    </div>
+    <details id="aiAdvanced">
+      <summary>模型设置（可选）</summary>
+      <label>模型名称<input id="modelName" placeholder="服务商提供的模型 ID" autocomplete="off"></label>
+    </details>
+    <div class="ai-label"><label for="modelToken">API Key</label>
+      <a id="aiKeyLink" target="_blank" rel="noopener noreferrer" onclick="return openKeyPage()">获取密钥 ↗</a>
+    </div>
+    <div class="ai-input">
+      <input type="password" id="modelToken" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="粘贴所选服务的密钥" aria-describedby="aiPrivacy" oninput="pasteGeneration++;matEl('aiPaste').textContent='粘贴';matEl('aiFeedback').textContent=''">
+      <button type="button" class="set-pill-btn accent" id="aiPaste" onclick="pasteAIKey()">粘贴</button>
+    </div>
+    <div id="aiFeedback" role="status" aria-live="polite"></div>
+    <p id="aiPrivacy"></p>
+    <button type="submit" id="aiConnect" class="set-pill-btn solid">验证并连接</button>
+    <footer><button type="button" id="aiForget" onclick="clearPersonalModel()" hidden>断开并清除密钥</button></footer>
+  </form>
+</div>
+
 <div id="materialModal" class="modal-bg" onclick="if(event.target===this)closeMaterialImport()">
   <section class="modal settings-sheet" role="dialog" aria-modal="true" aria-labelledby="materialTitle">
     <div class="set-sheet-hdr">
@@ -562,21 +619,18 @@
         <button class="pill-btn" onclick="closeMaterialImport();openImportDeckModal()">导入英语词表</button>
       </div>
       <textarea id="materialText" class="deck-textarea" spellcheck="false" aria-label="资料原文" placeholder="粘贴题目或选择文件。可在这里修改原文。" oninput="clearMaterialPreview()"></textarea>
-      <details id="personalAI" class="ai-settings">
-        <summary>个人 AI 接口 <small>可选 · 默认离线</small></summary>
-        <p>使用兼容 Chat Completions 的接口。只有点击 AI 分析并确认后，才会把相应文本发送给该地址。服务商可能收费，地址需允许跨域请求。</p>
-        <input type="url" id="modelURL" aria-label="接口地址" placeholder="完整地址 https://…/v1/chat/completions">
-        <input id="modelName" placeholder="模型名称" aria-label="模型名称">
-        <input type="password" id="modelToken" autocomplete="off" aria-label="会话密钥" placeholder="API Key · 仅本次运行保留，本地模型可留空">
-        <button class="pill-btn" onclick="clearPersonalModel()">清空接口信息</button>
-      </details>
+      <div id="personalAI" class="ai-entry">
+        <span><strong>连接 AI</strong><small data-ai-status>可选，离线学习无需连接</small></span>
+        <button type="button" class="set-pill-btn accent" data-ai-open onclick="openAISetup()">连接</button>
+      </div>
       <div class="material-tools">
         <button class="set-pill-btn solid" id="parseLocal" onclick="previewMaterial(false)">本地预览</button>
-        <button class="pill-btn" id="parseAI" onclick="previewMaterial(true)">用个人 AI 分析</button>
+        <button class="pill-btn" id="parseAI" onclick="previewMaterial(true)">AI 分析</button>
         <button class="pill-btn" id="stopAI" hidden onclick="stopMaterialWork()">停止</button>
       </div>
       <div id="materialStatus" role="status"></div>
-      <p class="material-info">确认导入后，每题涉及的知识点会记一次遇见。启用进度同步时，导入的题库和知识卡也会随进度同步。</p>
+      <p class="material-info">确认导入后，每题涉及的知识点会记一次遇见。教材会保存可读原文（含未选入的段落）。启用同步后这些内容也会同步。</p>
+      <div id="bookSummary"></div>
       <div id="materialPreview"></div>
     </div>
     <div class="set-sheet-ftr">
@@ -759,10 +813,20 @@ docker compose up -d --build</pre>
 <script src="schedule.js"></script>
 <script src="countdowns.js"></script>
 <script src="study-ui.js"></script>
+<div class="modal-bg" id="bookCheck" onclick="if(event.target===this)closeBookCheck()"></div>
+<div class="modal-bg" id="curveLab"></div>
+<script src="calculus.js"></script>
+<script src="textbook.js"></script>
 <script src="knowledge.js"></script>
 <script src="question-import.js"></script>
+<script src="ai.js"></script>
+<script src="device-profile.js"></script>
 <script src="materials.js"></script>
+<script src="concept-demos.js"></script>
 <script src="records.js"></script>
+<aside id="penPane" hidden></aside>
+<script src="handwriting.js"></script>
+<script src="quiz-tools.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

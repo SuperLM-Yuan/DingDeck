@@ -1049,17 +1049,22 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
   }
   .sb-section-lbl:first-child { margin-top: 0; }
 
+  .sb-section-row { flex:none; margin-bottom:6px }
+  #deskPlanTitle { border-top:1px solid var(--border); margin-top:10px; padding-top:10px }
   .sb-nav {
-    display: flex; flex-direction: column; gap: 3px;
-    flex: 0 1 54%; min-height: 150px; overflow-y: auto;
-    padding-right: 3px; padding-bottom: 8px; margin-bottom: 4px;
-    border-bottom: 1px solid var(--border);
+    /* A row is 62px plus a 4px gap. The two 2px insets complete the last row. */
+    display:flex; flex-direction:column; gap:4px;
+    flex:0 0 50%; min-height:66px; overflow-y:auto; overflow-x:hidden;
+    flex-basis: max(66px, round(down, min(54%, 100% - 178px), 66px));
+    padding:2px 3px 2px 0; scroll-padding:2px 0;
+    scroll-snap-type:y mandatory; overscroll-behavior:contain;
     scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.4) transparent;
   }
   .sb-nav::-webkit-scrollbar, .sb-plan::-webkit-scrollbar { width: 5px; }
   .sb-nav::-webkit-scrollbar-thumb, .sb-plan::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.35); border-radius: 99px; }
   .sb-nav::-webkit-scrollbar-track, .sb-plan::-webkit-scrollbar-track { background: transparent; }
   .sb-item {
+    flex:0 0 62px; min-height:0; scroll-snap-align:start;
     display: flex; align-items: center; gap: 10px;
     width: 100%; border: 1px solid transparent; background: transparent;
     border-radius: 11px; padding: 8px 10px; cursor: pointer; text-align: left;
@@ -1078,9 +1083,9 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
   }
   .sb-info { flex: 1; min-width: 0; }
   .sb-name-row { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-  .sb-name { font-size: 13.5px; font-weight: 700; color: var(--text); }
+  .sb-name { min-width:0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font-size: 13.5px; font-weight: 700; color: var(--text); }
   .sb-item.active .sb-name { color: var(--primary); }
-  .sb-pct { font-size: 11px; font-weight: 700; color: var(--muted); }
+  .sb-pct { flex-shrink:0; font-size: 11px; font-weight: 700; color: var(--muted); }
   .sb-sub { font-size: 11px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sb-mini-bar { height: 3px; background: var(--border); border-radius: 99px; margin-top: 4px; overflow: hidden; }
   .sb-mini-fill { height: 100%; background: var(--primary); border-radius: 99px; transition: width .25s ease; }
@@ -2490,3 +2495,41 @@ body.immersive .badge.tag-srs {
 body.dark .li-status-tag.done, body.immersive .li-status-tag.done { background: rgba(16,185,129,.22); color: #A7F3D0; }
 body.dark .li-status-tag.roll, body.immersive .li-status-tag.roll { background: rgba(249,115,22,.22); color: #FDBA74; }
 body.dark .li-status-tag.rev, body.immersive .li-status-tag.rev { background: rgba(56,189,248,.22); color: #BAE6FD; }
+
+/* Keep long answers and KaTeX inside the desktop quiz card. */
+.quiz-jump { display:none }
+@media(min-width:960px) {
+  body:is(.desk-zen,.desk-zen-exiting):not(.ink-work) #stage.quiz-stage {
+    overflow:hidden;
+    overflow:clip;
+    justify-content:flex-start;
+  }
+  body:is(.desk-zen,.desk-zen-exiting):not(.ink-work) #stage.quiz-stage > .card {
+    flex:1 1 0;
+    position:relative;
+    isolation:isolate;
+    contain:paint;
+    display:block;
+    min-width:0;
+    min-height:0;
+    overflow:auto;
+    overscroll-behavior:contain;
+    overflow-anchor:none;
+    scrollbar-gutter:stable;
+    scrollbar-width:thin;
+    scrollbar-color:var(--border) transparent;
+  }
+  #stage.quiz-stage > .card { overflow-wrap:anywhere }
+  #stage.quiz-stage .katex-display { overflow:auto; padding:3px 0 }
+  body:is(.desk-zen,.desk-zen-exiting):not(.ink-work) #stage.quiz-stage > .dock { flex:none }
+  body.desk-zen:not(.ink-work) .quiz-stage .dock.with-jump {
+    grid-template-columns:minmax(118px, .65fr) minmax(0,2fr);
+  }
+  body.desk-zen:not(.ink-work) .quiz-stage .dock.two.with-jump {
+    grid-template-columns:minmax(105px,.75fr) repeat(2,minmax(0,1fr));
+  }
+  body.desk-zen:not(.ink-work) .quiz-stage .dock.with-jump .btn-full { grid-column:auto }
+  body.desk-zen:not(.ink-work) .quiz-stage .with-jump .quiz-jump {
+    display:block; border:1px solid var(--border); background:var(--card); color:var(--primary);
+  }
+}

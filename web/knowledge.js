@@ -1,6 +1,7 @@
 // Topic evidence is separate from SRS. Seeing the same card again on a
 // render or retry must not award repeated XP for the same day and question.
 const topicPatterns = [
+  ['切线', /切线/], ['割线', /割线/], ['绝对值函数', /绝对值函数/], ['导数', /可导|差商|瞬时变化率/], ['连续性', /连续性|在该点连续/],
   ['泰勒展开', /泰勒|麦克劳林|Taylor/i], ['洛必达法则', /洛[必毕]达|洛皮塔|l.h[oô]pital/i],
   ['等价无穷小', /等价无穷小|无穷小替换/], ['极限', /极限|\\lim\b|lim[_\s(]/i],
   ['变限积分求导', /变限积分|积分上限函数/], ['分部积分法', /分部积分/],
@@ -13,7 +14,7 @@ const topicPatterns = [
   ['行列式', /行列式|\\det\b/], ['线性方程组', /线性方程组/], ['正交变换', /正交变换/],
   ['二次型', /二次型/], ['正态分布', /正态分布/], ['条件概率', /条件概率/],
   ['全概率公式', /全概率/], ['贝叶斯公式', /贝叶斯|Bayes/i], ['数学期望', /数学期望|期望值/],
-  ['方差', /方差/], ['概率密度', /概率密度/], ['传递函数', /传递函数/],
+  ['方差', /(?<!地)方差/], ['概率密度', /概率密度/], ['传递函数', /传递函数/],
   ['负反馈', /负反馈/], ['开环控制', /开环控制/], ['闭环控制', /闭环控制/],
   ['二阶系统', /二阶系统/], ['阻尼比', /阻尼比/], ['超调量', /超调量/],
   ['拉普拉斯变换', /拉普拉斯|拉氏变换/], ['根轨迹', /根轨迹/], ['稳态误差', /稳态误差/],
@@ -61,6 +62,41 @@ function solutionTopics(text, known) {
   return topicNames([...matchTopics(evidence), ...known.filter(name=>evidence.includes(name))]);
 }
 
+const conceptXP = { seen:3, direct:2, used:5 };
+
+function knowledgeXP(item) {
+  return item.s * conceptXP.seen + item.f * conceptXP.used + (item.direct || 0) * conceptXP.direct;
+}
+
+// The first submission decides direct credit. A later explanation can
+// replace a small bonus with full method credit, never stack both.
+function scoreTopicEntry(entry) {
+  const seen=topicNames(entry.topics);
+  const used=topicNames(entry.used);
+  const direct=entry.directCorrect ? seen.filter(t=>!used.includes(t)) : [];
+  return {seen, used, direct};
+}
+
+function topicRewardText(entry) {
+  if (!entry) return '';
+  const {seen, used, direct}=scoreTopicEntry(entry);
+  const parts=[];
+  if (direct.length) parts.push('直答命中 '+direct.length+' 个考点 +'+direct.length*conceptXP.direct+' XP');
+  if (used.length) parts.push('使用 '+used.length+' 个方法 +'+used.length*conceptXP.used+' XP');
+  if (parts.length) return '本题今日奖励　'+parts.join('　');
+  if (entry.directCorrect && !seen.length) return '暂无考点，可在「我的解题过程」中补充。';
+  return '本题今日奖励 +0 XP · 写出用过的方法，答错也能记录。';
+}
+
+function refreshTopicReward(entry) {
+  const reward=document.getElementById('topicReward');
+  if (reward) reward.textContent=topicRewardText(entry);
+  else if (entry.inkUsed?.length) {
+    const marker=document.querySelector('#stage .solution-panel');
+    if(marker)marker.insertAdjacentHTML('afterend','<div id="topicReward" role="status">'+esc(topicRewardText(entry))+'</div>');
+  }
+}
+
 let solutionDraft;
 function conceptEntry(q, prog) {
   const date = getTodayDateStr(), key = date + '/' + q.id;
@@ -71,7 +107,7 @@ function conceptEntry(q, prog) {
   }
   const entry = prog.concepts[key];
   if (solutionDraft?.question !== q || solutionDraft?.key !== key) {
-    solutionDraft = { question:q, key, text:'', used:entry.used.join('、'), open:false };
+    solutionDraft = { question:q, key, text:'', used:(entry.typedUsed??entry.used).join('、'), open:false };
   }
   return entry;
 }
@@ -85,15 +121,16 @@ function solutionPanel(q, prog) {
     <label>已使用的知识点 · 可修改，用顿号分隔
       <input id="usedTopics" value="${esc(draft.used)}" placeholder="根据上方文字识别，也可手动填写" oninput="updateUsedTopics(this.value)">
     </label>
-    <div class="solution-actions"><button class="pill-btn" onclick="analyzeSolution(this)">用个人 AI 分析</button>
+    <div class="solution-actions"><button class="pill-btn" onclick="analyzeSolution(this)">AI 分析思路</button>
     <small id="solutionMessage">${quizAnswered ? '修改后自动保存' : '提交作答时记录，答错也可计入'}</small></div>
-  </details>`;
+  </details>${quizAnswered || entry.inkUsed?.length ? `<div id="topicReward" role="status">${esc(topicRewardText(entry))}</div>` : ''}`;
 }
 
 function correctSeenTopics(value) {
   const e = state.quizProg[state.subject].concepts[solutionDraft.key];
   e.topics = topicNames(value);
   e.updatedAt = Date.now();
+  refreshTopicReward(e);
   saveState();
 }
 
@@ -110,14 +147,21 @@ function editSolution(text) {
   updateUsedTopics(value);
 }
 
-function commitTopicUse(sid, qid) {
+function commitTopicUse(sid, qid, correct) {
   const draft = solutionDraft;
   if (!draft || draft.question.id !== qid || draft.key !== getTodayDateStr()+'/'+qid) return;
-  const entry = state.quizProg[sid].concepts?.[draft.key];
+  const prog = state.quizProg[sid], entry = prog.concepts?.[draft.key];
   if (!entry) return;
-  entry.used = topicNames(draft.used);
+  entry.typedUsed = topicNames(draft.used);
+  entry.used = topicNames([...entry.typedUsed,...(entry.inkUsed||[])]);
+  if (typeof correct === 'boolean' && entry.directCorrect === undefined) {
+    // A journal row from an earlier version is already an attempt.
+    const prior = prog.journal?.[draft.key];
+    entry.directCorrect = correct && (!prior || prior.deleted === true) &&
+      !draft.text.trim() && entry.used.length === 0;
+  }
   entry.updatedAt = Date.now();
-
+  refreshTopicReward(entry);
 }
 
 async function analyzeSolution(button) {
@@ -127,7 +171,10 @@ async function analyzeSolution(button) {
   message.textContent='分析中…';
   try {
     const q = draft.question, text = draft.text;
-    const result = await personalModel('只提取学习者实际写出或使用的方法。即使算错也保留，不要根据标准答案猜测。返回 JSON 对象 {"used":["方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)});
+    const config = await requireAI();
+    if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
+    confirmModel(config,'这道题的题干、候选知识点与解题过程');
+    const result = await personalModel('只提取学习者实际写出或使用的方法。即使算错也保留，不要根据标准答案猜测。返回 JSON 对象 {"used":["方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)},config);
     if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
     if (!Array.isArray(result.used)) throw new Error('模型需要返回 used 数组');
     const value = topicNames(result.used).join('、');
@@ -148,21 +195,26 @@ function collectKnowledge(map, d, data) {
     if (q) entries[key] = { ...old, topics:questionTopics(q), used:[] };
   }
   function topic(name) {
-    if (!map.has(name)) map.set(name,{title:name, decks:new Set(), sources:new Set(), s:0,f:0,last:'',d,concept:true});
+    if (!map.has(name)) map.set(name,{title:name, decks:new Set(), sources:new Set(), examples:[], s:0,f:0,direct:0,last:'',d,concept:true});
     const item = map.get(name);
     item.decks.add(d.label);
     return item;
   }
   for (const q of data.questions) {
-    for (const name of questionTopics(q)) topic(name);
+    for (const name of questionTopics(q)) {
+      topic(name).examples.push({q,label:d.label});
+    }
   }
   for (const e of Object.values(entries)) {
     const q = byId.get(String(e.uid));
     if (!q) continue;
-    for (const name of new Set([...e.topics, ...e.used])) {
+    const {seen,used,direct}=scoreTopicEntry(e);
+    for (const name of new Set([...seen, ...used])) {
       const item = topic(name);
-      if (e.topics.includes(name)) item.s++;
-      if (e.used.includes(name)) item.f++;
+      if (!item.examples.length) item.examples.push({q,label:d.label});
+      if (seen.includes(name)) item.s++;
+      if (used.includes(name)) item.f++;
+      if (direct.includes(name)) item.direct++;
       if (e.date > item.last) item.last = e.date;
       item.sources.add(d.label+' · '+q.set+' 第'+q.qnum+'题');
     }
@@ -172,13 +224,15 @@ function collectKnowledge(map, d, data) {
 
 function renderStudyFlashcard(q, prog) {
   return `<div class="card lesson-card">
-    <div class="card-top"><span class="badge new">知识卡 · ${esc(q.set)}</span><span class="badge">剩余 ${queue.length} 张</span></div>
+    <div class="card-top"><span class="badge new">${esc(q.lessonType || "知识卡")} · ${esc(q.set)}</span><span class="badge">剩余 ${queue.length} 张</span></div>
     <div class="lesson-face" role="button" tabindex="0" aria-expanded="${revealed}"
       onclick="revealed=!revealed;playSfx('flip');renderCurrentSubject()"
       onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();this.click()}">
       <div class="lesson-question">${renderMd(q.stem)}</div>
       ${revealed ? `<div class="lesson-answer">${renderMd(q.answer)}${renderMd(q.explanation)}</div>` : '<small>先回忆，再轻点查看答案</small>'}
     </div>
+    ${revealed || !['公式填空','语义挖空'].includes(q.lessonType) ? lessonGraphButton(q) : ''}
+    ${revealed ? sourceDetail(q) : ''}
     ${solutionPanel(q,prog)}
   </div>
   <div class="dock ${revealed?'two':''}">

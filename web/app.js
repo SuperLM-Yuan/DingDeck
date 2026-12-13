@@ -1,4 +1,4 @@
-/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.6.0 */
+/* DingDeck (叮卡·全科词题速刷台) Multi-Subject Study Engine v2.7.0 */
 const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6", label: "英语六级", ico: "六", color: "#1F4E79", total: 800, tag: "精选800词+60僻义", desc: "1990–2026 99套真题精选冲刺 · 自由记忆与严格顺延", type: "vocab" },
@@ -24,6 +24,8 @@ let carouselSuppress = false;
 let toastTimer = null;
 let pendingCommit = null;
 let dayDrawerOpen = false;
+// Remember an unfinished selection when browsing other decks in this session.
+const openDayDrawers = new Set();
 let lastVocabRecord = null;
 let vocabHistory = [];
 let historyCursor = -1;
@@ -198,7 +200,7 @@ let state = {
   slideAnimMs: 480,     // 卡片左右平移推入过渡时长（0–1200ms，0=无动画瞬切，默认 0.48 秒舒缓不眼花）
   cardSlideStyle: "ppt",// 'ppt' (PPT整卡平滑推入) | 'text-fade' (仅文字向左轻滑淡出)
   animMaster: true,     // 全局动效总开关（低配设备关闭一键禁用全部动效）
-  animCardSlide: true,  // 切词滑动动效开关
+  animCardSlide: true,  // 卡片翻页动效开关
   animZenMorph: true,   // 专注模式展开/收起过渡动效开关
   animBackdrop: true,   // 电影沉浸背景慢推镜头与虚化动效开关
   animUiMicro: true,    // 按键弹跳、释义浮现与弹窗微动效开关
@@ -555,7 +557,7 @@ function buildBottomCarousel() {
     <div class="subj-card ${s.id === state.subject ? 'active' : ''}" data-id="${s.id}" data-idx="${idx}" onclick="onCarouselCardTap('${s.id}')">
       <div class="sc-top">
         <div class="sc-name-wrap">
-          <span class="sc-name">${esc(s.label)}</span>
+          <span class="sc-name">${esc(s.label)} ${planRibbon(s.id)}</span>
           <span class="sc-sub">${esc(s.tag)}</span>
         </div>
         <span class="sc-pill">${s.id === state.subject ? '使用中' : '切换'}</span>
@@ -617,9 +619,13 @@ function onCarouselCardTap(id) {
 }
 
 async function switchSubject(id, scrollCarousel = true, instant = false) {
+  finishInkMotion();
+  clearQuizTransitions();
   flushPendingVocabCommit();
   waitingNext = null;
-  dayDrawerOpen = false;
+  if (dayDrawerOpen) openDayDrawers.add(state.subject);
+  else openDayDrawers.delete(state.subject);
+  dayDrawerOpen = openDayDrawers.has(id);
   lastVocabRecord = null;
   vocabHistory = [];
   historyCursor = -1;
@@ -719,6 +725,11 @@ function onSlideAnimCommit(val) {
   showKeyToast(state.slideAnimMs === 0 ? "已关闭卡片滑动动画（瞬切）" : `卡片滑动切换时长：${formatSlideAnimLabel(state.slideAnimMs)}`, "ok");
 }
 
+const CARD_PUSH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const CARD_SWIPE_THRESHOLD = 42;
+function cardDragOffset(dx) {
+  return Math.max(-110, Math.min(110, dx)) * 0.65;
+}
 let activePptGhost = null;
 let activePptInEl = null;
 let activePptTimer = null;
@@ -727,6 +738,7 @@ let pptSlideSeq = 0;
 function isDesktopZenWholeCard() {
   return window.innerWidth >= 960
     && document.body.classList.contains("desk-zen")
+    && !document.body.classList.contains("ink-work")
     && !document.body.classList.contains("desk-zen-pre")
     && !deskLayoutEditMode;
 }
@@ -755,6 +767,7 @@ function isZenMorphAnimEnabled() {
 }
 
 function syncMotionPrefsUI() {
+  clearQuizTransitions();
   const master = state.animMaster !== false;
   document.body.classList.toggle("no-all-anim", !master);
   document.body.classList.toggle("no-zen-anim", !master || state.animZenMorph === false);
@@ -779,7 +792,7 @@ function changeCardSlideStyle(style) {
   syncMotionPrefsUI();
   playSfx("flip");
   saveState();
-  showKeyToast(state.cardSlideStyle === "text-fade" ? "切词动效已切换：仅文字轻滑淡出" : "切词动效已切换：整卡平滑推入（PPT风）", "ok");
+  showKeyToast(state.cardSlideStyle === "text-fade" ? "翻页动效已切换：仅文字轻滑淡出" : "翻页动效已切换：整卡平滑推入（PPT风）", "ok");
 }
 
 function toggleAnimPref(key) {
@@ -791,7 +804,7 @@ function toggleAnimPref(key) {
   saveState();
   const names = {
     animMaster: "全局动效总开关",
-    animCardSlide: "切词滑动动效",
+    animCardSlide: "卡片翻页动效",
     animZenMorph: "专注模式展开/收起过渡",
     animBackdrop: "电影背景动态与虚化",
     animUiMicro: "按键与弹窗微动效",
@@ -881,7 +894,7 @@ function animatePptPush(snap) {
     void inEl.offsetWidth;
   }
   void snap.ghost.offsetWidth;
-  const curve = `transform ${durMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+  const curve = `transform ${durMs}ms ${CARD_PUSH_EASING}`;
   requestAnimationFrame(() => {
     if (snap.seq !== pptSlideSeq) return;
     snap.ghost.style.transition = curve;
@@ -918,7 +931,7 @@ function flushPendingVocabCommit() {
 //   - 常规态：1击=秒懂（叮！直接过关），2击=模糊（常驻中文释义待续），3击=不认识（常驻中文释义待续）
 window.__onVolumeDownTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_down", count)) return;
-  if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
+  if (document.querySelector(".modal-bg.open") || layoutEditMode || quizTrail.live) return;
   if (!prepareStudyInput()) return;
 
   if (isVocabSubject()) {
@@ -964,7 +977,7 @@ window.__onVolumeDownTap = function (count) {
 // 音量上键：单击=显/隐释义来回切换，双击=往回上翻一词，三击=往下翻一词！
 window.__onVolumeUpTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_up", count)) return;
-  if (document.querySelector(".modal-bg.open") || layoutEditMode) return;
+  if (document.querySelector(".modal-bg.open") || layoutEditMode || quizTrail.live) return;
   if (!prepareStudyInput()) return;
   const c = Number(count) || 1;
   if (isVocabSubject() && state.vocabUI[state.subject].mode === "card") {
@@ -1240,9 +1253,29 @@ function jumpToHistory(idx) {
 }
 
 /* ==================== DESKTOP PRO 3-COLUMN CHROME RENDERER ==================== */
+// Older WebViews cannot round a flex basis in CSS. Keep complete subject
+// rows visible there as well, without changing the independent Day list.
+function fitSubjectRows(nav) {
+  if (!nav?.clientWidth || CSS.supports('flex-basis','round(down, 50%, 66px)')) return;
+  const panel = nav.parentElement;
+  const height = panel.clientHeight - 20;
+  const row = nav.querySelector('.sb-item');
+  if (!row) return;
+  const step = row.offsetHeight + 4;
+  const rows = Math.max(1, Math.floor(Math.min(height * .54, height - 178) / step));
+  nav.style.flexBasis = (rows * step) + 'px';
+}
+window.addEventListener('resize', () => fitSubjectRows(document.getElementById('deskSubjNav')));
+
+function planRibbon(id) {
+  return inStudyPlan(id) ? '<span class="plan-ribbon">计划中</span>' : '';
+}
+
 function renderDesktopSidebarSubjects() {
   const nav = document.getElementById("deskSubjNav");
   if (!nav) return;
+  const previousTop = nav.scrollTop;
+  const switched = nav.dataset.subject !== state.subject;
   nav.innerHTML = getAllSubjects().map(s => {
     const isAct = s.id === state.subject;
     let done = 0;
@@ -1255,11 +1288,11 @@ function renderDesktopSidebarSubjects() {
     }
     const pct = s.total ? Math.min(100, Math.round(done * 100 / s.total)) : 0;
     return `
-      <button class="sb-item ${isAct ? 'active' : ''}" onclick="onCarouselCardTap('${s.id}')">
+      <button class="sb-item ${inStudyPlan(s.id)?'planned':''} ${isAct ? 'active' : ''}" onclick="onCarouselCardTap('${s.id}')">
         <div class="sb-ico" style="background:${s.color}">${esc(s.ico)}</div>
         <div class="sb-info">
           <div class="sb-name-row">
-            <span class="sb-name">${esc(s.label)}</span>
+            <span class="sb-name">${esc(s.label)}</span>${planRibbon(s.id)}
             <span class="sb-pct">${done}/${s.total}</span>
           </div>
           <div class="sb-sub">${esc(s.tag)}</div>
@@ -1267,11 +1300,29 @@ function renderDesktopSidebarSubjects() {
         </div>
       </button>`;
   }).join("");
+  fitSubjectRows(nav);
+  nav.dataset.subject = state.subject;
+  nav.scrollTop = previousTop;
+  if (switched && nav.clientHeight) {
+    nav.querySelector('.active')?.scrollIntoView({block:'nearest', inline:'nearest'});
+  }
 }
 
 function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label, metrics) {
   const el = document.getElementById("deskStatsCard");
   if (!el) return;
+  el.classList.toggle("is-passive",!inStudyPlan(state.subject));
+  const passive = !inStudyPlan(state.subject);
+  if (passive) {
+    const p=studyProgress(state.subject,DATA_CACHE[state.subject]);
+    const daily=p.plan?.days?.[p.plan.lastActiveDay];
+    const unit=DATA_CACHE[state.subject].questions?'题':'词';
+    const count=daily?completionMetrics(daily).totalDone:0;
+    doneCnt=Object.values(p.srs).filter(r=>r.firstDay).length;
+    totalCnt=studyIds(DATA_CACHE[state.subject]).length;
+    label='今日已学 '+count+' '+unit+' · 全库记录';
+    metrics=null;
+  }
   const pct = totalCnt ? Math.min(100, Math.round(doneCnt * 100 / totalCnt)) : 0;
   el.innerHTML = `
     <div class="ins-title-row">
@@ -1279,9 +1330,9 @@ function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label, m
       <button class="ins-action" onclick="openExamEditor()">编辑倒计时</button>
     </div>
     <div class="countdown-row">${examButtons()}</div>
-    <div class="dashboard-progress" role="button" tabindex="0" aria-label="查看学习战绩" onclick="openRecords()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openRecords()}">
+    <div class="dashboard-progress ${passive?'passive-progress':''}" role="button" tabindex="0" aria-label="查看学习战绩" onclick="openRecords()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openRecords()}">
       <div class="kpi-grid">
-        <div class="kpi-box"><div class="kpi-num green">${doneCnt}</div><div class="kpi-lbl">已掌握</div></div>
+        <div class="kpi-box"><div class="kpi-num green">${doneCnt}</div><div class="kpi-lbl">${passive?'已学习':'已掌握'}</div></div>
         <div class="kpi-box"><div class="kpi-num red">${wrongCnt}</div><div class="kpi-lbl">错词/题</div></div>
         <div class="kpi-box"><div class="kpi-num">${remainCnt}</div><div class="kpi-lbl">待刷剩余</div></div>
       </div>
@@ -1296,7 +1347,7 @@ function renderDesktopVocabChrome(data, ctx) {
   const { tab, tabs, planMeta, filtered, doneCnt, wrongCnt } = ctx;
 
   const pt = document.getElementById("deskPlanTitle");
-  if (pt) pt.textContent = "词表与计划";
+  if (pt) pt.textContent = inStudyPlan(state.subject)?'词表与计划':'词表与记录';
   const pn = document.getElementById("deskPlanNav");
   if (pn) {
     const rolloverNote = (planMeta && planMeta.overdueCount > 0)
@@ -1381,24 +1432,24 @@ function renderDesktopVocabChrome(data, ctx) {
 function renderDesktopQuizChrome(data, ctx) {
   renderDesktopSidebarSubjects();
   const ui = state.quizUI[state.subject];
-  const { setNames, wrongCnt, dueCnt, filtered, doneCnt, typeCounts } = ctx;
+  const { setNames, wrongCnt, filtered, doneCnt, typeCounts } = ctx;
 
   const pt = document.getElementById("deskPlanTitle");
   if (pt) pt.textContent = "刷题视图";
   const pn = document.getElementById("deskPlanNav");
   if (pn) {
     pn.innerHTML = `
-      <button class="sb-plan-item ${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">学习计划</button>
-      ${ui.view==="plan" ? quizDayButtons(data, true) : ""}
-      <button class="sb-plan-item ${ui.view==='practice'?'active':''}" onclick="setQuizView('practice')"><span>全真刷题模式</span><span class="sb-plan-badge">${filtered.length}题</span></button>
-      <button class="sb-plan-item ${ui.view==='due'?'active':''} ${dueCnt?'day-status-overdue':''}" onclick="setQuizView('due')"><span>今日应复 · 记忆曲线</span><span class="sb-plan-badge">${dueCnt}题</span></button>
-      <button class="sb-plan-item ${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')"><span>错题本回炉</span><span class="sb-plan-badge ${wrongCnt?'red':''}">${wrongCnt}题</span></button>
-      <button class="sb-plan-item ${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')"><span>公式与考点地图</span><span class="sb-plan-badge">速查</span></button>`;
+      <button class="sb-plan-item ${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式<span class="sb-plan-badge">${inStudyPlan(state.subject)?'计划中':'自由练习'}</span></button>
+      ${data.isBook?'<button class="sb-plan-item" onclick="setQuizView(\'cheatsheet\')"><span>教材目录与自测</span><span class="sb-plan-badge">章节</span></button>':''}
+      <button class="sb-plan-item ${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')"><span>扫卷模式</span><span class="sb-plan-badge">${data.questions.length}题</span></button>
+      <button class="sb-plan-item ${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')"><span>错题本</span><span class="sb-plan-badge ${wrongCnt?'red':''}">${wrongCnt}题</span></button>
+      ${data.isBook?'':`<button class="sb-plan-item ${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')"><span>公式与考点地图</span><span class="sb-plan-badge">速查</span></button>`}
+      ${ui.view==="plan" ? quizDayButtons(data, true) : ""}`;
   }
 
   const crumb = document.getElementById("deskCrumb");
   const planTab = ui.view === "plan" ? quizStudyContext(data).tab : null;
-  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "due" ? "今日应复 · 记忆曲线" : (ui.view === "wrong" ? "错题本回炉" : (ui.view === "cheatsheet" ? "公式与考点地图" : "全真刷题模式"));
+  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "scan" ? "扫卷模式" : (ui.view === "wrong" ? "错题本" : (ui.view === "cheatsheet" ? (data.isBook ? "教材目录与自测" : "公式与考点地图") : "章节练习"));
   if (crumb) crumb.innerHTML = `${esc(data.name)}<span>/</span>${viewName}`;
   const dr = document.getElementById("deskTopRight");
   if (dr) {
@@ -1410,12 +1461,21 @@ function renderDesktopQuizChrome(data, ctx) {
   }
 
   const st = document.getElementById("stage");
-  if (st) st.classList.toggle("wide-stage", ui.view === "cheatsheet");
+  if (st) st.classList.toggle("wide-stage", ui.view === "cheatsheet" || ui.view === "scan");
 
-  renderDesktopStatsCard(doneCnt, filtered.length, wrongCnt, queue.length, `${data.name} 刷题进度`);
+  if (inStudyPlan(state.subject) && ui.view !== 'plan') {
+    const today=studyDayTabs(state.subject,data).tabs.find(t=>t.isToday).metrics;
+    renderDesktopStatsCard(today.totalDone,today.totalTarget,wrongCnt,Math.max(0,today.totalTarget-today.totalDone),'今日计划',today);
+  } else if (ui.view!=='plan') {
+    renderDesktopStatsCard(doneCnt,filtered.length,wrongCnt,queue.length,'学习记录');
+  }
 
   const hc = document.getElementById("deskHistoryCard");
-  if (hc) {
+  if (hc && ui.view !== 'practice') {
+    hc.innerHTML=`<div class="ins-title-row"><span class="ins-title">按题型扫卷</span></div>
+      <div class="scan-by-type">${data.qtypes.map(t=>`<button class="sb-plan-item ${ui.view==='scan'&&ui.scanType===t.id?'active':''}" onclick="scanQuizType('${t.id}')"><span>${esc(t.label)}</span><span class="sb-plan-badge">${typeCounts[t.id]||0} 题</span></button>`).join('')}</div>
+      <p class="set-sub">扫卷只浏览题目和解析。新题与到期复习都在刷题模式中。</p>`;
+  } else if (hc) {
     hc.innerHTML = `
       <div class="ins-title-row"><span class="ins-title">题型自由开关</span></div>
       <div style="display:flex;flex-direction:column;gap:6px">
@@ -1426,7 +1486,7 @@ function renderDesktopQuizChrome(data, ctx) {
           </button>`).join("")}
       </div>
       <div style="font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:10px">
-        零基础建议先勾选「选择题」保底拿分，熟练后再手动开启「计算大题 / 绘图题」进阶冲刺。
+        ${data.isBook?'打开「教材目录与自测」查看原文覆盖、分节学习或用已学卡自测。':'可按题型筛选练习。打开学习计划可切换 Day。'}
       </div>`;
   }
 
@@ -1435,8 +1495,8 @@ function renderDesktopQuizChrome(data, ctx) {
     kc.innerHTML = `
       <div class="ins-title-row" style="margin-bottom:6px"><span class="ins-title">刷题提示</span></div>
       <div style="font-size:11.5px;color:var(--muted);line-height:1.6">
-        • 每道题均配套零基础公式提示与零跳步解析<br>
-        • 答错自动收进错题本，4 题后自动回炉巩固
+        • 题卡右滑回看，左滑返回当前题<br>
+        • 错题会保留，再次答对也能回顾
       </div>`;
   }
 }
@@ -1464,8 +1524,8 @@ function bindCardSwipe(cardEl) {
     }
     if (isHoriz) {
       if (ev && ev.cancelable) ev.preventDefault();
-      dx = Math.max(-110, Math.min(110, mx));
-      cardEl.style.transform = `translateX(${dx * 0.65}px)`;
+      dx = mx;
+      cardEl.style.transform = `translateX(${cardDragOffset(dx)}px)`;
     }
   }
   function onEnd() {
@@ -1475,8 +1535,8 @@ function bindCardSwipe(cardEl) {
     cardEl.style.transform = "";
     if (isHoriz) {
       // 自然翻页物理：手指向右滑（卡片右移）→ 上一词从屏幕左边滑出；手指向左滑 → 返回当前词
-      if (dx > 42) goHistoryBack();
-      else if (dx < -42) goHistoryForward();
+      if (dx > CARD_SWIPE_THRESHOLD) goHistoryBack();
+      else if (dx < -CARD_SWIPE_THRESHOLD) goHistoryForward();
       setTimeout(() => { cardSwipeDidMove = false; }, 60);
     }
   }
@@ -1609,6 +1669,7 @@ function transitionToNextVocabCard(level, silent, source = "touch", stamp = voca
 
 function confirmWaitingNext(source = "touch") {
   if (!prepareStudyInput() || !waitingNext) return;
+  beginStudyAnswer();
   const lv = waitingNext.level;
   waitingNext = null;
   playSfx("flip");
@@ -1628,8 +1689,8 @@ function isViewingReadOnlyVocabDay(data) {
 function markVocabCard(level, silent, skipFlash, source = "touch") {
   if (layoutEditMode || !prepareStudyInput()) return;
   if (isViewingReadOnlyVocabDay(DATA_CACHE[state.subject])) return;
-  if (dayDrawerOpen) dayDrawerOpen = false;
-  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
+  if (!queue.length && historyCursor < 0) return;
+  beginStudyAnswer();
   // 如果当前正处于右滑回看历史单词模式，点击下方三个按钮直接修改该词的选项！
   if (historyCursor >= 0) {
     rerateHistoryCard(level, source);
@@ -1784,8 +1845,7 @@ function chooseVocabQuiz(idx) {
   if (checkStudyDate()) return;
   if (quizAnswered || !queue.length) return;
   if (isViewingReadOnlyVocabDay(DATA_CACHE[state.subject])) return;
-  if (dayDrawerOpen) dayDrawerOpen = false;
-  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
+  beginStudyAnswer();
   quizAnswered = true;
   const opt = quizOptions[idx];
   document.querySelectorAll(".q-opt").forEach((b, i) => {
@@ -1825,9 +1885,7 @@ function getQuizFiltered(data) {
     const map = new Map(data.questions.map(q => [String(q.id), q]));
     return interleaveRevAndNew(tab.revIds, tab.newIds).map(id => map.get(id)).filter(Boolean);
   }
-  if (ui.view === "due" && typeof getQuizDueList === "function") {
-    return getQuizDueList(state.subject, data);
-  }
+  if (ui.view === "cheatsheet" || ui.view === "scan") return [];
   let list = data.questions;
   if (ui.view === "wrong") list = list.filter(q => prog.wrong[q.id]);
   else if (ui.view === "practice") {
@@ -1838,18 +1896,20 @@ function getQuizFiltered(data) {
 }
 
 function toggleQuizType(tid) { state.quizUI[state.subject].types[tid] = !state.quizUI[state.subject].types[tid]; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
-function setQuizView(v) { state.quizUI[state.subject].view = v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
+function setQuizView(v) { state.quizUI[state.subject].view = v==='due'?'plan':v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
 function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; saveState(); rebuildCurrentQueue(false); }
 
 function selectQuizOption(key) {
+  if (quizTrail.live) return;
   if (checkStudyDate()) return;
   if (quizAnswered || !queue.length) return;
-  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
   const q = queue[0];
+  if (!q.options?.[key] || !/^[A-Z]$/.test(key)) return;
+  beginStudyAnswer();
   if (q.qtype === "multi") {
     if (multiSelected.has(key)) multiSelected.delete(key); else multiSelected.add(key);
     playSfx("flip");
-    document.querySelectorAll(".q-opt").forEach(el => el.classList.toggle("selected", multiSelected.has(el.dataset.key)));
+    document.querySelectorAll("#stage .q-opt").forEach(el => el.classList.toggle("selected", multiSelected.has(el.dataset.key)));
     return;
   }
   quizAnswered = true; revealed = true;
@@ -1858,17 +1918,19 @@ function selectQuizOption(key) {
   haptic(isOk ? "ok" : "no", "touch");
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
-  else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
-  commitTopicUse(state.subject, q.id);
+  else { prog.done[q.id] = 1; }
+  commitTopicUse(state.subject, q.id, isOk);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
   renderCurrentSubject(key);
 }
 
 function submitMultiChoice() {
+  if (quizTrail.live) return;
   if (checkStudyDate()) return;
   if (quizAnswered || !queue.length) return;
   const q = queue[0];
+  if (q.qtype !== "multi") return;
   const picked = Array.from(multiSelected).sort().join("");
   if (!picked) { alert("请先至少勾选一个选项！"); return; }
   quizAnswered = true; revealed = true;
@@ -1877,39 +1939,41 @@ function submitMultiChoice() {
   haptic(isOk ? "ok" : "no", "touch");
   const prog = state.quizProg[state.subject];
   if (!isOk) { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
-  else { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
-  commitTopicUse(state.subject, q.id);
+  else { prog.done[q.id] = 1; }
+  commitTopicUse(state.subject, q.id, isOk);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
   renderCurrentSubject(picked);
 }
 
 function markSubjectiveQ(ok, source = "touch") {
+  if (quizTrail.live) return;
   if (checkStudyDate()) return;
   if (!queue.length) return;
-  if (typeof triggerDesktopZenIfEnabled === "function") triggerDesktopZenIfEnabled();
+  beginStudyAnswer();
   playSfx(ok ? "ok" : "no");
   haptic(ok ? "ok" : "no", source);
+  rememberQuizFrame(ok);
   const q = queue.shift();
   const prog = state.quizProg[state.subject];
-  if (ok) { prog.done[q.id] = 1; if (state.quizUI[state.subject].view === "wrong") delete prog.wrong[q.id]; }
+  if (ok) { prog.done[q.id] = 1; }
   else { prog.wrong[q.id] = 1; delete prog.done[q.id]; queue.splice(Math.min(queue.length, 3), 0, q); }
   commitTopicUse(state.subject, q.id);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, ok);
   saveState();
   solutionDraft = null;
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
-  renderCurrentSubject();
+  renderQuizTurn(1);
 }
 
 function nextAfterObjective(wasWrong) {
-  if (checkStudyDate()) return;
-  if (!queue.length) return;
+  if (checkStudyDate() || quizTrail.live || !queue.length || !quizAnswered) return;
+  rememberQuizFrame(!wasWrong);
   const q = queue.shift();
   solutionDraft = null;
   if (wasWrong) queue.splice(Math.min(queue.length, 4), 0, q);
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
-  renderCurrentSubject();
+  renderQuizTurn(1);
 }
 
 /* ==================== QUEUE & RENDER ORCHESTRATOR ==================== */
@@ -1993,14 +2057,16 @@ function rebuildCurrentQueue(resetDone, resume = null) {
     renderCurrentSubject();
     if (ui.mode !== "list" && queue.length && state.autoSpeak) speakWord(queue[0].w);
   } else {
+    resetQuizTrail();
     const ui = state.quizUI[state.subject];
+    if (ui.view==='due' || (ui.view==='practice' && !data.isBook)) ui.view='plan';
     const prog = state.quizProg[state.subject];
     const list = getQuizFiltered(data);
     if (ui.view === 'plan') {
       const rec = prog.plan.days[prog.plan.lastActiveDay];
       queue = resetDone ? list : list.filter(q => !rec.newDone[q.id] && !rec.revDone[q.id]);
-    } else if (resetDone) { list.forEach(q => delete prog.done[q.id]); saveState(); queue = list.slice(); }
-    else { queue = (ui.view === "wrong" || ui.view === "due") ? list.slice() : list.filter(q => !prog.done[q.id]); }
+    } else if (resetDone) { queue = list.slice(); }
+    else { queue = ui.view === "wrong" ? list.slice() : list.filter(q => !prog.done[q.id]); }
     renderCurrentSubject();
   }
 }
@@ -2019,22 +2085,87 @@ function shuffleCurrentQueue() {
 }
 
 function renderCurrentSubject(pickedKey) {
+  clearQuizTransitions();
   if (checkStudyDate()) return;
   const data = DATA_CACHE[state.subject];
   if (!data) return;
-  if (isVocabSubject()) renderVocabSubject(data);
+  const stage = document.getElementById('stage');
+  const vocab = isVocabSubject();
+  const activeQuiz = !vocab && queue.length > 0 && state.quizUI[state.subject]?.view !== 'cheatsheet';
+  const question = activeQuiz ? state.subject + '/' + queue[0].id : '';
+  const changed = question !== (stage.dataset.question || '') ||
+    (activeQuiz && !revealed && stage.dataset.revealed === 'true');
+  const oldTop = changed || !activeQuiz ? 0 : stage.querySelector('.card')?.scrollTop || 0;
+  quizCardObserver?.disconnect();
+  stage.classList.toggle('quiz-stage', activeQuiz);
+  stage.dataset.revealed = String(activeQuiz && revealed);
+  stage.dataset.question = question;
+  if (vocab) renderVocabSubject(data);
   else {
     if (!quizAnswered) lastQuizPick = null;
     if (pickedKey) lastQuizPick = pickedKey;
     renderQuizSubject(data, lastQuizPick);
+    attachQuizTrail(stage);
   }
-  if (dayDrawerOpen) {
-    const active = document.querySelector('.day-drawer .day-pill.active');
-    if (active) active.parentElement.scrollLeft = Math.max(0, active.offsetLeft - active.parentElement.clientWidth / 3);
+  refreshHandwriting();
+  if (changed || activeQuiz) stage.scrollTop = 0;
+  if (changed) {
+    stage.parentElement.scrollTop = 0;
+    if (innerWidth < 960 && document.body.classList.contains('desk-zen')) window.scrollTo(0,0);
+  }
+  if (activeQuiz) setupQuizScroll(stage, oldTop);
+  document.getElementById('progWrap').classList.toggle('passive-progress',!inStudyPlan(state.subject));
+  if (!vocab) showSelectedDay();
+}
+
+function showSelectedDay(previousLeft = 0) {
+  if (!dayDrawerOpen) return;
+  const active = document.querySelector('#subToolbar .day-drawer .day-pill.active');
+  if (!active) return;
+  const row = active.parentElement;
+  row.scrollLeft = previousLeft;
+  if (active.offsetLeft < row.scrollLeft || active.offsetLeft + active.offsetWidth > row.scrollLeft + row.clientWidth) {
+    row.scrollLeft = Math.max(0, active.offsetLeft - row.clientWidth / 3);
   }
 }
 
-function renderVocabSubject(data) {
+// In desktop focus mode only the question card scrolls. Its sibling dock
+// stays outside the clipped area, including during the focus transition.
+let quizCardObserver = null;
+function setupQuizScroll(stage, oldTop) {
+  const card = stage.querySelector('.card');
+  const explanation = card?.querySelector('.exp-box');
+  const dock = stage.querySelector('.dock');
+  if (!card || !dock) return;
+  card.scrollTop = oldTop;
+  if (!explanation) return;
+  const jump = document.createElement('button');
+  jump.type = 'button';
+  jump.className = 'act-btn quiz-jump';
+  const top = () => explanation.getBoundingClientRect().top - card.getBoundingClientRect().top + card.scrollTop;
+  const atAnswer = () => card.scrollTop > 1 && card.scrollTop >= Math.min(top()-20, card.scrollHeight-card.clientHeight-2);
+  const update = () => {
+    const label=atAnswer() ? '↑ 回到题干' : '↓ 查看解析';
+    if (jump.textContent !== label) jump.textContent = label;
+  };
+  const measure = () => {
+    dock.classList.toggle('with-jump', card.scrollHeight > card.clientHeight + 2);
+    update();
+  };
+  jump.onclick = () => card.scrollTo({top:atAnswer()?0:Math.max(0,top()-12),
+    behavior:state.animMaster===false || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  card.addEventListener('scroll',update,{passive:true});
+  dock.prepend(jump);
+  if (typeof ResizeObserver !== 'undefined') {
+    quizCardObserver = new ResizeObserver(measure);
+    quizCardObserver.observe(card);
+    quizCardObserver.observe(card.firstElementChild);
+  }
+  measure();
+}
+
+function renderVocabToolbar(data) {
+  const previousLeft = document.querySelector('#subToolbar .day-drawer .scroll-row')?.scrollLeft || 0;
   const ui = state.vocabUI[state.subject];
   const prog = state.vocabProg[state.subject];
   const { tab, tabs, planMeta, filtered } = getVocabFiltered(data);
@@ -2058,7 +2189,7 @@ function renderVocabSubject(data) {
   renderDesktopVocabChrome(data, { tab, tabs, planMeta, filtered, doneCnt, wrongCnt });
   document.getElementById("subToolbar").innerHTML = `
     <div class="control-row">
-      <button class="day-toggle-btn ${toggleStCls} ${dayDrawerOpen ? 'open' : ''}" onclick="dayDrawerOpen=!dayDrawerOpen;playSfx('flip');renderCurrentSubject()">
+      <button class="day-toggle-btn ${toggleStCls} ${dayDrawerOpen ? 'open' : ''}" aria-expanded="${dayDrawerOpen}" onclick="toggleDayDrawer()">
         <span class="dt-label">${esc(tab.title)} · ${esc(toggleDetail)}${toggleExt}</span>
         <span class="arrow">▾</span>
       </button>
@@ -2072,7 +2203,6 @@ function renderVocabSubject(data) {
     ${dayDrawerOpen ? `
       <div class="day-drawer">
         ${rolloverBanner}
-        ${tab.dayNum && !tab.isToday ? `<button class="today-link" onclick="selectStudyDay('d${planMeta.curDayNum}')">回到今天 · Day ${planMeta.curDayNum} →</button>` : ''}
         <div class="scroll-row">
           ${tabs.map(t => {
             const pCls = (t.status && t.status !== "future" && t.status !== "neutral" && t.status !== "today") ? `day-status-${t.status}` : "";
@@ -2080,8 +2210,15 @@ function renderVocabSubject(data) {
             return `<button class="day-pill ${pCls} ${t.id===ui.day?'active':''}" onclick="selectStudyDay('${t.id}')"><span class="day-pill-head">${esc(t.title)}${pExt}</span><small>${esc(t.sub)}</small></button>`;
           }).join("")}
         </div>
+        ${tab.dayNum && !tab.isToday ? `<button class="today-link" onclick="selectStudyDay('d${planMeta.curDayNum}')">回到今天 · Day ${planMeta.displayDay} →</button>` : ''}
       </div>` : ""}`;
 
+  showSelectedDay(previousLeft);
+  return {ui, prog, tab, planMeta, filtered, doneMap, wrongCnt};
+}
+
+function renderVocabSubject(data) {
+  const {ui, prog, tab, planMeta, filtered, doneMap, wrongCnt} = renderVocabToolbar(data);
   const st = document.getElementById("stage");
   applyMobileLayoutVars(st);
   st.classList.toggle("imm-desk-vocab-stage", ui.mode === "card" && (queue.length > 0 || historyCursor >= 0));
@@ -2373,23 +2510,20 @@ function renderQuizSubject(data, pickedKey) {
   const prog = (typeof ensureQuizSrsState === "function") ? ensureQuizSrsState(state.subject) : state.quizProg[state.subject];
   const setNames = Array.from(new Set(data.questions.map(q => q.set)));
   const wrongCnt = Object.keys(prog.wrong).length;
-  const dueList = (typeof getQuizDueList === "function") ? getQuizDueList(state.subject, data) : [];
-  const dueCnt = dueList.length;
   const filtered = getQuizFiltered(data);
-  const doneCnt = ui.view === "due" ? 0 : filtered.filter(q => prog.done[q.id]).length;
+  const doneCnt = filtered.filter(q => prog.done[q.id]).length;
   const typeCounts = {};
   data.questions.forEach(q => { typeCounts[q.qtype] = (typeCounts[q.qtype] || 0) + 1; });
-  renderDesktopQuizChrome(data, { setNames, wrongCnt, dueCnt, filtered, doneCnt, typeCounts });
+  renderDesktopQuizChrome(data, { setNames, wrongCnt, filtered, doneCnt, typeCounts });
 
   document.getElementById("subToolbar").innerHTML = `
     ${ui.view === 'plan' ? quizDayButtons(data, false) : ''}
     <div class="control-row">
       <div class="seg quiz-view-tabs">
-        <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">计划</button>
-        <button class="${ui.view==='practice'?'active':''}" onclick="setQuizView('practice')">刷题模式</button>
-        <button class="${ui.view==='due'?'active':''}" onclick="setQuizView('due')">今日应复 (${dueCnt})</button>
+        <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
+        <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
         <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本 (${wrongCnt})</button>
-        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">公式与地图</button>
+        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook?'目录与自测':'公式与地图'}</button>
       </div>
       ${ui.view === 'practice' ? `
         <select class="pill-btn" onchange="setQuizSetFilter(this.value)">
@@ -2405,40 +2539,46 @@ function renderQuizSubject(data, pickedKey) {
 
   const st = document.getElementById("stage");
   st.classList.remove("imm-desk-vocab-stage");
+  if (ui.view === 'scan') {
+    showScannedPaper(data,ui);
+    return;
+  }
   if (ui.view === "cheatsheet") {
     document.getElementById("progWrap").style.display = "none";
-    st.innerHTML = `<div class="cheat-box">${renderMd(data.cheatsheet_md || "暂无速查表")}</div>`;
+    st.innerHTML = data.isBook ? courseOverview(data,prog) : data.cheatsheet_md ? `<div class="cheat-box">${renderMd(data.cheatsheet_md)}</div>` : generatedQuizMap(data);
     renderKatexIn(st);
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "quiz", subject: state.subject, q: null, focused: true });
     return;
   }
 
   document.getElementById("progWrap").style.display = "block";
-  document.getElementById("progLabel").textContent = `${data.name} · ${ui.view === 'due' ? '今日记忆曲线复习' : (ui.view === 'wrong' ? '错题本回炉' : '已选题型')}`;
-  document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 应复 <b>${dueCnt}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
+  document.getElementById("progLabel").textContent = `${data.name} · ${(ui.view === 'wrong' ? '错题本' : '已选题型')}`;
+  document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
   document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
   showPlanProgress(null);
   if (ui.view === 'plan') {
     const { tab, planMeta } = quizStudyContext(data), m = tab.progress;
     showPlanProgress(tab, planMeta);
-    renderDesktopStatsCard(m.totalDone, m.totalTarget, wrongCnt, queue.length, planTitle(tab, planMeta), m);
+    renderDesktopStatsCard(m.totalDone, m.totalTarget, wrongCnt, quizTrail.live?.queue.length ?? queue.length, planTitle(tab, planMeta), m);
     if (tab.locked) { st.innerHTML = archiveHtml(tab, planMeta, true); return; }
     if (!queue.length) {
       st.innerHTML = `<div class="done-box"><h2>本组练习完成</h2>
+        ${data.isBook?'<button class="primary-btn" onclick="startBookCheck()">已学自测</button>':''}
         ${!planMeta.strict ? '<button class="primary-btn" onclick="extendFreeQueue()">继续加练</button>' : ''}
         <button class="pill-btn" onclick="openRecords()">查看战绩</button></div>`;
       return;
     }
   }
   if (!filtered.length) {
-    st.innerHTML = `<div class="done-box"><h2>${ui.view==='due'?'今日记忆曲线暂无到期复习题！':(ui.view==='wrong'?'当前学科错题本已清空！':'请至少勾选一种题型')}</h2>
-      <p>${ui.view==='due'?'已刷过的题目会按艾宾浩斯间隔（+1/+3/+7/+15/+30 天）自动在到期日推回这里复习。':(ui.view==='wrong'?'去刷题模式继续攻克高频母题吧。':'点击上方「题型开关」勾选想刷的题型即可开始。')}</p></div>`;
+    st.innerHTML = `<div class="done-box"><h2>${ui.view==='wrong'?'还没有错题':'请至少勾选一种题型'}</h2>
+      <p>${ui.view==='wrong'?'错过一次就会保留，重做答对后仍可回看。':'在题型开关中选择想练的题型。'}</p></div>`;
     return;
   }
   if (!queue.length) {
     st.innerHTML = `<div class="done-box">
       <h2>所选题型已全部刷完通关！</h2>
-      <p>你可以勾选加入「大题/绘图题」进阶练习，或再刷一轮。</p>
+      ${data.isBook?'<button class="primary-btn" onclick="startBookCheck()">已学自测</button>':''}
+      <p>${ui.view==='wrong'?'错题会永久保留在本库，随时可以再练。':'完成本组后，可更换章节或再练一轮。'}</p>
       <button class="primary-btn" onclick="rebuildCurrentQueue(true)">再刷一遍</button>
       ${wrongCnt ? `<button class="primary-btn" style="background:var(--red);color:#fff" onclick="setQuizView('wrong')">去攻克错题本 (${wrongCnt})</button>` : ""}
     </div>`;
@@ -2481,10 +2621,11 @@ function renderQuizSubject(data, pickedKey) {
           <span class="badge ${q.is_plot?'rev':'new'}">${esc(importTypes[q.kind] || qtObj.label)}</span>
           ${qSrs ? `<span class="badge ${qSrs.cls === 'tag-rev' ? 'rev' : (qSrs.cls === 'tag-srs' ? 'tag-srs' : 'new')}">${esc(qSrs.text)}</span>` : ""}
           <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
-          <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${queue.length} 题</span>
+          <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${quizTrail.live?.queue.length ?? queue.length} 题</span>
         </div>
         <div class="q-stem">${renderMd(q.stem)}</div>
         ${qFigsHtml}
+        ${lessonGraphButton(q)}
         ${solutionPanel(q, prog)}
         ${q.hint ? `
           <button class="hint-toggle" onclick="hintOpen=!hintOpen;playSfx('flip');renderCurrentSubject(${pickedKey ? `'${pickedKey}'` : ""})">
@@ -2518,6 +2659,12 @@ function renderQuizSubject(data, pickedKey) {
 
 /* ==================== SETTINGS & GLOBAL ACTIONS ==================== */
 window.__closeAnyModal = function () {
+  if (pendingInkPrompt) { closeInkPrompt(); return true; }
+  if (document.getElementById("aiModal").classList.contains("open")) { closeAISetup(); return true; }
+  const lab = document.getElementById('curveLab');
+  if (lab.classList.contains('open')) { lab.dismiss(); return true; }
+  if (currentCheck) { closeBookCheck(); return true; }
+  if (document.body.classList.contains("ink-work")) { closeHandwriting(); return true; }
   if (document.getElementById("materialModal").classList.contains("open")) { closeMaterialImport(); return true; }
   if (document.getElementById("examModal").classList.contains("open")) { closeExamEditor(); return true; }
   if (typeof obActive !== "undefined" && obActive) { finishOnboardingGuide(); return true; }
@@ -2578,11 +2725,13 @@ function clearMobileZenBarInline() {
 }
 
 function triggerDesktopZenIfEnabled() {
+  if (document.body.classList.contains("ink-work")) return;
   if (state.autoFocusMode === false) return;
   if (layoutEditMode || deskLayoutEditMode) return;
   if (typeof obActive !== "undefined" && obActive) return;
   if (typeof applyDesktopZenLayoutVars === "function") applyDesktopZenLayoutVars();
   if (document.body.classList.contains("desk-zen")) return;
+  finishInkMotion();
 
   if (!isZenMorphAnimEnabled()) {
     document.body.classList.add("desk-zen");
@@ -2653,6 +2802,8 @@ function triggerDesktopZenIfEnabled() {
 }
 
 function exitDesktopZen() {
+  finishInkMotion();
+  clearQuizTransitions();
   cleanupPptGhost();
   if (deskLayoutEditMode) finishDeskLayoutEdit();
   if (!document.body.classList.contains("desk-zen")) return;
@@ -2772,6 +2923,7 @@ function toggleAutoSpeak() { state.autoSpeak = !state.autoSpeak; applyVisualPref
 function changeAccent(v) { state.accent = v; saveState(); }
 
 function openSettings() {
+  updateInkReminder();
   updateExamSummary();
   showScheduleSettings();
   if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
@@ -2845,6 +2997,11 @@ function flashActionBtn(sel) {
 }
 
 document.addEventListener("keydown", e => {
+  if (pendingInkPrompt) { if (e.key==="Escape") closeInkPrompt(); return; }
+  if (document.getElementById("aiModal").classList.contains("open")) {
+    if (e.key === "Escape") { e.preventDefault(); closeAISetup(); }
+    return;
+  }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = (e.key || "").toLowerCase();
 
@@ -2856,6 +3013,8 @@ document.addEventListener("keydown", e => {
     else if (e.key === "Escape") { e.preventDefault(); finishOnboardingGuide(); }
     return;
   }
+  if (document.body.classList.contains("ink-work") && e.key === "Escape") { closeHandwriting();return; }
+  if (currentCheck && e.key === "Escape") { closeBookCheck();return; }
   if (document.getElementById("materialModal").classList.contains("open")) {
     if (e.key === "Escape") { e.preventDefault(); closeMaterialImport(); }
     return;
@@ -2884,6 +3043,11 @@ document.addEventListener("keydown", e => {
 
   // Non-vocab quiz subjects: gaming shortcuts for objective & subjective questions
   if (!isVocabSubject()) {
+    if (e.key==='ArrowLeft') {e.preventDefault();if(!e.repeat)moveQuizFrame(-1);return;}
+    if (quizTrail.live) {
+      if(!e.repeat && ['ArrowRight','Enter',' '].includes(e.key)) {e.preventDefault();moveQuizFrame(1);}
+      return;
+    }
     const uiQ = state.quizUI[state.subject];
     if (!uiQ || uiQ.view === "cheatsheet" || !queue.length) return;
     const q = queue[0];
@@ -3365,6 +3529,7 @@ function deleteCustomDeck(id) {
 
 (async function boot() {
   await initPersistence();
+  await restoreAI();
   if (typeof refreshVisualPackStatus === "function") await refreshVisualPackStatus();
   buildBottomCarousel();
   await switchSubject(state.subject || "cet6", true, true);

@@ -210,11 +210,28 @@ def main():
 
     # 4. Link resources + manifest + assets
     base_apk = BUILD_DIR / "base.apk"
+    manifest = ANDROID_DIR / "AndroidManifest.xml"
+    if "-preview." in version:
+        # Keep the preview's local progress isolated from installed releases.
+        import xml.etree.ElementTree as ET
+        namespace = "http://schemas.android.com/apk/res/android"
+        ET.register_namespace("android", namespace)
+        tree = ET.parse(manifest)
+        app = tree.getroot()
+        package = app.attrib["package"]
+        app.set("package", package + ".preview")
+        app.find("application").set(f"{{{namespace}}}label", "叮卡预览")
+        for activity in app.findall("application/activity"):
+            key = f"{{{namespace}}}name"
+            if activity.attrib[key].startswith("."):
+                activity.set(key, package + activity.attrib[key])
+        manifest = BUILD_DIR / "AndroidManifest.xml"
+        tree.write(manifest, encoding="utf-8", xml_declaration=True)
     run([
         aapt2, "link",
         "-o", str(base_apk),
         "-I", str(android_jar),
-        "--manifest", str(ANDROID_DIR / "AndroidManifest.xml"),
+        "--manifest", str(manifest),
         "--java", str(gen_dir),
         "-A", str(assets_dir),
         str(res_zip),

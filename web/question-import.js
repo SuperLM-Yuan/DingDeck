@@ -216,42 +216,111 @@ async function pdfMaterial(buffer, report, signal) {
       page.cleanup();
     }
     if (!pages.join('').trim()) throw new Error('未提取到文字，扫描件请先做 OCR');
-    return pages.join('\n');
+    return pages.map((text,i)=>'〔PDF 第 '+(i+1)+' 页〕\n'+text).join('\n');
   } finally { await task.destroy(); }
 }
 
-// Extract grounded recall prompts from definitions and explicit rules.
-// Keep the original passage as the answer instead of inventing missing facts.
+// Keep provenance at paragraph granularity. Do not silently count failed
+// extraction, omitted cards, or repeated clozes as extra text coverage.
+function analyzeTextbook(source) {
+  const rows=[],blocks=[],emptyPages=[],pages=new Set();
+  let chapter='',section='教材摘记',page=0,group=null;
+  const emit=(kind,stem,answer,ref,topics=[],explanation='')=>{
+    const block=blocks[ref];
+    if(!answer.trim()||!stem.trim())return;
+    rows.push({type:'card',set:block.section,lessonType:kind,ref,stem,answer,topics:topicNames(topics),explanation});
+  };
+  function addBlock(text) {
+    return blocks.push({section,page,text})-1;
+  }
+  function finishGroup() {
+    if(!group)return;
+    const text=group.lines.join('\n'),ref=addBlock(text);
+    blocks[ref].page=group.page;
+    const match=text.match(/(?:^|\n|[。？?；]\s*|\s+)(?:解答|解析|解|答案|证明|证)\s*[:：]\s*/);
+    const stem=match ? text.slice(0,match.index).trim() : text;
+    const answer=match ? text.slice(match.index+match[0].length).trim() : '';
+    const topics=matchTopics(text);
+    if(group.type==='定理') {
+      const title=stem.match(/[【「《]([^】」》]+)[】」》]/)?.[1] || topics[0] || section;
+      emit('定理','回忆「'+title+'」的条件与结论',stem,ref,[title,...topics]);
+      if(answer)emit('证明','试证以下命题\n'+stem,answer,ref,topics);
+    } else if(answer) emit(group.type,stem,answer,ref,topics);
+    else blocks[ref].issue='未匹配到解答';
+    group=null;
+  }
+  function ordinary(line) {
+    const ref=addBlock(line);
+    if (line.length>3000) {blocks[ref].issue='段落过长，请检查换行';return;}
+    const parts=line.split(/(?<=[。！？；])\s*/);
+    for(const part of parts) {
+      const text=part.trim();
+      if(!text||text.length>750)continue;
+      const clean=text.replace(/^(?:定义|概念)\s*[\d.]*\s*[：:、]?\s*/,'');
+      const topics=matchTopics(text);
+      const formula=clean.replace(/^(?:公式|关系式|函数|例式)\s*[：:]\s*/,'').replace(/[。；]$/,'').trim();
+      const eq=formula.match(/^(?:([^：:\n]{1,20})[：:]\s*)?(.{1,100}?)\s*[=＝]\s*(.{1,180})$/);
+      if(eq && !/[\u4e00-\u9fff]/.test(eq[2]+eq[3]) && !/[<>≠]$/.test(eq[2])) {
+        const lhs=eq[2].replace(/^\$+|^\\\[/,'').trim();
+        const rhs=eq[3].replace(/\$+$|\\\]$/,'').trim();
+        if(!lhs||!rhs)continue;
+        const subject=eq[1] || topics[0] || (section==='教材摘记'?'公式':section);
+        const wrap=x=>'$'+x+'$';
+        emit('公式填空','补全公式'+(eq[1]?'「'+eq[1]+'」':'')+'\n'+wrap(lhs+' = \\boxed{\\quad ? \\quad}'),
+             wrap(lhs+' = '+rhs),ref,[...topics,subject]);
+        continue;
+      }
+      const def=clean.match(/^(.{2,36}?)(?:是指|指的是|定义为|是|包括|分为|指|[：:]| means | is )(.{2,})/i);
+      if(def) {
+        const key=def[1].trim();
+        emit('概念','如何理解「'+key+'」？',text,ref,[key,...topics].slice(0,5));
+        continue;
+      }
+      const key=topics.find(t=>text.includes(t)) || text.match(/[「《“]([^」》”]{2,25})[」》”]/)?.[1];
+      if(key && text.length>key.length+2) {
+        emit('语义挖空','补全原文\n'+text.split(key).join('____'),text,ref,[key,...topics]);
+      } else if(section!=='教材摘记' && text.length>=16 && !/[\\$]/.test(text)) {
+        emit('原文回忆','请补全后半句\n'+text.slice(0,Math.min(14,Math.floor(text.length/2)))+'……',text,ref,[section]);
+      }
+    }
+  }
+  const lines=source.replace(/\r/g,'').replace(/\$\$([\s\S]*?)\$\$/g,(_,inside)=>'$$'+inside.replace(/\n/g,' ').trim()+'$$').split('\n');
+  for (let i=0;i<lines.length;i++) {
+    const line=lines[i].trim();
+    if(!line) continue;
+    const marker=line.match(/^〔PDF 第 (\d+) 页〕$/);
+    if(marker) {
+      page=Number(marker[1]);pages.add(page);
+      let next=i+1;
+      while(next<lines.length&&!lines[next].trim())next++;
+      if(next===lines.length || /^〔PDF 第 \d+ 页〕$/.test(lines[next].trim()))emptyPages.push(page);
+      continue;
+    }
+    const heading=line.match(/^(#{1,6}\s+|第[一二三四五六七八九十百零〇\d]+[章节篇]|[0-9]+(?:\.[0-9]+)+\s+)/);
+    if(heading && line.length<96) {
+      finishGroup();
+      const title=line.replace(/^#+\s*/,'');
+      const nested=/^##|^第.+节|^\d+\.\d+/.test(line);
+      if(!nested)chapter=title;
+      section=nested && chapter && chapter!==title ? chapter+' / '+title:title;
+      continue;
+    }
+    const start=line.match(/^(?:【\s*)?(例题|例|习题|练习|定理|推论|性质)(?=[\s\d一二三四五六七八九十【】（(:：.、]|$)/);
+    if(start) {
+      finishGroup();
+      group={type:/定理|推论|性质/.test(start[1])?'定理':/^例/.test(start[1])?'例题':'习题',page,lines:[line]};
+    } else if(group && !/^(?:定义|概念|公式|小结|注)[：:\s\d]/.test(line)
+        && (/(?:^|\s)(?:解|解答|解析|答案|证明|证)[:：]/.test(line) || lines[i-1]?.trim() || group.lines.length===1)) {
+      group.lines.push(line);
+    } else {
+      finishGroup();ordinary(line);
+    }
+  }
+  finishGroup();
+  return {rows,index:{blocks,emptyPages,pageCount:pages.size}};
+}
+
 function textbookCards(source) {
-  let section='教材摘记';
-  const rows=[];
-  const lines=source.replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
-  let paragraph='';
-  function flush() {
-    for (const sentence of paragraph.split(/(?<=[。！？；])\s*/)) {
-      const text=sentence.replace(/^[\d.、\s]+/,'').trim();
-      if (text.length<5 || text.length>500) continue;
-      const def=text.match(/^(.{2,36}?)(?:是指|指的是|定义为|是|指|包括|分为|[：:]| means | is )(.{2,})/i);
-      const points=matchTopics(text);
-      const key=def?.[1] || points[0] || (section!=='教材摘记' ? section : '');
-      if (!key) continue;
-      const stem=def ? '如何理解「'+key+'」？' : '补全原文：'+text.replace(key,'____');
-      if (!def && !text.includes(key)) {
-        if (text.length < 14) continue;
-        rows.push({type:'card',set:section,stem:'「'+section+'」中，'+text.slice(0,8)+'……后面是什么？',answer:text,topics:[key]});
-      } else rows.push({type:'card',set:section,stem,answer:text,topics:topicNames([key,...points]).slice(0,5)});
-    }
-    paragraph='';
-  }
-  for (const line of lines) {
-    if (/^(?:#{1,5}\s*|第[一二三四五六七八九十百\d]+[章节篇]|[0-9]+(?:\.[0-9]+)+\s+)/.test(line) && line.length<90) {
-      flush();section=line.replace(/^#+\s*/,'');continue;
-    }
-    if (paragraph && /^.{2,36}?(?:是指|定义为|是|包括|分为|[：:])/.test(line)) flush();
-    paragraph+=line;
-    if (/[。！？；.!?]$/.test(line) || paragraph.length>=400 || /[：:]/.test(line)) flush();
-  }
-  flush();
-  return rows;
+  return analyzeTextbook(source).rows;
 }
 

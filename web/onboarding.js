@@ -22,6 +22,23 @@ function isDesktopOnboarding() {
 }
 
 function getOnboardingSteps() {
+  const steps = buildGuideSteps();
+  if (!matchMedia('(min-width:960px)').matches) return steps;
+  // A landscape Android tablet has physical volume keys and desktop controls.
+  if (innerWidth < 1160 || ANDROID_MODE) {
+    steps[2].selector = innerWidth >= 1160 ? '#deskHistoryCard' : '#vocabCardEl';
+    steps[2].actionTip = ANDROID_MODE ? '双击音量上键或点高亮区域，回看上一词' : '按 A 或点词卡，回看上一词';
+  }
+  if (ANDROID_MODE) {
+    Object.assign(steps[3], {selector:'#deskTopRight', desc:'右上角可切换刷卡、四选一、扫词表和阅读卷。扫词表里的排序也会用于刷卡。'});
+    Object.assign(steps[4], {selector:'.sb-vol-wrap', title:'调音量与切换学科', desc:'左下角拖动滑杆调节音量。轻点左侧学科切换词库或题库。'});
+    Object.assign(steps[5], {selector:'.sb-section-row .sb-add-btn', title:'下载中心与资料导入', desc:'轻点左上角的下载中心查看扩展包。旁边的导入按钮可添加试卷、教材或词表。',actionTip:'轻点「下载中心」预览扩展包'});
+    steps[6].selector='#deskBtnSettings';
+  }
+  return steps;
+}
+
+function buildGuideSteps() {
   if (isDesktopOnboarding()) {
     return [
       {
@@ -276,7 +293,7 @@ function getOnboardingSteps() {
       pad: 6,
       radius: 10,
       ico: "🎚️",
-      title: "贴底音量条 & 滑动切 11 科",
+      title: "底部音量与学科切换",
       desc: "拖动细线随时调音量（专注模式贴底保留）；左右滑动底部卡片切换六级、考研、数一、自控与政治。",
       actions: [],
     },
@@ -287,7 +304,7 @@ function getOnboardingSteps() {
       radius: 14,
       ico: "⬇️",
       title: "全部词库 & 官方下载中心",
-      desc: "点「全部」查看 11 科、下载一词一图扩展包，或用 AI 一键导入自定义词表。",
+      desc: "点「全部」查看学科、下载一词一图扩展包，或用 AI 一键导入自定义词表。",
       actionTip: "👉 轻点「全部」，预览下载中心",
       actions: ["click_target"],
       preview: {
@@ -523,6 +540,10 @@ function positionSpotlightAndPopover(step, instant = false) {
 
   const activeSel = (obActionPassed && step.afterSelector) ? step.afterSelector : step.selector;
   const el = activeSel ? document.querySelector(activeSel) : null;
+  if (el && !obActionPassed) {
+    const b=el.getBoundingClientRect();
+    if (b.height && (b.bottom>vh-4 || b.top<4)) el.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
   obCurrentTargetEl = el;
 
   let rect = null;
@@ -730,8 +751,11 @@ document.addEventListener("click", e => {
 
 window.addEventListener("resize", () => {
   if (!obActive || obPreviewing) return;
-  const steps = getOnboardingSteps();
-  if (steps[obStepIdx]) positionSpotlightAndPopover(steps[obStepIdx], true);
+  requestAnimationFrame(()=>{
+    if (!obActive || obPreviewing) return;
+    if (!obActionPassed) renderOnboardingStep(true);
+    else positionSpotlightAndPopover(getOnboardingSteps()[obStepIdx],true);
+  });
 }, { passive: true });
 
 window.handleOnboardingAction = function (kind, count) {

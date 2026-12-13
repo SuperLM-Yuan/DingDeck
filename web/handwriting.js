@@ -1,0 +1,538 @@
+// Local scratch paper. Strokes stay in IndexedDB, separate from cloud
+// progress and the question bank. Only explicit recognition sends an image.
+const ink = {
+  key:'', pending:0, stroke:null, lines:[], undo:[], erase:false, penOnly:false,
+  view:{x:0,y:0,z:1}, move:false, auto:true, cooldown:false, ready:false, db:null, revision:0, busy:false
+};
+const inkEl=id=>document.getElementById(id);
+try { ink.auto=localStorage.getItem('dingdeck_auto_pen')!=='off'; } catch {}
+inkEl('autoPen').checked=ink.auto;
+function setAutoPen(enabled) {
+  ink.auto=enabled;ink.cooldown=false;
+  try {localStorage.setItem('dingdeck_auto_pen',enabled?'on':'off');} catch {}
+}
+
+function currentInkKey() {
+  if(!state?.subject)return '';
+  if(isVocabSubject()) {
+    const ui=state.vocabUI[state.subject];
+    return ui?.mode==='reading' && activeReadingPaper?.id && document.querySelector('#stage .cet-paper') ?
+      state.subject+'/exam/'+activeReadingPaper.id : '';
+  }
+  return queue[0] && document.querySelector('#stage .card-top') ? state.subject+'/question/'+queue[0].id : '';
+}
+
+function inkDatabase() {
+  if(!ink.db) ink.db=new Promise((resolve,reject)=>{
+    const request=indexedDB.open('DingDeckScratch',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('pages');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>resolve(request.result);
+  });
+  return ink.db;
+}
+
+function inkStatus(text) {
+  const el=inkEl('inkStatus');
+  if(el)el.textContent=text;
+}
+async function persistInk(changed=true) {
+  if(!ink.key || !ink.ready)return;
+  if(changed) {
+    ink.revision++;
+    ink.recognition=null;
+    inkEl('inkRecognition').hidden=true;
+  }
+  const key=ink.key, revision=ink.revision;
+  const payload={lines:ink.lines.slice(),view:{...ink.view},recognition:ink.recognition};
+  try {
+    const db=await inkDatabase();
+    const tx=db.transaction('pages','readwrite');
+    const store=tx.objectStore('pages');
+    if(payload.lines.length)store.put(payload,key);else store.delete(key);
+    await new Promise((ok,fail)=>{tx.oncomplete=ok;tx.onabort=tx.onerror=fail;});
+    if(ink.key===key && revision===ink.revision)inkStatus('已保存在本机');
+  } catch {
+    if(ink.key===key)inkStatus('未能保存笔迹，请检查本机存储');
+  }
+}
+
+function strokeSegment(ctx,from,to,erase) {
+  ctx.strokeStyle=erase?'#fff':'#193c63';
+  ctx.lineWidth=erase?37:2.1+3.2*to[2];
+  ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(from[0],from[1]);ctx.lineTo(to[0]+.001,to[1]);ctx.stroke();
+}
+
+function inkBounds() {
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for (const line of ink.lines) if(!line.erase) for(const [x,y] of line.points) {
+    x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+  }
+  return Number.isFinite(x0) ? {x:x0-36,y:y0-36,w:x1-x0+72,h:y1-y0+72} : null;
+}
+
+function paintInk(canvas,view,active=false) {
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+  const {x,y,z}=view;
+  ctx.setTransform(z,0,0,z,-x*z,-y*z);
+  const strokes=active && ink.stroke ? [...ink.lines,ink.stroke]:ink.lines;
+  for (const {points,erase} of strokes) {
+    for(let i=0;i<points.length;i++)strokeSegment(ctx,points[i-1]||points[i],points[i],erase);
+  }
+}
+
+function replayInk() {
+  const c=inkEl('inkCanvas');
+  if(!c)return;
+  // World coordinates use the old 1200-unit width. Only the viewport is a bitmap.
+  const width=c.clientWidth, height=c.clientHeight;
+  if(!width || !height)return;
+  const pixels=Math.max(1,Math.round(1200*height/width));
+  if(c.height!==pixels)c.height=pixels;
+  paintInk(c,ink.view,true);
+  inkEl('inkZoom').textContent=Math.round(ink.view.z*100)+'%';
+}
+
+function inkImage() {
+  const area=inkBounds();
+  if(!area)throw new Error('请先写下内容');
+  const z=Math.min(2,2400/Math.max(area.w,area.h));
+  const sheet=document.createElement('canvas');
+  sheet.width=Math.ceil(area.w*z);sheet.height=Math.ceil(area.h*z);
+  paintInk(sheet,{x:area.x,y:area.y,z});
+  return sheet.toDataURL('image/png');
+}
+
+function fitInk(reset=false) {
+  const area=inkBounds(), c=inkEl('inkCanvas');
+  if(reset || !area)ink.view={x:0,y:0,z:1};
+  else {
+    const z=Math.min(1,c.width/area.w,c.height/area.h);
+    ink.view={x:area.x+(area.w-c.width/z)/2,y:area.y+(area.h-c.height/z)/2,z};
+  }
+  replayInk();
+  persistInk(false);
+}
+
+function attachInkHandlers(c) {
+  const ctx=c.getContext('2d');
+  const touches=new Map();
+  let drag=null,frame=0;
+  const redraw=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;replayInk();});};
+  function pixel(e) {
+    const r=c.getBoundingClientRect();
+    return {x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height};
+  }
+  function mark(e) {
+    const p=pixel(e),{x,y,z}=ink.view;
+    const pt=[Math.round(x+p.x/z),Math.round(y+p.y/z),Math.round((e.pressure||.5)*20)/20];
+    const stroke=ink.stroke;
+    ctx.setTransform(z,0,0,z,-x*z,-y*z);
+    strokeSegment(ctx,stroke.points.at(-1)||pt,pt,stroke.erase);
+    stroke.points.push(pt);
+  }
+  function touchTransform() {
+    const [a,b]=[...touches.values()];
+    if(!b)return {...a,d:0};
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(b.x-a.x,b.y-a.y)};
+  }
+  function anchor(p) {
+    drag={...p,view:{...ink.view}};
+  }
+  function pan(p) {
+    const old=drag.view;
+    const z=drag.d && p.d ? Math.max(.06,Math.min(5,old.z*p.d/drag.d)) : old.z;
+    ink.view={x:old.x+drag.x/old.z-p.x/z,y:old.y+drag.y/old.z-p.y/z,z};
+    redraw();
+  }
+  function end(e) {
+    if(ink.stroke?.id===e.pointerId)finishInk(e.type==='pointercancel');
+    if(touches.delete(e.pointerId) && drag && touches.size) {anchor(touchTransform());return;}
+    if(drag && !touches.size) {drag=null;persistInk(false);}
+  }
+  c.onpointerdown=e=>{
+    if (!ink.ready) return;
+    const pen=e.pointerType==='pen', touch=e.pointerType==='touch';
+    if(touch && (ink.stroke?.pen || e.width>=38 || e.height>=38))return;
+    if(pen) {
+      if(ink.stroke?.touch)finishInk(true);
+      touches.clear();drag=null;
+      ink.penOnly=true;
+      penTool('refresh');
+    }
+    if (ink.stroke && !touch) return;
+    e.preventDefault();c.setPointerCapture(e.pointerId);
+    if(touch)touches.set(e.pointerId,pixel(e));
+    if (ink.move || e.button===1 || e.button===2 || (touch && (touches.size>1 || ink.penOnly))) {
+      if(ink.stroke?.touch)finishInk(true);
+      anchor(touch ? touchTransform() : pixel(e));return;
+    }
+    ink.stroke={id:e.pointerId,pen,touch,erase:ink.erase||e.button===5||!!(e.buttons&32),points:[]};
+    mark(e);
+  };
+  c.onpointermove=e=>{
+    if(touches.has(e.pointerId))touches.set(e.pointerId,pixel(e));
+    if(drag) {
+      if(touches.has(e.pointerId))pan(touchTransform());
+      else if(e.pointerType!=='touch' && c.hasPointerCapture(e.pointerId))pan(pixel(e));
+      return;
+    }
+    if(e.pointerId!==ink.stroke?.id)return;
+    const points=e.getCoalescedEvents?.();
+    if(points?.length)points.forEach(mark);else mark(e);
+  };
+  c.onpointerup=c.onpointercancel=c.onlostpointercapture=end;
+  c.oncontextmenu=e=>e.preventDefault();
+  c.onwheel=e=>{
+    if(ink.stroke)return;
+    e.preventDefault();
+    const p=pixel(e),{x,y,z}=ink.view;
+    if(e.ctrlKey || e.metaKey) {
+      const next=Math.max(.06,Math.min(5,z*Math.exp(-e.deltaY*.002)));
+      ink.view={x:x+p.x/z-p.x/next,y:y+p.y/z-p.y/next,z:next};
+    } else {
+      ink.view.x+=(e.deltaX+(e.shiftKey?e.deltaY:0))/z;
+      if(!e.shiftKey)ink.view.y+=e.deltaY/z;
+    }
+    redraw();
+    clearTimeout(ink.wheelTimer);
+    ink.wheelTimer=setTimeout(()=>persistInk(false),160);
+  };
+  ink.observer=new ResizeObserver(redraw);
+  ink.observer.observe(c);
+  ink.resetGesture=()=>{drag=null;touches.clear();clearTimeout(ink.wheelTimer);};
+}
+
+function finishInk(cancel=false) {
+  const stroke=ink.stroke;
+  if(!stroke)return;
+  ink.stroke=null;
+  if(cancel) { replayInk();return; }
+  ink.lines.push({points:stroke.points,erase:stroke.erase});
+  ink.undo=[];
+  persistInk();
+}
+
+async function loadInk(key) {
+  finishInk();
+  ink.resetGesture?.();
+  closeInkPrompt();
+  ink.recognition=null;
+  ink.view={x:0,y:0,z:1};
+  inkEl('inkToast').hidden=true;
+  ink.key=key;
+  const seq=++ink.pending;
+  ink.ready=false;ink.lines=[];ink.undo=[];ink.revision++;ink.busy=false;
+  inkEl('inkRecognition').hidden=true;
+  inkEl('inkAnalyze').disabled=false;
+  inkEl('inkCanvas').parentElement.scrollTop=0;
+  inkEl('inkTitle').textContent=isVocabSubject()?'阅读卷草稿':'第 '+queue[0].qnum+' 题草稿';
+  replayInk();
+  inkStatus('读取中…');
+  try {
+    const db=await inkDatabase();
+    const lines=await new Promise((ok,fail)=>{
+      const req=db.transaction('pages').objectStore('pages').get(key);
+      req.onsuccess=()=>ok(req.result||[]);req.onerror=()=>fail(req.error);
+    });
+    if(seq!==ink.pending)return;
+    ink.lines=Array.isArray(lines)?lines:lines.lines||[];
+    if(lines.view)ink.view=lines.view;
+    ink.ready=true;
+    ink.recognition=lines.recognition;
+    if(ink.recognition && (isVocabSubject() || ink.recognition.key===solutionDraft?.key))
+      showInkEditor(isVocabSubject(),queue[0],ink.recognition.key);
+    replayInk();inkStatus(ink.lines.length?'已恢复本机笔迹':'本机草稿 · 不随进度同步');
+  } catch {
+    if(seq===ink.pending) {ink.ready=true;inkStatus('存储不可用，本页草稿仅临时保留');}
+  }
+}
+
+function penTool(mode) {
+  const canvas=inkEl('inkCanvas');
+  if(mode==='finger')ink.penOnly=!ink.penOnly;
+  else if (['move','pen','erase'].includes(mode)) {ink.move=mode==='move';ink.erase=mode==='erase';}
+  else if(mode!=='refresh' && ink.ready) {
+    if(mode==='undo' && ink.lines.length)ink.undo.push(ink.lines.pop());
+    else if(mode==='redo' && ink.undo.length)ink.lines.push(ink.undo.pop());
+    else if(mode==='clear' && ink.lines.length && confirm('清空当前草稿纸的全部笔迹？')) {ink.lines=[];ink.undo=[];}
+    else return;
+    replayInk();persistInk();
+  }
+  inkEl('inkPen').setAttribute('aria-pressed',String(!ink.erase&&!ink.move));
+  inkEl('inkMove').setAttribute('aria-pressed',String(ink.move));
+  canvas.style.cursor=ink.move?'grab':'crosshair';
+  inkEl('inkEraser').setAttribute('aria-pressed',String(ink.erase));
+  inkEl('inkFinger').textContent=ink.penOnly?'仅用笔':'笔或手指';
+  inkEl('inkFinger').setAttribute('aria-pressed',String(ink.penOnly));
+  canvas.style.touchAction='none';
+}
+
+// The quiz and paper keep the same DOM, focus state and draft throughout.
+// Animate transforms on the two viewports, never reflow formulas per frame.
+let inkMotion=null, inkReturn=null;
+function finishInkMotion() {
+  const motion=inkMotion;
+  if(!motion)return;
+  inkMotion=null;
+  motion.animations.forEach(a=>a.cancel());
+  document.body.classList.remove('ink-shifting');
+  if(!motion.opening) {
+    const pane=inkEl('penPane');
+    pane.hidden=true;
+    pane.replaceChildren();
+  }
+}
+
+function setInkSplit(opening,animate=true,previous=null) {
+  const body=document.body, pane=inkEl('penPane'), stage=inkEl('stage');
+  const viewport=stage.parentElement;
+  const page=stage.querySelector(':scope > .card, :scope > .cet-paper') || stage;
+  const first=page.getBoundingClientRect();
+  if(inkMotion)previous=pane.getBoundingClientRect();
+  finishInkMotion();
+  clearQuizTransitions();
+  // A pen hover can arrive between the two frames of the focus animation.
+  // Settle its geometry without changing whether focus was active.
+  ++zenAnimSeq;
+  clearTimeout(zenAnimTimer);
+  body.classList.add('ink-shifting');
+  clearZenStageInline();
+  clearMobileZenBarInline();
+  if(opening) {
+    inkReturn={key:currentInkKey(),page:page.scrollTop,stage:stage.scrollTop,
+      viewport:viewport.scrollTop,window:window.scrollY};
+  }
+  body.classList.toggle('ink-work',opening);
+  pane.hidden=false;
+  pane.toggleAttribute('inert',!opening);
+  if(opening)pane.removeAttribute('aria-hidden');
+  else pane.setAttribute('aria-hidden','true');
+
+  if(opening) {
+    viewport.scrollTop=inkReturn.viewport+inkReturn.stage+inkReturn.page+inkReturn.window;
+  } else {
+    const same=inkReturn?.key===currentInkKey();
+    viewport.scrollTop=same?inkReturn.viewport:0;
+    stage.scrollTop=same?inkReturn.stage:0;
+    page.scrollTop=same?inkReturn.page:0;
+    if(same && inkReturn.window)window.scrollTo(0,inkReturn.window);
+    inkReturn=null;
+  }
+
+  const motion=inkMotion={opening,animations:[]};
+  if(!animate || !isZenMorphAnimEnabled() || !pane.animate ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // Resolve the new layout before restoring normal CSS transitions.
+    void stage.offsetWidth;
+    finishInkMotion();
+    return;
+  }
+  const rect=pane.getBoundingClientRect();
+  const last=page.getBoundingClientRect();
+  const vertical=rect.top>0;
+  const offset=(x,y)=>'translate3d('+x+'px,'+y+'px,0)';
+  const zero=offset(0,0);
+  const outside=vertical?[0,rect.height]:[rect.width,0];
+  const start=previous?[previous.left-rect.left,previous.top-rect.top]:(opening?outside:[0,0]);
+  const end=opening?[0,0]:outside;
+  const duration=opening?420:360;
+  const play=(el,frames,ms=duration)=>{
+    const animation=el.animate(frames,{duration:ms,easing:'cubic-bezier(.24,.82,.25,1)',fill:'both'});
+    motion.animations.push(animation);
+    return animation;
+  };
+  const slide=play(pane,[{transform:offset(...start)},{transform:offset(...end)}]);
+  // Reveal the sheet inside the moving frame. Keep its world coordinates
+  // stationary even if the stylus touches down before the slide completes.
+  if(opening)play(inkEl('inkCanvas'),[{transform:offset(-start[0],-start[1])},{transform:zero}]);
+  // Translate the content from its prior origin. Bound the vertical travel
+  // when the user has already scrolled through several screens of text.
+  const dy=Math.max(-100,Math.min(100,first.top-last.top));
+  play(isDesktopZenWholeCard()?stage:viewport,[
+    {transform:offset(first.left-last.left,dy),opacity:.55},
+    {transform:zero,opacity:1}
+  ]);
+  const chrome=document.querySelectorAll('#deskSidebar,#deskInspector,#zenExitPill,#mainApp>:not(.stage-scroll)');
+  for(const el of chrome) {
+    if(!el.getClientRects().length || !Number(getComputedStyle(el).opacity))continue;
+    const frames=[{opacity:0},{opacity:getComputedStyle(el).opacity}];
+    play(el,opening?frames.reverse():frames,opening?200:duration);
+  }
+  slide.onfinish=slide.oncancel=()=>{if(inkMotion===motion)finishInkMotion();};
+}
+window.addEventListener('resize',finishInkMotion);
+
+function openHandwriting(fromPen=false) {
+  const key=currentInkKey();
+  if (!key || ink.key) return;
+  const pane=inkEl('penPane');
+  const previous=inkMotion && pane.getBoundingClientRect();
+  finishInkMotion();
+  ink.penOnly=fromPen;
+  ink.cooldown=false;
+  pane.innerHTML=`<div class="ink-top"><b id="inkTitle">草稿纸</b><span id="inkStatus" role="status"></span>
+    <button class="pill-btn" onclick="closeHandwriting()">收起手写</button></div>
+    <div class="ink-tools">
+      <button id="inkPen" onclick="penTool('pen')">书写</button><button id="inkEraser" onclick="penTool('erase')">橡皮</button>
+      <button id="inkMove" onclick="penTool('move')">移动</button>
+      <button onclick="penTool('undo')">撤销</button><button onclick="penTool('redo')">重做</button>
+      <button id="inkFinger" onclick="penTool('finger')"></button><button onclick="penTool('clear')">清空</button>
+      <button onclick="fitInk()">总览</button><button onclick="fitInk(true)">回原点</button><small id="inkZoom"></small>
+      <button id="inkAnalyze" onclick="recognizeHandwriting()">识别笔迹</button>
+    </div>
+    <div class="ink-paper"><canvas id="inkCanvas" width="1200" height="1560" aria-label="手写草稿纸"></canvas></div>
+    <small class="ink-guide">仅用笔时单指拖动 · 双指平移缩放 · 鼠标可右键拖动</small>
+    <div id="inkRecognition" hidden></div><small id="inkToast" role="status" hidden></small>`;
+  setInkSplit(true,true,previous);
+  penTool('pen');
+  attachInkHandlers(inkEl('inkCanvas'));
+  loadInk(key);
+}
+function closeHandwriting(animate=true) {
+  if(!ink.key)return;
+  finishInk();
+  closeInkPrompt();
+  ink.observer?.disconnect();
+  ink.resetGesture?.();
+  clearTimeout(ink.receiptTimer);
+  ink.cooldown=true;
+  ink.key='';ink.pending++;ink.ready=false;
+  setInkSplit(false,animate);
+}
+
+function refreshHandwriting() {
+  const key=currentInkKey();
+  if(ink.key && !key) {closeHandwriting(false);return;}
+  if(!key)return;
+  const host=document.querySelector('#stage .cet-weight-bar, #stage .card-top');
+  if(host && !host.querySelector('.ink-launch')) {
+    const btn=document.createElement('button');
+    btn.type='button';btn.className='pill-btn ink-launch';btn.textContent='✎ 手写';
+    btn.onclick=()=>openHandwriting(false);
+    host.append(btn);
+  }
+  if(ink.key && ink.key!==key) {
+    loadInk(key);
+    document.querySelector('.stage-scroll').scrollTop=0;
+  }
+}
+
+function detectActivePen(e) {
+  if (e.pointerType!=='pen'||!ink.auto||ink.key||ink.cooldown||Math.min(innerWidth,innerHeight)<520)return;
+  if(document.querySelector('.modal-bg.open')||!e.target.closest('#stage')||
+     e.target.closest('button,a,summary,input,select,textarea,[onclick],[role=button]'))return;
+  if(currentInkKey()) openHandwriting(true);
+}
+document.addEventListener('pointerover',detectActivePen,true);
+document.addEventListener('pointerdown',detectActivePen,true);
+
+let pendingInkPrompt=null;
+function closeInkPrompt(ok=false) {
+  const prompt=pendingInkPrompt;
+  if (!prompt)return;
+  pendingInkPrompt=null;
+  const dialog=inkEl('inkConsent');
+  const skip=dialog.querySelector('input').checked;
+  dialog.remove();
+  prompt({ok,skip});
+}
+
+async function authorizeInk(config,reading) {
+  if(config.inkSkip)return true;
+  const modal=document.createElement('div');
+  modal.id='inkConsent';modal.className='modal-bg open';
+  modal.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-label="确认识别笔迹">
+    <h3>识别笔迹</h3><p>将${reading?'':'当前题干和'}整张白板上的笔迹（含屏幕外）发送给 ${esc(config.name)} · ${esc(config.model)}。服务商可能按量收费。</p>
+    <label class="consent-choice"><input type="checkbox">使用此连接识别笔迹时不再提示</label>
+    <div class="course-actions"><button class="pill-btn" onclick="closeInkPrompt()">取消</button>
+    <button class="set-pill-btn solid" onclick="closeInkPrompt(true)">发送并识别</button></div></section>`;
+  document.body.append(modal);
+  modal.onclick=e=>{if(e.target===modal)closeInkPrompt();};
+  const {ok,skip}=await new Promise(resolve=>{pendingInkPrompt=resolve;});
+  if(!ok || activeModel!==config)return false;
+  if(skip)await setInkReminder(false);
+  return true;
+}
+
+function showInkReceipt(text) {
+  clearTimeout(ink.receiptTimer);
+  const el=inkEl('inkToast');
+  if(!el)return;
+  el.textContent=text;
+  el.hidden=false;
+  ink.receiptTimer=setTimeout(()=>{el.hidden=true;},3600);
+}
+
+function applyInkTopics(q, key, names) {
+  const p=state.quizProg[state.subject], entry=p?.concepts?.[key];
+  if(!entry || q!==queue[0] || key!==getTodayDateStr()+'/'+q.id) return false;
+  entry.typedUsed=entry.typedUsed??entry.used??[];
+  entry.inkUsed=topicNames(names);
+  entry.used=topicNames([...entry.typedUsed,...entry.inkUsed]);
+  entry.updatedAt=Date.now();
+  saveState();
+  refreshTopicReward(entry);
+  return true;
+}
+
+function showInkEditor(reading,q,key) {
+  const box=inkEl('inkRecognition');
+  if(!box || !ink.recognition)return;
+  const note=ink.recognition;
+  box.hidden=false;
+  box.innerHTML=`<details><summary>${reading?'英文转写结果':note.used.length?'已计入 '+note.used.length+' 个方法 · 查看或修正':'未识别到方法 · 点此补充'}</summary>
+    <label>转写结果<textarea rows="2"></textarea></label>
+    ${reading?'':'<label>实际使用的知识点（用顿号分隔）<input></label><button class="pill-btn"></button>'}
+    </details>`;
+  const area=box.querySelector('textarea');
+  area.value=note.text;
+  if(reading){box.querySelector('details').open=true;return;}
+  const field=box.querySelector('input'), submit=box.querySelector('button');
+  field.value=note.used.join('、');
+  submit.textContent=note.used.length?'经验已计入，有误请修改后点此更新':'补充方法并计入经验';
+  submit.onclick=()=>{
+    if(!applyInkTopics(q,key,field.value)) {inkStatus('题目已切换，请重新识别');return;}
+    note.used=topicNames(field.value);note.text=area.value;
+    persistInk(false);
+    showInkEditor(false,q,key);showInkReceipt('已更新知识点和经验，未重复计分');
+  };
+}
+
+async function recognizeHandwriting() {
+  if(!ink.lines.some(s=>!s.erase)) {inkStatus('请先写下内容');return;}
+  if (ink.busy)return;
+  const seq=ink.pending, revision=ink.revision;
+  const reading=isVocabSubject(), q=queue[0], key=solutionDraft?.key;
+  const prompt=reading?'把手写英文转成文本，不猜测看不清的内容。返回 JSON 对象 {"text":"识别结果"}。':
+    '转写笔迹，只列手写中实际用过的方法，算错也要保留。看不清则返回空数组，不根据题干猜测。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"]}。';
+  const result=inkEl('inkRecognition');
+  ink.busy=true;inkEl('inkAnalyze').disabled=true;
+  try {
+    const config=await requireAI();
+    if(seq!==ink.pending||revision!==ink.revision)return;
+    if(!await authorizeInk(config,reading)){inkStatus('已取消发送');return;}
+    if(seq!==ink.pending||revision!==ink.revision)return;
+    inkStatus('正在识别…');
+    showInkReceipt('正在向 '+config.name+' 发送整张白板笔迹，可能计费');
+    const content=await personalModel(prompt,reading?{}:{题干:q.stem,候选:questionTopics(q)},config,null,inkImage());
+    if(seq!==ink.pending)return;
+    if(revision!==ink.revision || ink.stroke) {inkStatus('笔迹已变化，请重新识别');return;}
+    if(!reading && !Array.isArray(content?.used)) throw new Error('未收到方法列表，请重试');
+    const text=String(content?.text||'');
+    let used=reading?[]:topicNames(content.used);
+    if(!reading && !used.length && text.trim()) used=solutionTopics(text,questionTopics(q));
+    if(!reading && !applyInkTopics(q,key,used)) throw new Error('题目已切换，本次未计分');
+    ink.recognition={text,used,key};
+    persistInk(false);
+    showInkEditor(reading,q,key);
+    showInkReceipt(reading?'转写完成':used.length?'已计入经验 · '+used.join('、'):'未识别到方法，可自行补充');
+  } catch(err) {
+    if(seq===ink.pending) {showInkReceipt(err.message);inkStatus('未完成识别');}
+  } finally {
+    if(seq===ink.pending) {ink.busy=false;inkEl('inkAnalyze').disabled=false;}
+  }
+}

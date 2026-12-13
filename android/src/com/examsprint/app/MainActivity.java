@@ -35,6 +35,14 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.security.KeyStore;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -147,6 +155,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         ws.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                // The native bridge belongs only to the packaged app.
+                return !"file:///android_asset/web/index.html".equals(url);
+            }
+
             private WebResourceResponse interceptLocalVisual(String url) {
                 if (url == null || !url.startsWith("https://local.dingdeck/word_scenes/")) return null;
                 try {
@@ -492,7 +506,48 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         super.onDestroy();
     }
 
+    private SecretKey profileKey(boolean create) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        String alias = "dingdeck.ai.profile.v1";
+        if (store.containsAlias(alias)) return (SecretKey)store.getKey(alias, null);
+        if (!create || Build.VERSION.SDK_INT < 23) return null;
+        KeyGenerator generator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build());
+        return generator.generateKey();
+    }
+
     public class AndroidBridge {
+        @JavascriptInterface
+        public boolean saveAIProfile(String json) {
+            android.content.SharedPreferences prefs = getSharedPreferences("local_ai", MODE_PRIVATE);
+            if (json == null || json.isEmpty()) return prefs.edit().clear().commit();
+            if (Build.VERSION.SDK_INT < 23) return false;
+            try {
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, profileKey(true));
+                byte[] data = cipher.doFinal(json.getBytes(StandardCharsets.UTF_8));
+                return prefs.edit().putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
+                        .putString("data", Base64.encodeToString(data, Base64.NO_WRAP)).commit();
+            } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public String loadAIProfile() {
+            if (Build.VERSION.SDK_INT < 23) return "";
+            android.content.SharedPreferences prefs = getSharedPreferences("local_ai", MODE_PRIVATE);
+            if (!prefs.contains("data")) return "";
+            try {
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                byte[] iv = Base64.decode(prefs.getString("iv", ""), Base64.NO_WRAP);
+                cipher.init(Cipher.DECRYPT_MODE, profileKey(false), new GCMParameterSpec(128, iv));
+                return new String(cipher.doFinal(Base64.decode(prefs.getString("data", ""), Base64.NO_WRAP)), StandardCharsets.UTF_8);
+            } catch (Exception e) { return ""; }
+        }
+
         @JavascriptInterface
         public String readData(String subjectId) {
             if (subjectId == null) return "";
@@ -641,6 +696,38 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 }
             } catch (Exception ignored) {
             }
+        }
+
+        @JavascriptInterface
+        public void openAIKeys(final String provider) {
+            if (provider == null) return;
+            final String target;
+            switch (provider) {
+                case "deepseek": target = "https://platform.deepseek.com/api_keys"; break;
+                case "qwen": target = "https://bailian.console.aliyun.com/"; break;
+                case "kimi": target = "https://platform.kimi.com/console/api-keys"; break;
+                case "glm": target = "https://open.bigmodel.cn/usercenter/apikeys"; break;
+                case "doubao": target = "https://console.volcengine.com/ark/region:cn-beijing/apiKey"; break;
+                case "openai": target = "https://platform.openai.com/api-keys"; break;
+                case "claude": target = "https://platform.claude.com/settings/keys"; break;
+                case "gemini": target = "https://aistudio.google.com/apikey"; break;
+                case "grok": target = "https://console.x.ai/"; break;
+                case "mistral": target = "https://console.mistral.ai/api-keys/"; break;
+                case "groq": target = "https://console.groq.com/keys"; break;
+                case "silicon": target = "https://cloud.siliconflow.cn/account/ak"; break;
+                case "openrouter": target = "https://openrouter.ai/settings/keys"; break;
+                default: return;
+            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(MainActivity.this, "请在浏览器打开 " + target, Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
         }
 
         @JavascriptInterface
