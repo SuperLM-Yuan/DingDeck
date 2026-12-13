@@ -244,14 +244,15 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
 function readingPool() {
   const sid = state.subject, data = DATA_CACHE[sid], prog = state.vocabProg[sid];
   const { tab, filtered } = getVocabFiltered(data);
-  const free = prog.schedule.mode === 'free';
+  const free = !prog.schedule.enrolled || prog.schedule.mode === 'free';
   const cur = prog.plan.lastActiveDay, today = prog.plan.days[cur];
   const ids = free ? Object.values(prog.journal).filter(e => e.day === cur && !e.deleted).map(e => e.uid)
     : tab.dayNum ? [...tab.newIds, ...tab.revIds] : filtered.map(x => x.uid);
   const map = getVocabMapByUid(data);
   const items = [...new Set(ids)].filter(id => map.has(id)).map(uid => ({ ...map.get(uid), uid }));
   const key = free ? 'free/' + getTodayDateStr() : 'strict/' + tab.id;
-  const threshold = free ? Math.min(30, Math.max(1, today.newTarget + today.revTarget)) : 1;
+  const threshold = free ? Math.min(30, Math.max(1, prog.schedule.enrolled ?
+    today.newTarget+today.revTarget : today.newIds.length+today.revIds.length)) : 1;
   return { data, prog, key, items, threshold, title: free ? '今日所学' : tab.title };
 }
 

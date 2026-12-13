@@ -1,5 +1,6 @@
 function planTitle(tab, meta) {
-  if (meta.strict && tab.isFuture) return '今日计划 · 提前刷 Day ' + tab.dayNum;
+  if (tab.passive) return '今日记录';
+  if (meta.strict && tab.isFuture) return '今日计划 · 提前刷 Day ' + tab.displayDay;
   const offset = tab.dayNum - meta.curDayNum;
   return !offset ? '今日计划' : Math.abs(offset) + (offset < 0 ? ' 天前计划' : ' 天后计划');
 }
@@ -13,6 +14,12 @@ function showPlanProgress(tab, meta) {
   bar.style.background = '';
   if (!tab?.metrics) return;
   const m = tab.progress;
+  if (tab.passive) {
+    document.getElementById('progLabel').textContent='今日记录';
+    document.getElementById('progNums').textContent='已学 '+m.totalDone+' 项 · 复习 '+m.revDone+' · 新学 '+m.newDone;
+    bar.style.width='0%';
+    return;
+  }
   document.getElementById('progLabel').textContent = planTitle(tab, meta);
   document.getElementById('progNums').textContent = m.totalDone + ' / ' + m.totalTarget;
   bar.style.width = Math.min(100, 100 * m.ratio) + '%';
@@ -20,7 +27,7 @@ function showPlanProgress(tab, meta) {
 }
 
 function dayToggleClass(tab) {
-  if (!tab.progress) return '';
+  if (!tab.progress || tab.passive) return '';
   return 'day-status-' + (tab.progress.ratio >= 1 ? 'done' : tab.progress.ratio >= .5 ? 'mid' : 'low');
 }
 
@@ -29,11 +36,34 @@ function dayBadge(tab) {
     (tab.makeup ? '<span class="makeup-tag">补</span>' : '');
 }
 
+function toggleDayDrawer() {
+  if (checkStudyDate()) return;
+  dayDrawerOpen = !dayDrawerOpen;
+  playSfx('flip');
+  if (isVocabSubject()) renderVocabToolbar(DATA_CACHE[state.subject]);
+  else renderCurrentSubject();
+}
+
+function beginStudyAnswer() {
+  // Some answers update the existing card in place (especially a wrong
+  // four-choice answer). Collapse the visible drawer even without a render.
+  if (dayDrawerOpen) {
+    dayDrawerOpen = false;
+    const bar = document.getElementById('subToolbar');
+    bar.querySelector('.day-drawer')?.remove();
+    const button = bar.querySelector('.day-toggle-btn');
+    button?.classList.remove('open');
+    button?.setAttribute('aria-expanded','false');
+  }
+  triggerDesktopZenIfEnabled();
+}
+
 function selectStudyDay(id) {
+  if (checkStudyDate()) return;
   flushPendingVocabCommit();
   const sid = state.subject, data = DATA_CACHE[sid], p = studyProgress(sid, data);
   const ui = studyUI(sid, data);
-  const keep = p.schedule.mode === 'free' && /^d\d+$/.test(id) && /^d\d+$/.test(ui.day) &&
+  const keep = (!p.schedule.enrolled || p.schedule.mode === 'free') && /^d\d+$/.test(id) && /^d\d+$/.test(ui.day) &&
     (!data.questions || ui.view === 'plan');
   ui.day = id;
   if (data.questions) ui.view = 'plan';
@@ -43,10 +73,10 @@ function selectStudyDay(id) {
     listSearch = '';
     if (ui.mode === 'reading') ui.mode = 'card';
   }
-  dayDrawerOpen = false;
   saveState();
   // Switching a free label must not even reshuffle a partially answered card.
-  if (keep) renderCurrentSubject();
+  if (keep && !data.questions) renderVocabToolbar(data);
+  else if (keep) renderCurrentSubject();
   else rebuildCurrentQueue(false);
 }
 
@@ -74,7 +104,7 @@ function archiveHtml(tab, meta, quiz) {
       `<div class="day-archive-stat"><b>${a}/${b}</b><span>${label}</span></div>`).join('')}</div>
     <p class="day-archive-note">${info}</p>
     <div class="day-archive-actions">
-      <button class="primary-btn" onclick="selectStudyDay('d${meta.curDayNum}')">前往今日 Day ${meta.curDayNum} →</button>
+      <button class="primary-btn" onclick="selectStudyDay('d${meta.curDayNum}')">前往今日 Day ${meta.displayDay} →</button>
       <button class="pill-btn" onclick="openRecords()">查看战绩</button>
       ${quiz ? '' : '<button class="pill-btn" onclick="state.vocabUI[state.subject].mode=\'list\';renderCurrentSubject()">查看当日词表</button>'}
     </div></div>`;
@@ -89,11 +119,12 @@ function quizStudyContext(data) {
 
 function quizDayButtons(data, desktop) {
   const { tab, tabs, planMeta } = quizStudyContext(data);
+  if (planMeta.passive) return desktop ? '' : '<button class="pill-btn plan-invite" onclick="openSettings()">＋ 加入学习计划</button>';
   const name = desktop ? 'sb-plan-item' : 'day-pill';
   const banner = planMeta.overdueCount ? `<div class="day-rollover-note">原计划 ${planMeta.baseDays} 天 · 已顺延 +${planMeta.overdueCount} 天</div>` : '';
   const buttons = tabs.map(t => `<button class="${name} day-status-${t.status} ${t===tab?'active':''}" onclick="selectStudyDay('${t.id}')"><span class="day-pill-head">${t.title}${dayBadge(t)}</span><small>${t.sub}</small></button>`).join('');
   if (desktop) return banner + buttons;
-  return `<button class="day-toggle-btn ${dayToggleClass(tab)}" onclick="dayDrawerOpen=!dayDrawerOpen;renderCurrentSubject()">${tab.title} · ${tab.detailLabel}${dayBadge(tab)} ▾</button>
+  return `<button class="day-toggle-btn ${dayToggleClass(tab)} ${dayDrawerOpen?'open':''}" aria-expanded="${dayDrawerOpen}" onclick="toggleDayDrawer()">${tab.title} · ${tab.detailLabel}${dayBadge(tab)} <span class="arrow">▾</span></button>
     ${dayDrawerOpen ? '<div class="day-drawer">' + banner + '<div class="scroll-row">' + buttons + '</div></div>' : ''}`;
 }
 
@@ -105,43 +136,80 @@ function showScheduleSettings() {
   document.getElementById('scheduleName').textContent = data.name;
   document.getElementById('scheduleMode').value = p.schedule.mode;
   document.getElementById('makeupMark').checked = p.schedule.showMakeup !== false;
-  updateScheduleForm();
+  document.getElementById('scheduleMember').checked=!!p.schedule.enrolled;
+  document.getElementById('morePlans').open=false;
+  document.getElementById('otherPlans').innerHTML=getAllSubjects().filter(x=>x.id!==state.subject).map(x=>
+    `<label><input type="checkbox" value="${esc(x.id)}" ${inStudyPlan(x.id)?'checked':''} onchange="updatePlanHint()">${esc(x.label)}</label>`).join('');
+  updateScheduleForm(false);
 }
 
-function updateScheduleForm() {
+function updatePlanHint() {
+  const current=document.getElementById('scheduleMember').checked;
+  const total=document.querySelectorAll('#otherPlans input:checked').length+Number(current);
+  document.getElementById('planCount').textContent='已选 '+total+' 个';
+  const el=document.getElementById('scheduleHint');
+  el.textContent=current?el.dataset.hint:'本库只记录实际学习量，不锁定、不顺延。勾选上方开关并保存即可开始计划。';
+}
+function enableThisPlan() {
+  document.getElementById('scheduleMember').checked=true;
+  updatePlanHint();
+}
+
+function updateScheduleForm(enroll=true) {
   const data = DATA_CACHE[state.subject], p = studyProgress(state.subject, data);
   const strict = document.getElementById('scheduleMode').value === 'strict';
   const input = document.getElementById('scheduleValue');
   document.getElementById('scheduleUnit').textContent = strict ? '几天刷完（含今天）' : '每日总量（复习 + 新学）';
-  input.value = strict ? '' : p.schedule.daily;
+  input.value = strict ? (p.schedule.enrolled?'':p.schedule.duration||'') : p.schedule.daily;
   input.placeholder = strict ? '输入天数' : '1–1000';
   const left = studyIds(data).filter(id => !p.srs[id]?.firstDay).length;
-  document.getElementById('scheduleHint').textContent = strict ?
+  document.getElementById('scheduleHint').dataset.hint = strict ?
     '还剩 ' + left + ' 个未学，按天分摊，另加到期复习。过去只读，未来可提前刷。' +
-    (p.schedule.mode === 'strict' ? ' 当前排至 Day ' + p.schedule.end + '，留空保留原计划。' : '') :
+    (p.schedule.mode === 'strict' && p.schedule.enrolled ? ' 当前排至 Day ' + (p.schedule.end-(p.schedule.since||1)+1) + '，留空保留原计划。' : '') :
     '切换 Day 不换卡。补刷或提前刷同时计入今天和所选 Day，实际学习量只统计一次。';
+  if (enroll) enableThisPlan(); else updatePlanHint();
 }
 
-function saveScheduleForm() {
+async function saveScheduleForm() {
   flushPendingVocabCommit();
   const sid = state.subject, data = DATA_CACHE[sid], ui = studyUI(sid, data);
   const p = studyProgress(sid, data), cfg = p.schedule;
   const mode = document.getElementById('scheduleMode').value;
   const input = document.getElementById('scheduleValue');
-  const changed = mode !== cfg.mode || (mode === 'strict' ? !!input.value : Number(input.value) !== cfg.daily);
-  if (changed && !setStudyMode(sid, data, mode, Number(input.value))) {
+  const enabled=document.getElementById('scheduleMember').checked;
+  const changed=enabled!==cfg.enrolled || (enabled && (mode!==cfg.mode ||
+    (mode==='strict' ? !!input.value : Number(input.value)!==cfg.daily)));
+  const value=Number(input.value);
+  if (enabled && changed && (!Number.isInteger(value) || value<1 || value>1000)) {
     input.focus();
     return alert('请输入 1 到 1000 的整数' + (mode === 'strict' ? '天数' : '学习量'));
+  }
+  const changes=[...document.querySelectorAll('#otherPlans input')].filter(x=>x.checked!==inStudyPlan(x.value));
+  if (changes.length) {
+    const button=document.querySelector('#scheduleForm button');
+    button.disabled=true;
+    try {
+      const decks=await Promise.all(changes.map(x=>loadSubjectData(x.value)));
+      if(state.subject!==sid || !document.getElementById('settingsModal').classList.contains('open'))return;
+      changes.forEach((x,i)=>setPlanMembership(x.value,decks[i],x.checked));
+    } catch(e) {alert('读取学科失败，请重试。'+e.message);return;}
+    finally {button.disabled=false;}
+  }
+  if(changed) {
+    if(enabled)setStudyMode(sid,data,mode,value);
+    else setPlanMembership(sid,data,false);
   }
   cfg.showMakeup = document.getElementById('makeupMark').checked;
   cfg.prefAt = Date.now();
   if (changed) {
-    if (mode === 'strict' || !/^d\d+$/.test(ui.day)) ui.day = 'd' + p.plan.lastActiveDay;
+    if (!enabled || mode === 'strict' || Number(ui.day?.slice(1))<(cfg.since||1) || !/^d\d+$/.test(ui.day)) ui.day = 'd' + p.plan.lastActiveDay;
     ui.sub = 'all';
     if (data.questions) ui.view = 'plan';
     else ui.mode = 'card';
     dayDrawerOpen = true;
   }
+  buildBottomCarousel();
+  updateBottomCarouselActive(true,true);
   saveState();
   closeSettings();
   if (changed) rebuildCurrentQueue(false);

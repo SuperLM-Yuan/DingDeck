@@ -256,7 +256,7 @@ function applyRemoteStateSafely(remoteState) {
       const cur = state.quizProg[sid] || { done: {}, wrong: {}, srs: {}, startDate: "" };
       const done = Object.assign({}, cur.done || {}, inc.done || {});
       const wrong = Object.assign({}, cur.wrong || {}, inc.wrong || {});
-      Object.keys(done).forEach(k => { if (inc.done && inc.done[k] && !(inc.wrong && inc.wrong[k])) delete wrong[k]; });
+      // A correct retry keeps the original mistake available for review.
       const srs = Object.assign({}, cur.srs || {});
       Object.keys(inc.srs || {}).forEach(qid => {
         const a = srs[qid], b = (inc.srs || {})[qid];

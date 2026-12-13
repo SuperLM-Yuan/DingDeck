@@ -12,6 +12,37 @@ function studyUI(sid, data) {
   return (data.questions ? state.quizUI : state.vocabUI)[sid];
 }
 
+// Graded Day labels start with explicit enrollment. The internal calendar keeps
+// its original origin so existing due dates and study evidence remain valid.
+function inStudyPlan(sid) {
+  return !!(state.quizProg?.[sid]?.schedule?.enrolled || state.vocabProg?.[sid]?.schedule?.enrolled);
+}
+
+function planDayLabel(p,day) {
+  const start=p.schedule?.since || 1;
+  return p.schedule?.enrolled && day>=start ? day-start+1 : null;
+}
+
+function setPlanMembership(sid,data,enabled) {
+  const plan=ensureStudyPlan(sid,data), p=studyProgress(sid,data), cfg=p.schedule;
+  if(enabled===cfg.enrolled)return;
+  if(enabled) {
+    const duration=cfg.duration || Math.max(1,(cfg.end||1)-(cfg.from||1)+1);
+    setStudyMode(sid,data,cfg.mode,cfg.mode==='strict'?duration:cfg.daily);
+  } else {
+    cfg.enrolled=false;
+    cfg.lastTag=0;
+    cfg.updatedAt=Math.max(Date.now(),cfg.updatedAt+1);
+    ensureStudyPlan(sid,data);
+  }
+  const ui=studyUI(sid,data);
+  ui.day='d'+plan.lastActiveDay;
+  ui.sub='all';
+  if(data.questions)ui.view='plan';
+}
+
+const VOCAB_PRACTICE_BATCH = 200;
+
 function ensureStudyPlan(sid, data) {
   const p = studyProgress(sid, data);
   const today = getTodayDateStr();
@@ -30,6 +61,7 @@ function ensureStudyPlan(sid, data) {
   if (!p.plan) p.plan = { startDate: p.startDate || today, lastActiveDay: 0, days: {} };
   const plan = p.plan, cfg = p.schedule;
   const cur = getCurrentPlanDayNum(plan);
+  if (cfg.enrolled===undefined) cfg.enrolled=false;
   if (!p.journal) {
     p.journal = {};
     // Older archives only have the calendar date. Never invent a time.
@@ -42,35 +74,43 @@ function ensureStudyPlan(sid, data) {
       }
     }
   }
-  if (plan.lastActiveDay !== cur || !plan.days[cur] || plan.days[cur].revision !== cfg.updatedAt) {
+  if (plan.lastActiveDay !== cur || !plan.days[cur] || plan.days[cur].revision !== cfg.updatedAt || plan.days[cur].tracking !== cfg.enrolled) {
     const ids = studyIds(data);
     const unlearned = ids.filter(id => !p.srs[id]?.firstDay);
     const valid = new Set(ids);
-    const start = Math.min(plan.lastActiveDay || 1, cur);
+    const start = cfg.enrolled ? Math.max(cfg.since||1,Math.min(plan.lastActiveDay||1,cur)) : cur;
     for (let d = start; d <= cur; d++) {
       const prior = plan.days[d];
       if (prior && d < cur) continue;
       const due = computeDueReviewIdsForDay(p, valid, d);
       const newDone = prior?.newDone || {}, revDone = prior?.revDone || {};
       const n = Object.keys(newDone), r = Object.keys(revDone);
+      if(!cfg.enrolled) {
+        // Unscheduled study has no target. Include every due item, then a
+        // manageable batch of fresh material. No missed days are created.
+        plan.days[d]={dayNum:d,date:addDaysYmd(plan.startDate,d-1),newDone,revDone,
+          newIds:n.concat(unlearned.slice(0,data.questions?50:VOCAB_PRACTICE_BATCH)),revIds:r.concat(due),
+          newTarget:0,revTarget:0,tracking:false,revision:cfg.updatedAt};
+        continue;
+      }
       const strict = cfg.mode === 'strict';
       const budget = Math.max(0, cfg.daily - n.length - r.length);
       // Reserve space for new material even with a large review backlog.
-      const revIds = r.concat(strict ? due : due.slice(0, unlearned.length ? Math.floor(budget / 2) : budget));
+      const revIds = r.concat(strict ? due : due.slice(0, unlearned.length ? Math.ceil(budget / 2) : budget));
       let count = strict ? strictQuota(cfg, d) : Math.max(0, cfg.daily - n.length - revIds.length);
       if (strict && cfg.from !== d) count = Math.max(0, count - n.length);
       const newIds = n.concat(unlearned.slice(0, count));
       const date = addDaysYmd(plan.startDate, d - 1);
       plan.days[d] = { dayNum: d, date, newIds, revIds, newDone, revDone,
-        newTarget: newIds.length, revTarget: revIds.length, revision: cfg.updatedAt };
-      if (prior?.revision == null && prior && !cfg.updatedAt) plan.days[d] = { ...prior, revision: 0 };
+        newTarget: newIds.length, revTarget: revIds.length, tracking:true, revision: cfg.updatedAt };
+      if (prior?.revision == null && prior && !cfg.updatedAt) plan.days[d] = { ...prior, tracking:true, revision: 0 };
     }
     plan.lastActiveDay = cur;
     plan.dailyStep = cfg.mode === 'strict' ? cfg.step : cfg.daily;
-    plan.baseDays = cfg.mode === 'strict' ? cfg.end : Math.max(1, Math.ceil(ids.length / cfg.daily));
-    cacheStudyForecast(p, ids);
+    plan.baseDays = cfg.mode === 'strict' ? cfg.end : (cfg.since || 1) - 1 + Math.max(1, Math.ceil(ids.length / cfg.daily));
+    cacheStudyForecast(p, ids, data);
   }
-  if (!plan.forecast) cacheStudyForecast(p, studyIds(data));
+  if (!plan.forecast) cacheStudyForecast(p, studyIds(data), data);
   return plan;
 }
 
@@ -83,15 +123,15 @@ function strictQuota(cfg, d) {
 
 // Forecast only. Project successful recalls to estimate review loads. Replace
 // these projections with actual due dates on rollover, never write to SRS.
-function cacheStudyForecast(p, ids) {
-  const forecast = forecastStudyDays(p, ids);
+function cacheStudyForecast(p, ids, data) {
+  const forecast = p.schedule.enrolled || !data.questions ? forecastStudyDays(p, ids) : {};
   Object.defineProperty(p.plan, 'forecast', { configurable: true, writable: true, value: forecast });
   return forecast;
 }
 
 function forecastStudyDays(p, ids) {
   const plan = p.plan, cfg = p.schedule, cur = plan.lastActiveDay;
-  const current = plan.days[cur], strict = cfg.mode === 'strict';
+  const current = plan.days[cur], passive = !cfg.enrolled, strict = !passive && cfg.mode === 'strict';
   const reserved = new Set([...current.newIds, ...current.revIds]);
   const pending = ids.filter(id => !reserved.has(id) && (!p.srs[id]?.firstDay || p.srs[id].firstDay === cur));
   const buckets = new Map();
@@ -110,11 +150,11 @@ function forecastStudyDays(p, ids) {
   }
   const out = {};
   let index = 0, waiting = [];
-  const end = strict ? cfg.end : Math.max(plan.baseDays, cfg.lastTag || 0);
+  const end = passive ? cur : strict ? cfg.end : Math.max(plan.baseDays, cfg.lastTag || 0);
   for (let d = cur + 1; index < pending.length || d <= end; d++) {
     waiting = waiting.concat(buckets.get(d) || []);
-    const reviews = waiting.splice(0, strict ? waiting.length : index < pending.length ? Math.floor(cfg.daily / 2) : cfg.daily);
-    const count = strict ? strictQuota(cfg, d) : cfg.daily - reviews.length;
+    const reviews = waiting.splice(0, strict || passive ? waiting.length : index < pending.length ? Math.floor(cfg.daily / 2) : cfg.daily);
+    const count = passive ? VOCAB_PRACTICE_BATCH : strict ? strictQuota(cfg, d) : cfg.daily - reviews.length;
     const newIds = pending.slice(index, index + count);
     index += newIds.length;
     const revIds = reviews.map(([id]) => id);
@@ -132,7 +172,9 @@ function setStudyMode(sid, data, mode, value) {
   const plan = ensureStudyPlan(sid, data), p = studyProgress(sid, data);
   const cfg = p.schedule, cur = plan.lastActiveDay;
   if (!Number.isInteger(value) || value < 1 || value > 1000) return false;
+  if (!cfg.enrolled) { cfg.enrolled=true; cfg.since=cur; cfg.lastTag=0; }
   if (mode === 'strict') {
+    cfg.duration=value;
     const remaining = studyIds(data).filter(id => !p.srs[id]?.firstDay).length;
     Object.assign(cfg, { from: cur, end: cur + value - 1, remaining, step: Math.max(1, Math.ceil(remaining / value)) });
   } else {
@@ -148,10 +190,11 @@ function recordStudyEvent(p, uid, selected, kind, stamp) {
   const plan = p.plan, day = stamp?.day || plan.lastActiveDay, rec = plan.days[day];
   const date = rec.date || addDaysYmd(plan.startDate, day - 1), key = date + '/' + uid;
   if (p.journal[key] && !p.journal[key].deleted) return null;
-  const tag = selected || day;
-  const event = { uid, date, day, kind, at: stamp?.at ?? Date.now() };
+  const tag = p.schedule.enrolled ? (selected || day) : day;
+  const event = { uid, date, day, kind, at: stamp?.at ?? Date.now(), planNumber:planDayLabel(p,day) };
   if (tag !== day) {
     event.group = tag;
+    event.groupNumber=planDayLabel(p,tag);
     const targetDay = plan.days[tag] || plan.forecast?.[tag];
     if ((p.schedule.mode === 'free' || tag < day) && targetDay &&
         completionMetrics(targetDay, studyCredits(p)[tag]).ratio < 1) {
@@ -191,6 +234,14 @@ function studyDayTabs(sid, data) {
   const strict = p.schedule.mode === 'strict', cur = plan.lastActiveDay;
   const credits = studyCredits(p), tabs = [];
   const today = plan.days[cur];
+  if (!p.schedule.enrolled) {
+    const m=completionMetrics(today);
+    const detailLabel='今日复'+m.revDone+'+新'+m.newDone;
+    const tab={id:'d'+cur,dayNum:cur,isToday:true,passive:true,status:'neutral',metrics:m,progress:m,
+      newIds:today.newIds,revIds:today.revIds,sub:detailLabel,detailLabel,title:data.questions?'刷题':'刷词'};
+    return {tabs:[tab],planMeta:{strict:false,passive:true,curDayNum:cur,overdueCount:0,startDate:plan.startDate}};
+  }
+  const first=p.schedule.since||1;
   const todayProgress = completionMetrics(today, credits[cur]);
   const forecast = plan.forecast;
   let totalDays = cur + Object.keys(forecast).length;
@@ -207,7 +258,7 @@ function studyDayTabs(sid, data) {
     const selected = Number(studyUI(sid,data).day?.slice(1)) || 0;
     totalDays = Math.min(totalDays, Math.max(plan.baseDays, cur, projected, selected));
   }
-  for (let d = 1; d <= totalDays; d++) {
+  for (let d = first; d <= totalDays; d++) {
     const rec = plan.days[d] || forecast[d];
     if (!rec) continue;
     const past = d < cur, future = d > cur;
@@ -219,7 +270,7 @@ function studyDayTabs(sid, data) {
       m.ratio >= 1 ? 'done' : m.ratio >= 0.5 ? 'mid' : 'low';
     const word = extra ? '延' : '新';
     tabs.push({
-      id: 'd' + d, title: 'Day ' + d, dayNum: d, status, metrics: m, progress,
+      id: 'd' + d, title: 'Day ' + (d-first+1), dayNum: d, displayDay:d-first+1, status, metrics: m, progress,
       isPast: past, isFuture: future, isToday: d === cur, isOverdueDay: extra,
       locked: strict && past && !window.DingDeckCapabilities.canMakeupPastDay(sid, d),
       makeup: p.schedule.showMakeup !== false && credits[d]?.makeup && status === 'done',
@@ -228,12 +279,29 @@ function studyDayTabs(sid, data) {
       detailLabel: '复' + progress.revDone + '/' + progress.revTarget + '+' + word + progress.newDone + '/' + progress.newTarget,
     });
   }
-  return { tabs, planMeta: { strict, curDayNum: cur, baseDays: plan.baseDays, totalDays,
+  return { tabs, planMeta: { strict, curDayNum:cur, displayDay:cur-first+1, baseDays:plan.baseDays-first+1, totalDays:totalDays-first+1,
     startDate: plan.startDate, overdueCount: tabs.filter(t => t.isOverdueDay).length } };
 }
 
 function buildDynamicVocabDayTabs(sid, data) {
   const built = studyDayTabs(sid, data), list = built.tabs;
+  // The unplanned ledger still has one real queue. Browse past counts and
+  // projected batches without creating targets, credits or missed days.
+  if (built.planMeta.passive) {
+    const plan = state.vocabProg[sid].plan;
+    const today = list.pop(), cur = today.dayNum;
+    built.planMeta.displayDay = cur;
+    const last = cur + Object.keys(plan.forecast).length;
+    for (let d = 1; d <= last; d++) {
+      const rec = plan.days[d] || plan.forecast[d];
+      const past = d < cur;
+      const m = past ? completionMetrics(rec || {}) : null;
+      const rev = past ? m.revDone : rec.revIds.length;
+      const fresh = past ? m.newDone : rec.newIds.length;
+      list.push({ ...today, id:'d'+d, dayNum:d, displayDay:d, title:'Day '+d,
+        isToday:d===cur, isPast:past, isFuture:d>cur, sub:'复'+rev+'+新'+fresh });
+    }
+  }
   const wrong = Object.keys(state.vocabProg[sid].wrong).length;
   list.push({ id: 'final', title: '总复习', sub: '错词+已学', isFinalReview: true });
   list.push({ id: 'all', title: '全量降序', sub: data.vocab.length + '词', isAll: true });
@@ -247,7 +315,8 @@ function applyDailyFirstOpenBehavior(sid, data, continuing = false) {
   const today = getTodayDateStr();
   if (ui.openDate === today) return false;
   ui.openDate = today;
-  ui.day = 'd' + (continuing ? plan.lastActiveDay : Math.max(1, plan.lastActiveDay - 1));
+  const cfg=studyProgress(sid,data).schedule;
+  ui.day = 'd' + (continuing || !cfg.enrolled ? plan.lastActiveDay : Math.max(cfg.since||1,plan.lastActiveDay - 1));
   ui.sub = 'all';
   if (data.questions) ui.view = 'plan';
   else ui.mode = 'card';

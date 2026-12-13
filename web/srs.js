@@ -240,6 +240,10 @@ function ensureQuizSrsState(sid) {
   if (!prog.done) prog.done = {};
   if (!prog.wrong) prog.wrong = {};
   if (!prog.srs || typeof prog.srs !== "object") prog.srs = {};
+  if (!prog.mistakeHistoryReady) {
+    for (const [id,item] of Object.entries(prog.srs)) if(item?.lapses>0)prog.wrong[id]=1;
+    prog.mistakeHistoryReady=true;
+  }
   if (!prog.startDate) {
     prog.startDate = getTodayDateStr();
     const now = Date.now();

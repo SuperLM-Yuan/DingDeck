@@ -154,11 +154,8 @@ def smart_merge_states(server_st: dict, client_st: dict) -> dict:
         cur_q = dict(qp_out.get(sid) or {"done": {}, "wrong": {}})
         d_map = dict(cur_q.get("done") or {})
         d_map.update(inc_q.get("done") or {})
-        w_map = dict(inc_q.get("wrong") or {}) if client_newer else dict(cur_q.get("wrong") or {})
-        other_w = (cur_q.get("wrong") or {}) if client_newer else (inc_q.get("wrong") or {})
-        for k, v in other_w.items():
-            if k not in d_map:
-                w_map[k] = v
+        # Wrong-question membership is historical and survives later success.
+        w_map = {**(cur_q.get("wrong") or {}), **(inc_q.get("wrong") or {})}
         q_srs = dict(cur_q.get("srs") or {}) if isinstance(cur_q.get("srs"), dict) else {}
         for qid, rec in (inc_q.get("srs") or {}).items():
             if not isinstance(rec, dict):

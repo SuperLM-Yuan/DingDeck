@@ -1,0 +1,94 @@
+.book-summary,.course-unit,.course-page,.course-numbers>div {
+  background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:14px; padding:14px;
+}
+.book-summary { margin:10px 0; line-height:1.6 }
+.book-summary .bar,.course-unit .bar { margin:8px 0 }
+.book-summary span,.book-summary small,.course-page small,#bookCheck small { color:var(--muted); font-size:12px }
+.book-summary small { display:block }
+.book-summary p,.book-warning { color:var(--orange) }
+.source-passage,.book-gaps { white-space:pre-wrap; line-height:1.7; overflow-wrap:anywhere; user-select:text }
+.course-page { font-size:14px; width:100%; padding:clamp(12px,2vw,22px); line-height:1.6; overflow-wrap:anywhere }
+.course-heading,.course-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 12px }
+.course-heading { justify-content:space-between }
+.course-heading h2 { margin:0; font-size:21px }
+.course-actions { margin:12px 0 0 }
+.course-actions button:disabled { opacity:.6 }
+.course-numbers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px }
+.course-numbers>div { background:var(--hint-bg); text-align:center; font-size:12px; padding:10px 3px; color:var(--muted) }
+.course-numbers b { display:block; color:var(--primary); font-size:clamp(16px,2vw,23px); font-variant-numeric:tabular-nums }
+.course-page>p,.course-unit p,#bookCheck p { color:var(--muted); margin:6px 0; font-size:13px }
+.course-unit { margin-top:14px }
+.course-unit strong { font-size:15px }
+.book-gaps { max-height:320px; overflow:auto; margin-top:10px }
+#bookCheck .modal { max-width:660px; overflow-wrap:anywhere }
+.check-stem { font-size:19px; font-weight:700; margin:24px 0; line-height:1.7 }
+#bookCheck .lesson-answer { margin-bottom:16px }
+@media(max-width:480px) {
+  .header .brand { min-width:0; flex:1 }
+  .header .brand>div { min-width:0; overflow:hidden }
+  .header .brand-title { font-size:13px }
+  .hdr-actions .pill-btn { padding:5px 6px; font-size:11px }
+  .hdr-actions { gap:3px }
+  .course-numbers>div { font-size:11px }
+  .course-actions { gap:6px }
+}
+@media(max-width:359px) {
+  .header .brand-img { width:27px; height:27px }
+  .header .brand-sub { display:none }
+}
+
+/* Keep the original interactive question mounted while the paper is open. */
+.ink-launch { font-size:12px; padding:5px 9px; color:var(--primary); white-space:nowrap }
+#penPane[hidden],#inkRecognition[hidden],body.ink-work .ink-launch { display:none!important }
+body.ink-work, #penPane { --ink-test-width:38vw; --ink-test-height:100vh }
+body.ink-work { overflow:hidden }
+/* Keep the underlying layout (including focus mode) intact during the split. */
+body.ink-work:not(.ink-shifting) :is(#deskSidebar,#deskInspector,#zenExitPill),
+body.ink-work:not(.ink-shifting) #mainApp>:not(.stage-scroll) { visibility:hidden!important }
+body.ink-work #mainApp .stage-scroll {
+  position:fixed; top:0; left:0; z-index:30; width:var(--ink-test-width); height:var(--ink-test-height);
+  overflow-y:auto!important; overscroll-behavior:contain; padding:10px!important;
+  min-height:0; max-width:none; display:block; background:var(--bg)
+}
+body.ink-work #stage {
+  position:relative!important; inset:auto; height:auto; margin:0; width:100%; min-width:0;
+  max-width:none; padding:0; overflow:visible; display:flex; flex-direction:column; transition:none; will-change:auto
+}
+body.ink-shifting :is(#stage,#stage>.card,#stage .act-btn,#stage .dock,#stage .q-opt,.stage-scroll) { transition:none!important }
+body.ink-shifting.ink-work :is(#deskSidebar,#deskInspector,#zenExitPill),
+body.ink-shifting.ink-work #mainApp>:not(.stage-scroll), #penPane[aria-hidden="true"] { pointer-events:none!important }
+body.ink-work #stage>.card,body.ink-work #stage>.cet-paper { min-width:0; width:100%; padding:14px!important; overflow-wrap:anywhere; min-height:0 }
+body.ink-work #stage .dock { position:static; width:100%; flex-shrink:0; gap:6px; margin-top:10px }
+body.ink-work #stage .act-btn { padding:10px 4px; font-size:14px }
+body.ink-work #stage .q-opt { padding:9px 8px; overflow-wrap:anywhere }
+body.ink-work #stage .katex-display { overflow-x:auto; max-width:100% }
+body.ink-work #stage .lesson-face { padding:13px 4px }
+#penPane { display:flex; flex-direction:column; position:fixed; inset:0 0 0 var(--ink-test-width); background:var(--card); color:var(--text); z-index:80; padding:10px; border-left:1px solid var(--border); gap:8px; overflow:auto }
+.ink-top,.ink-tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13px }
+.ink-top span { color:var(--muted); font-size:11px; flex:1 }
+.ink-tools button { background:var(--bg); color:var(--primary); padding:7px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px; cursor:pointer }
+.ink-tools button[aria-pressed=true],#inkAnalyze { background:var(--primary); color:var(--card) }
+.ink-paper { flex:1; min-height:140px; overflow:hidden; position:relative; overscroll-behavior:contain; background:#fff; border:1px solid #cbd9e6; border-radius:10px }
+#inkCanvas { position:absolute; inset:0; display:block; width:100%; height:100%; cursor:crosshair; user-select:none; -webkit-user-select:none }
+#inkRecognition { padding:8px; border-radius:8px; background:var(--bg); font-size:13px; overflow-wrap:anywhere; max-height:40%; overflow:auto }
+#inkRecognition input,#inkRecognition textarea { width:100%; color:var(--text); background:var(--card); padding:6px; border-radius:8px; border:1px solid var(--border); user-select:text; display:block; margin:4px 0 }
+@media (orientation:portrait), (max-width:760px) {
+  body.ink-work, #penPane { --ink-test-height:39vh; --ink-test-width:100% }
+  #penPane { inset:var(--ink-test-height) 0 0; border:0; border-top:1px solid var(--border) }
+  .ink-tools button { font-size:12px; padding:6px 8px }
+}
+@media(max-width:470px) {
+  #penPane { padding:6px; gap:5px }
+  .ink-tools { gap:3px }
+  .ink-tools button { padding:6px 4px; font-size:11px }
+}
+
+#inkConsent { z-index:11300 }
+#inkConsent p { font-size:14px; line-height:1.65; overflow-wrap:anywhere }
+.consent-choice { display:flex; gap:9px; align-items:center; font-size:13px; color:var(--muted); padding:8px 0 }
+.consent-choice input { width:18px; height:18px; accent-color:var(--primary) }
+#inkConsent .course-actions { justify-content:flex-end }
+#inkToast { color:var(--primary); overflow-wrap:anywhere; font-size:12px; text-align:center; padding:4px 8px; background:var(--primary-soft); border-radius:7px }
+.ink-guide { font-size:11px; color:var(--muted); text-align:center }
+#inkRecognition summary { cursor:pointer; color:var(--primary); font-weight:650 }
+.book-map>summary { margin:12px 0; color:var(--primary); font-weight:700; cursor:pointer }
