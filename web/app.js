@@ -554,13 +554,14 @@ function buildBottomCarousel() {
   const dots = document.getElementById("carouselDots");
   const list = getAllSubjects();
   wrap.innerHTML = list.map((s, idx) => `
-    <div class="subj-card ${s.id === state.subject ? 'active' : ''}" data-id="${s.id}" data-idx="${idx}" onclick="onCarouselCardTap('${s.id}')">
+    <div class="subj-card ${inStudyPlan(s.id) ? 'planned' : ''} ${s.id === state.subject ? 'active' : ''}" data-id="${s.id}" data-idx="${idx}" onclick="onCarouselCardTap('${s.id}')">
+      ${planRibbon(s.id)}
       <div class="sc-top">
         <div class="sc-name-wrap">
-          <span class="sc-name">${esc(s.label)} ${planRibbon(s.id)}</span>
+          <span class="sc-name">${esc(s.label)}</span>
           <span class="sc-sub">${esc(s.tag)}</span>
         </div>
-        <span class="sc-pill">${s.id === state.subject ? '使用中' : '切换'}</span>
+        ${s.id === state.subject ? '<span class="sc-pill">使用中</span>' : ''}
       </div>
     </div>
   `).join("");
@@ -573,11 +574,12 @@ function buildBottomCarousel() {
     clearTimeout(carouselScrollTimer);
     carouselScrollTimer = setTimeout(() => {
       if (carouselSuppress || !wrap.clientWidth) return;
-      const center = wrap.scrollLeft + wrap.clientWidth / 2;
+      const wRect = wrap.getBoundingClientRect();
+      const centerX = wRect.left + wRect.width / 2;
       let bestId = state.subject, bestDist = 1e9;
       wrap.querySelectorAll(".subj-card").forEach(card => {
-        const cMid = card.offsetLeft + card.offsetWidth / 2;
-        const d = Math.abs(cMid - center);
+        const cRect = card.getBoundingClientRect();
+        const d = Math.abs((cRect.left + cRect.width / 2) - centerX);
         if (d < bestDist) { bestDist = d; bestId = card.dataset.id; }
       });
       if (bestId !== state.subject) {
@@ -597,17 +599,29 @@ function updateBottomCarouselActive(scrollIntoCenter, instant) {
   cards.forEach((c, idx) => {
     const isAct = c.dataset.id === state.subject;
     c.classList.toggle("active", isAct);
-    const pill = c.querySelector(".sc-pill");
-    if (pill) pill.textContent = isAct ? "使用中" : "切换";
+    let pill = c.querySelector(".sc-pill");
+    if (isAct && !pill) {
+      c.querySelector(".sc-top")?.insertAdjacentHTML("beforeend", '<span class="sc-pill">使用中</span>');
+    } else if (!isAct && pill) {
+      pill.remove();
+    }
     if (dots[idx]) dots[idx].classList.toggle("active", isAct);
     if (isAct) activeCard = c;
   });
   if (scrollIntoCenter && activeCard) {
     clearTimeout(carouselScrollTimer);
     carouselSuppress = true;
-    const target = Math.max(0, activeCard.offsetLeft - (wrap.clientWidth - activeCard.offsetWidth) / 2);
-    wrap.scrollTo({ left: target, behavior: instant ? "instant" : "smooth" });
-    setTimeout(() => { carouselSuppress = false; }, instant ? 80 : 420);
+    const centerNow = () => {
+      if (!wrap.clientWidth || !activeCard.isConnected) return;
+      const wRect = wrap.getBoundingClientRect();
+      const cRect = activeCard.getBoundingClientRect();
+      const delta = (cRect.left + cRect.width / 2) - (wRect.left + wRect.width / 2);
+      const target = Math.max(0, wrap.scrollLeft + delta);
+      wrap.scrollTo({ left: target, behavior: instant ? "instant" : "smooth" });
+    };
+    centerNow();
+    if (instant) requestAnimationFrame(centerNow);
+    setTimeout(() => { carouselSuppress = false; }, instant ? 90 : 420);
   }
 }
 
@@ -618,6 +632,7 @@ function onCarouselCardTap(id) {
   switchSubject(id, true);
 }
 
+let switchingSubjectNow = false;
 async function switchSubject(id, scrollCarousel = true, instant = false) {
   finishInkMotion();
   clearQuizTransitions();
@@ -631,6 +646,7 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   historyCursor = -1;
   cardMode = "hidden";
   activeReadingPaper = null;
+  if (typeof lpRegenOpen !== "undefined") lpRegenOpen = false;
   state.subject = id;
   listSearch = "";
   listLimit = 150;
@@ -638,15 +654,36 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   else if (!state.quizUI[id]) initializeQuizDeck(state.customDecks.find(d => d.id === id));
   saveState();
   updateBottomCarouselActive(scrollCarousel, instant);
-  document.getElementById("stage").innerHTML = `<div class="done-box"><p>正在加载 ${esc(id)} 题库...</p></div>`;
+  const stEl = document.getElementById("stage");
+  const scrollHost = stEl?.parentElement;
+  const savedScrollTop = scrollHost ? scrollHost.scrollTop : 0;
+  const savedWinY = window.scrollY || 0;
+  const needFetch = !DATA_CACHE[id];
+  if (needFetch && stEl) {
+    // Preserve stage height during async load so mobile scroll never collapses to top!
+    stEl.style.minHeight = Math.max(260, stEl.offsetHeight) + "px";
+    stEl.innerHTML = `<div class="done-box"><p>正在加载 ${esc(id)} 题库...</p></div>`;
+  }
+  switchingSubjectNow = true;
   try {
     await loadSubjectData(id);
     if (state.subject !== id) return;
+    if (stEl) stEl.style.minHeight = "";
     applyDailyFirstOpenBehavior(id, DATA_CACHE[id]);
     rebuildCurrentQueue(false);
+    // Keep mobile scroll position undisturbed when browsing subjects via bottom carousel
+    if (window.innerWidth < 960) {
+      if (scrollHost && Math.abs(scrollHost.scrollTop - savedScrollTop) > 2) scrollHost.scrollTop = savedScrollTop;
+      if (Math.abs((window.scrollY || 0) - savedWinY) > 2) window.scrollTo(0, savedWinY);
+    }
     if (scrollCarousel) requestAnimationFrame(() => updateBottomCarouselActive(true, instant));
   } catch (e) {
-    document.getElementById("stage").innerHTML = `<div class="done-box"><h2>数据加载失败</h2><p>${esc(e.message)}</p></div>`;
+    if (stEl) {
+      stEl.style.minHeight = "";
+      stEl.innerHTML = `<div class="done-box"><h2>数据加载失败</h2><p>${esc(e.message)}</p></div>`;
+    }
+  } finally {
+    switchingSubjectNow = false;
   }
 }
 
@@ -1303,7 +1340,7 @@ function renderDesktopSidebarSubjects() {
   fitSubjectRows(nav);
   nav.dataset.subject = state.subject;
   nav.scrollTop = previousTop;
-  if (switched && nav.clientHeight) {
+  if (switched && nav.clientHeight && window.innerWidth >= 960) {
     nav.querySelector('.active')?.scrollIntoView({block:'nearest', inline:'nearest'});
   }
 }
@@ -1348,6 +1385,8 @@ function renderDesktopVocabChrome(data, ctx) {
 
   const pt = document.getElementById("deskPlanTitle");
   if (pt) pt.textContent = inStudyPlan(state.subject)?'词表与计划':'词表与记录';
+  const dq = document.getElementById("deskQuickJoinPlan");
+  if (dq) dq.style.display = inStudyPlan(state.subject) ? "none" : "";
   const pn = document.getElementById("deskPlanNav");
   if (pn) {
     const rolloverNote = (planMeta && planMeta.overdueCount > 0)
@@ -1385,7 +1424,11 @@ function renderDesktopVocabChrome(data, ctx) {
   }
 
   const st = document.getElementById("stage");
-  if (st) st.classList.toggle("wide-stage", ui.mode === "list" || ui.mode === "reading");
+  if (st) {
+    st.classList.toggle("wide-stage", ui.mode === "list" || ui.mode === "reading");
+    st.classList.remove("lp-wide");
+  }
+  document.body.classList.remove("desk-lp-mode");
 
   const metrics = tab.progress;
   if (metrics) renderDesktopStatsCard(metrics.totalDone, metrics.totalTarget, wrongCnt, queue.length, planTitle(tab, ctx.planMeta), metrics);
@@ -1435,33 +1478,41 @@ function renderDesktopQuizChrome(data, ctx) {
   const { setNames, wrongCnt, filtered, doneCnt, typeCounts } = ctx;
 
   const pt = document.getElementById("deskPlanTitle");
-  if (pt) pt.textContent = "刷题视图";
+  if (pt) pt.textContent = inStudyPlan(state.subject) ? "刷题与计划" : "刷题与记录";
+  const dq = document.getElementById("deskQuickJoinPlan");
+  if (dq) dq.style.display = inStudyPlan(state.subject) ? "none" : "";
   const pn = document.getElementById("deskPlanNav");
   if (pn) {
-    pn.innerHTML = `
-      <button class="sb-plan-item ${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式<span class="sb-plan-badge">${inStudyPlan(state.subject)?'计划中':'自由练习'}</span></button>
-      ${data.isBook?'<button class="sb-plan-item" onclick="setQuizView(\'cheatsheet\')"><span>教材目录与自测</span><span class="sb-plan-badge">章节</span></button>':''}
-      <button class="sb-plan-item ${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')"><span>扫卷模式</span><span class="sb-plan-badge">${data.questions.length}题</span></button>
-      <button class="sb-plan-item ${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')"><span>错题本</span><span class="sb-plan-badge ${wrongCnt?'red':''}">${wrongCnt}题</span></button>
-      ${data.isBook?'':`<button class="sb-plan-item ${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')"><span>公式与考点地图</span><span class="sb-plan-badge">速查</span></button>`}
-      ${ui.view==="plan" ? quizDayButtons(data, true) : ""}`;
+    pn.innerHTML = quizDayButtons(data, true);
   }
 
   const crumb = document.getElementById("deskCrumb");
   const planTab = ui.view === "plan" ? quizStudyContext(data).tab : null;
-  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "scan" ? "扫卷模式" : (ui.view === "wrong" ? "错题本" : (ui.view === "cheatsheet" ? (data.isBook ? "教材目录与自测" : "公式与考点地图") : "章节练习"));
+  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "scan" ? "扫卷模式" : (ui.view === "wrong" ? "错题本" : (ui.view === "cheatsheet" ? (data.isBook ? "教材目录与自测" : "学习路径与总览") : "章节练习"));
   if (crumb) crumb.innerHTML = `${esc(data.name)}<span>/</span>${viewName}`;
   const dr = document.getElementById("deskTopRight");
   if (dr) {
-    dr.innerHTML = ui.view === "practice" ? `
-      <select class="pill-btn" onchange="setQuizSetFilter(this.value)">
-        <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 ${setNames.length} 套卷</option>
-        ${setNames.map(sn => `<option value="${esc(sn)}" ${ui.setFilter===sn?'selected':''}>${esc(sn)}</option>`).join("")}
-      </select>` : "";
+    dr.innerHTML = `
+      ${ui.view === "practice" ? `
+        <select class="pill-btn" style="margin-right:6px" onchange="setQuizSetFilter(this.value)">
+          <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 ${setNames.length} 套卷</option>
+          ${setNames.map(sn => `<option value="${esc(sn)}" ${ui.setFilter===sn?'selected':''}>${esc(sn)}</option>`).join("")}
+        </select>` : ""}
+      <div class="seg">
+        <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
+        <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
+        <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本${wrongCnt ? ` (${wrongCnt})` : ''}</button>
+        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook ? '目录与自测' : '学习路径'}</button>
+      </div>`;
   }
 
+  const isLpStudio = ui.view === "cheatsheet" && !data.isBook;
   const st = document.getElementById("stage");
-  if (st) st.classList.toggle("wide-stage", ui.view === "cheatsheet" || ui.view === "scan");
+  if (st) {
+    st.classList.toggle("wide-stage", ui.view === "cheatsheet" || ui.view === "scan");
+    st.classList.toggle("lp-wide", isLpStudio);
+  }
+  document.body.classList.toggle("desk-lp-mode", isLpStudio);
 
   if (inStudyPlan(state.subject) && ui.view !== 'plan') {
     const today=studyDayTabs(state.subject,data).tabs.find(t=>t.isToday).metrics;
@@ -1896,7 +1947,7 @@ function getQuizFiltered(data) {
 }
 
 function toggleQuizType(tid) { state.quizUI[state.subject].types[tid] = !state.quizUI[state.subject].types[tid]; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
-function setQuizView(v) { state.quizUI[state.subject].view = v==='due'?'plan':v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
+function setQuizView(v) { if (typeof resetLpGraphUiState === "function") resetLpGraphUiState(); state.quizUI[state.subject].view = v==='due'?'plan':v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
 function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; saveState(); rebuildCurrentQueue(false); }
 
 function selectQuizOption(key) {
@@ -1983,6 +2034,7 @@ function rebuildCurrentQueue(resetDone, resume = null) {
   cleanupPptGhost();
   flushPendingVocabCommit();
   waitingNext = null; activeReadingPaper = null; solutionDraft = null;
+  if (typeof resetLpGraphUiState === "function") resetLpGraphUiState();
   revealed = false; hintOpen = false; quizAnswered = false; multiSelected.clear();
   vocabHistory = []; historyCursor = -1; lastVocabRecord = null; cardMode = "hidden";
   if (typeof resetSrsSessionTrackers === "function") resetSrsSessionTrackers();
@@ -2098,6 +2150,11 @@ function renderCurrentSubject(pickedKey) {
   const oldTop = changed || !activeQuiz ? 0 : stage.querySelector('.card')?.scrollTop || 0;
   quizCardObserver?.disconnect();
   stage.classList.toggle('quiz-stage', activeQuiz);
+  if (!vocab) {
+    stage.classList.remove("layout-prev-top", "layout-dock-top");
+    stage.style.removeProperty("--dock-top-grow");
+    stage.style.removeProperty("--dock-bot-grow");
+  }
   stage.dataset.revealed = String(activeQuiz && revealed);
   stage.dataset.question = question;
   if (vocab) renderVocabSubject(data);
@@ -2108,10 +2165,12 @@ function renderCurrentSubject(pickedKey) {
     attachQuizTrail(stage);
   }
   refreshHandwriting();
-  if (changed || activeQuiz) stage.scrollTop = 0;
-  if (changed) {
-    stage.parentElement.scrollTop = 0;
-    if (innerWidth < 960 && document.body.classList.contains('desk-zen')) window.scrollTo(0,0);
+  if (!switchingSubjectNow || window.innerWidth >= 960) {
+    if (changed || activeQuiz) stage.scrollTop = 0;
+    if (changed) {
+      stage.parentElement.scrollTop = 0;
+      if (innerWidth < 960 && document.body.classList.contains('desk-zen')) window.scrollTo(0,0);
+    }
   }
   if (activeQuiz) setupQuizScroll(stage, oldTop);
   document.getElementById('progWrap').classList.toggle('passive-progress',!inStudyPlan(state.subject));
@@ -2199,6 +2258,7 @@ function renderVocabToolbar(data) {
         <button class="${ui.mode==='list'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;cardMode='hidden';state.vocabUI[state.subject].mode='list';saveState();renderCurrentSubject()">扫词表</button>
         <button class="${ui.mode==='reading'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;startGroupReadingExam(false)">阅读卷</button>
       </div>
+      ${!inStudyPlan(state.subject) ? '<button class="quick-plan-pill" onclick="quickJoinCurrentPlan()">＋ 加入计划</button>' : ''}
     </div>
     ${dayDrawerOpen ? `
       <div class="day-drawer">
@@ -2295,12 +2355,40 @@ function renderVocabSubject(data) {
 
   if (!queue.length && historyCursor < 0) {
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
+    const hasAnyStudied = Object.keys(prog.srs || {}).some(k => prog.srs[k]?.firstDay) || Object.keys(prog.mastered || {}).length > 0;
+    const todayDayId = 'd' + (planMeta?.curDayNum || prog.plan?.lastActiveDay || 1);
+    if (!filtered.length) {
+      if (ui.day === 'wrong') {
+        st.innerHTML = `<div class="done-box">
+          <h2>${hasAnyStudied ? '当前没有待攻克的错词' : '错词本还是空的'}</h2>
+          <p>${hasAnyStudied ? '你已经把本词库的错词全部消灭干净啦！继续推进今日新词吧。' : '你还没有开始背诵本词库，先去今日词表开刷，标为「不认识」的单词会自动收录到这里。'}</p>
+          <button class="primary-btn" onclick="selectStudyDay('${todayDayId}')">前往今日 Day ${planMeta?.displayDay || 1} 开刷 →</button>
+        </div>`;
+        return;
+      }
+      if (ui.day === 'final') {
+        st.innerHTML = `<div class="done-box">
+          <h2>还没有可复习的已学词汇</h2>
+          <p>你还没有刷过本词库的单词，先去今日词表背诵，学过的词与错词会自动汇总到「总复习」供集中回炉。</p>
+          <button class="primary-btn" onclick="selectStudyDay('${todayDayId}')">前往今日 Day ${planMeta?.displayDay || 1} 开刷 →</button>
+        </div>`;
+        return;
+      }
+      st.innerHTML = `<div class="done-box">
+        <h2>当前分组暂无单词</h2>
+        <p>请切换到今日学习分组或全量词表开始背诵。</p>
+        <button class="primary-btn" onclick="selectStudyDay('${todayDayId}')">前往今日 Day ${planMeta?.displayDay || 1} →</button>
+      </div>`;
+      return;
+    }
+    const allVocabFinished = inStudyPlan(state.subject) && studyIds(data).every(id => prog.srs?.[id]?.firstDay || prog.mastered?.[id]);
     st.innerHTML = `<div class="done-box">
-      <h2>${ui.day==='wrong'?'错词本已清空！':'本组词汇全部通关！'}</h2>
+      <h2>${ui.day==='wrong'?'错词本已清空！':(allVocabFinished ? '🎉 本词库全部单词已刷完！' : '本组词汇全部通关！')}</h2>
       ${tab.dayNum && !planMeta.strict ? '<button class="primary-btn" onclick="extendFreeQueue()">继续加练</button>' : ''}
+      ${allVocabFinished ? '<button class="pill-btn leave-plan-btn" onclick="quickLeaveCurrentPlan()">退出学习计划</button>' : ''}
       <p>建议立刻来做一套「本组专属真题风阅读检验卷」（重点强化刚才标为<b>不认识</b>与<b>模糊</b>的词汇，含选词填空 + 仔细阅读）！</p>
       <div style="margin:12px 0 8px">
-        <button class="primary-btn" style="padding:11px 18px;font-size:14.5px;background:#EA580C" onclick="startGroupReadingExam(true)">📝 开始本组真题风阅读检验卷 →</button>
+        <button class="primary-btn" style="padding:11px 18px;font-size:14.5px;background:#EA580C" onclick="startGroupReadingExam(true, true)">📝 开始本组真题风阅读检验卷 →</button>
       </div>
       <button class="primary-btn" onclick="rebuildCurrentQueue(true)">本组再刷一遍</button>
       ${vocabHistory.length ? `<button class="primary-btn" style="background:var(--primary-soft);color:var(--primary)" onclick="goHistoryBack()">← 回看上一词</button>` : ""}
@@ -2517,20 +2605,22 @@ function renderQuizSubject(data, pickedKey) {
   renderDesktopQuizChrome(data, { setNames, wrongCnt, filtered, doneCnt, typeCounts });
 
   document.getElementById("subToolbar").innerHTML = `
-    ${ui.view === 'plan' ? quizDayButtons(data, false) : ''}
     <div class="control-row">
+      ${ui.view === 'plan' ? quizDayToggleHtml(data) : ''}
       <div class="seg quiz-view-tabs">
         <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
         <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
         <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本 (${wrongCnt})</button>
-        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook?'目录与自测':'公式与地图'}</button>
+        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook?'目录与自测':'学习路径'}</button>
       </div>
+      ${!inStudyPlan(state.subject) ? '<button class="quick-plan-pill" onclick="quickJoinCurrentPlan()">＋ 加入计划</button>' : ''}
       ${ui.view === 'practice' ? `
         <select class="pill-btn" onchange="setQuizSetFilter(this.value)">
           <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 ${setNames.length} 套卷</option>
           ${setNames.map(sn => `<option value="${esc(sn)}" ${ui.setFilter===sn?'selected':''}>${esc(sn)}</option>`).join("")}
         </select>` : ""}
     </div>
+    ${ui.view === 'plan' ? quizDayDrawerHtml(data) : ''}
     ${ui.view === 'practice' ? `
       <div class="type-toggles">
         <span class="lbl">题型开关：</span>
@@ -2545,8 +2635,11 @@ function renderQuizSubject(data, pickedKey) {
   }
   if (ui.view === "cheatsheet") {
     document.getElementById("progWrap").style.display = "none";
-    st.innerHTML = data.isBook ? courseOverview(data,prog) : data.cheatsheet_md ? `<div class="cheat-box">${renderMd(data.cheatsheet_md)}</div>` : generatedQuizMap(data);
+    st.innerHTML = data.isBook ? courseOverview(data,prog) : renderLearningPathView(data, prog);
     renderKatexIn(st);
+    if (!data.isBook && typeof centerActiveLearningGraphNode === "function") {
+      requestAnimationFrame(() => centerActiveLearningGraphNode(false));
+    }
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "quiz", subject: state.subject, q: null, focused: true });
     return;
   }
@@ -2562,9 +2655,11 @@ function renderQuizSubject(data, pickedKey) {
     renderDesktopStatsCard(m.totalDone, m.totalTarget, wrongCnt, quizTrail.live?.queue.length ?? queue.length, planTitle(tab, planMeta), m);
     if (tab.locked) { st.innerHTML = archiveHtml(tab, planMeta, true); return; }
     if (!queue.length) {
-      st.innerHTML = `<div class="done-box"><h2>本组练习完成</h2>
+      const allQuizDone = inStudyPlan(state.subject) && data.questions.every(q => prog.done?.[q.id] || prog.srs?.[String(q.id)]?.firstDay);
+      st.innerHTML = `<div class="done-box"><h2>${allQuizDone ? '🎉 本题库全部题目已刷完！' : '本组练习完成'}</h2>
         ${data.isBook?'<button class="primary-btn" onclick="startBookCheck()">已学自测</button>':''}
         ${!planMeta.strict ? '<button class="primary-btn" onclick="extendFreeQueue()">继续加练</button>' : ''}
+        ${allQuizDone ? '<button class="pill-btn leave-plan-btn" onclick="quickLeaveCurrentPlan()">退出学习计划</button>' : ''}
         <button class="pill-btn" onclick="openRecords()">查看战绩</button></div>`;
       return;
     }
@@ -2575,11 +2670,13 @@ function renderQuizSubject(data, pickedKey) {
     return;
   }
   if (!queue.length) {
+    const allQuizDone = inStudyPlan(state.subject) && data.questions.every(q => prog.done?.[q.id] || prog.srs?.[String(q.id)]?.firstDay);
     st.innerHTML = `<div class="done-box">
-      <h2>所选题型已全部刷完通关！</h2>
+      <h2>${allQuizDone ? '🎉 本题库全部题目已刷完通关！' : '所选题型已全部刷完通关！'}</h2>
       ${data.isBook?'<button class="primary-btn" onclick="startBookCheck()">已学自测</button>':''}
       <p>${ui.view==='wrong'?'错题会永久保留在本库，随时可以再练。':'完成本组后，可更换章节或再练一轮。'}</p>
       <button class="primary-btn" onclick="rebuildCurrentQueue(true)">再刷一遍</button>
+      ${allQuizDone ? '<button class="pill-btn leave-plan-btn" onclick="quickLeaveCurrentPlan()">退出学习计划</button>' : ''}
       ${wrongCnt ? `<button class="primary-btn" style="background:var(--red);color:#fff" onclick="setQuizView('wrong')">去攻克错题本 (${wrongCnt})</button>` : ""}
     </div>`;
     return;
@@ -2589,6 +2686,7 @@ function renderQuizSubject(data, pickedKey) {
   if (q.qtype === "card") {
     st.innerHTML = renderStudyFlashcard(q, prog);
     renderKatexIn(st);
+    if (typeof activateQuestionVisual === "function") activateQuestionVisual(st);
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind:"quiz", subject:state.subject, q, focused:true });
     return;
   }
@@ -2613,13 +2711,11 @@ function renderQuizSubject(data, pickedKey) {
   const qFigsHtml = (q.figures_q && q.figures_q.length) ? `<div class="q-figs">${q.figures_q.map(p => `<img src="${esc(p)}" alt="题图">`).join("")}</div>` : "";
   const aFigsHtml = (q.figures_a && q.figures_a.length) ? `<div class="q-figs">${q.figures_a.map(p => `<img src="${esc(p)}" alt="答案配图">`).join("")}</div>` : "";
 
-  const qSrs = (typeof getQuizSrsBadgeInfo === "function") ? getQuizSrsBadgeInfo(state.subject, q.id) : null;
   st.innerHTML = `
     <div class="card">
       <div>
         <div class="card-top">
           <span class="badge ${q.is_plot?'rev':'new'}">${esc(importTypes[q.kind] || qtObj.label)}</span>
-          ${qSrs ? `<span class="badge ${qSrs.cls === 'tag-rev' ? 'rev' : (qSrs.cls === 'tag-srs' ? 'tag-srs' : 'new')}">${esc(qSrs.text)}</span>` : ""}
           <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
           <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${quizTrail.live?.queue.length ?? queue.length} 题</span>
         </div>
@@ -2638,6 +2734,7 @@ function renderQuizSubject(data, pickedKey) {
             <h4>${isObj ? (isWrongNow ? `答错了（你选 ${esc(pickedKey)}，正确答案：${esc(q.answer)} · 已进错题本）` : `叮！回答正确（标准答案：${esc(q.answer)}）`) : (q.answer ? `标准答案：${renderMd(q.answer).replace(/^<p[^>]*>|<\/p>$/g, "")}` : "标准答案与极致详尽解析")}</h4>
             ${aFigsHtml}
             <div>${renderMd(q.explanation)}</div>
+            ${typeof questionVisualHtml === "function" ? questionVisualHtml(q, state.subject) : ""}
           </div>` : ""}
       </div>
     </div>
@@ -2652,6 +2749,7 @@ function renderQuizSubject(data, pickedKey) {
       : `<button class="act-btn btn-full" onclick="revealed=true;playSfx('flip');renderCurrentSubject()">查看标准答案与零跳步详尽解析</button>`)}
     </div>`;
   renderKatexIn(st);
+  if (typeof activateQuestionVisual === "function") activateQuestionVisual(st);
   if (typeof updateImmersiveBackdrop === "function") {
     updateImmersiveBackdrop({ kind: "quiz", subject: state.subject, q, focused: true });
   }
@@ -2931,7 +3029,15 @@ function openSettings() {
   if (typeof refreshVisualPackStatus === "function") refreshVisualPackStatus();
   document.getElementById("settingsModal").classList.add("open");
 }
-function closeSettings() { document.getElementById("settingsModal").classList.remove("open"); }
+async function closeSettings() {
+  const modal = document.getElementById("settingsModal");
+  if (!modal || !modal.classList.contains("open")) return;
+  if (typeof applyScheduleFormIfDirty === "function") {
+    const ok = await applyScheduleFormIfDirty();
+    if (!ok) return;
+  }
+  modal.classList.remove("open");
+}
 function openLanModal() { if (typeof openSyncModal === "function") openSyncModal("lan"); }
 function closeLanModal() { if (typeof closeSyncModal === "function") closeSyncModal(); }
 function copyLanUrl() { if (navigator.clipboard) navigator.clipboard.writeText(LAN_URL).then(() => alert("网址已复制！")); }
@@ -3021,6 +3127,11 @@ document.addEventListener("keydown", e => {
   }
   if (document.getElementById("examModal").classList.contains("open")) {
     if (e.key === "Escape") { e.preventDefault(); closeExamEditor(); }
+    return;
+  }
+  if (e.key === "Escape" && typeof lpGraphExpanded !== "undefined" && lpGraphExpanded) {
+    e.preventDefault();
+    toggleLpGraphExpand();
     return;
   }
   if (e.key === "Escape" && deskLayoutEditMode) {
@@ -3500,8 +3611,9 @@ function submitImportDeck() {
   if (!Array.isArray(state.customDecks)) state.customDecks = [];
   state.customDecks.push(deck);
   state.vocabUI[id] = { day: "d1", sub: "all", mode: "card" };
-  state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+  state.vocabProg[id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, srs: {} };
   DATA_CACHE[id] = deck;
+  if (typeof setPlanMembership === "function") setPlanMembership(id, deck, true);
   saveState();
 
   document.getElementById("importDeckInput").value = "";

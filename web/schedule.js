@@ -27,8 +27,11 @@ function setPlanMembership(sid,data,enabled) {
   const plan=ensureStudyPlan(sid,data), p=studyProgress(sid,data), cfg=p.schedule;
   if(enabled===cfg.enrolled)return;
   if(enabled) {
-    const duration=cfg.duration || Math.max(1,(cfg.end||1)-(cfg.from||1)+1);
-    setStudyMode(sid,data,cfg.mode,cfg.mode==='strict'?duration:cfg.daily);
+    const defMode = (!cfg.updatedAt && typeof state !== 'undefined' && state.defaultScheduleMode) ? state.defaultScheduleMode : cfg.mode;
+    const unlearnedCnt = studyIds(data).filter(id => !p.srs[id]?.firstDay).length;
+    const defDaily = cfg.daily || (data.questions ? 10 : Number(state.daily) || VOCAB_PRACTICE_BATCH);
+    const duration = cfg.duration || Math.max(1, Math.ceil(Math.max(1, unlearnedCnt) / defDaily));
+    setStudyMode(sid, data, defMode, defMode === 'strict' ? duration : defDaily);
   } else {
     cfg.enrolled=false;
     cfg.lastTag=0;
@@ -47,11 +50,23 @@ function ensureStudyPlan(sid, data) {
   const p = studyProgress(sid, data);
   const today = getTodayDateStr();
   if (!p.schedule) {
-    // Preserve the old strict itinerary for existing users.
+    // Preserve the old strict itinerary for existing users; new decks use chosen default mode.
     const old = p.plan;
+    const idsAll = studyIds(data);
     const daily = data.questions ? 10 : Number(state.daily) || 200;
-    p.schedule = { mode: old ? 'strict' : 'free', daily, step: old?.dailyStep || daily,
-      end: old?.baseDays || 1, showMakeup: true, updatedAt: 0 };
+    const defDays = Math.max(1, Math.ceil(Math.max(1, idsAll.length) / daily));
+    const defMode = old ? 'strict' : ((typeof state !== 'undefined' && state.defaultScheduleMode === 'strict') ? 'strict' : 'free');
+    p.schedule = {
+      mode: defMode,
+      daily,
+      step: old?.dailyStep || daily,
+      duration: old?.baseDays || defDays,
+      from: 1,
+      end: old?.baseDays || defDays,
+      remaining: idsAll.length,
+      showMakeup: true,
+      updatedAt: 0,
+    };
     if (!old) {
       for (const uid of Object.keys(p.mastered || p.done || {})) {
         if (!p.srs[uid]) p.srs[uid] = { firstDay: 1, lastDay: 1, stage: 1, dueDay: 2, updatedAt: Date.now() };
@@ -88,16 +103,16 @@ function ensureStudyPlan(sid, data) {
       if(!cfg.enrolled) {
         // Unscheduled study has no target. Include every due item, then a
         // manageable batch of fresh material. No missed days are created.
+        const batch = data.questions ? Math.max(1, cfg.daily || 10) : Math.max(1, cfg.daily || VOCAB_PRACTICE_BATCH);
         plan.days[d]={dayNum:d,date:addDaysYmd(plan.startDate,d-1),newDone,revDone,
-          newIds:n.concat(unlearned.slice(0,data.questions?50:VOCAB_PRACTICE_BATCH)),revIds:r.concat(due),
+          newIds:n.concat(unlearned.slice(0,batch)),revIds:r.concat(due),
           newTarget:0,revTarget:0,tracking:false,revision:cfg.updatedAt};
         continue;
       }
       const strict = cfg.mode === 'strict';
-      const budget = Math.max(0, cfg.daily - n.length - r.length);
-      // Reserve space for new material even with a large review backlog.
-      const revIds = r.concat(strict ? due : due.slice(0, unlearned.length ? Math.ceil(budget / 2) : budget));
-      let count = strict ? strictQuota(cfg, d) : Math.max(0, cfg.daily - n.length - revIds.length);
+      // Reviews come strictly from actual due SRS items; daily new quota stays faithful to user's chosen pace.
+      const revIds = r.concat(due);
+      let count = strict ? strictQuota(cfg, d) : Math.max(0, cfg.daily - n.length);
       if (strict && cfg.from !== d) count = Math.max(0, count - n.length);
       const newIds = n.concat(unlearned.slice(0, count));
       const date = addDaysYmd(plan.startDate, d - 1);
@@ -121,49 +136,43 @@ function strictQuota(cfg, d) {
   return Math.floor(cfg.remaining / days) + (d - cfg.from < cfg.remaining % days ? 1 : 0);
 }
 
-// Forecast only. Project successful recalls to estimate review loads. Replace
-// these projections with actual due dates on rollover, never write to SRS.
+// Dynamic real-data forecast: future review counts come ONLY from items the
+// user has actually studied (real SRS dueDay), never fabricated projections.
 function cacheStudyForecast(p, ids, data) {
-  const forecast = p.schedule.enrolled || !data.questions ? forecastStudyDays(p, ids) : {};
+  const forecast = forecastStudyDays(p, ids, data);
   Object.defineProperty(p.plan, 'forecast', { configurable: true, writable: true, value: forecast });
   return forecast;
 }
 
-function forecastStudyDays(p, ids) {
+function forecastStudyDays(p, ids, data) {
   const plan = p.plan, cfg = p.schedule, cur = plan.lastActiveDay;
   const current = plan.days[cur], passive = !cfg.enrolled, strict = !passive && cfg.mode === 'strict';
+  const passiveBatch = data?.questions ? Math.max(1, cfg.daily || 10) : Math.max(1, cfg.daily || VOCAB_PRACTICE_BATCH);
   const reserved = new Set([...current.newIds, ...current.revIds]);
-  const pending = ids.filter(id => !reserved.has(id) && (!p.srs[id]?.firstDay || p.srs[id].firstDay === cur));
+  const pending = ids.filter(id => !reserved.has(id) && !p.srs[id]?.firstDay);
   const buckets = new Map();
-  function schedule(id, due, stage) {
-    if (!buckets.has(due)) buckets.set(due, []);
-    buckets.get(due).push([id, stage]);
-  }
   for (const id of ids) {
     const rec = p.srs[id];
-    if (rec?.firstDay && (reserved.has(id) ? rec.lastDay === cur : rec.firstDay < cur)) {
-      schedule(id, Math.max(cur + 1, rec.dueDay), rec.stage);
-    } else if (reserved.has(id)) {
-      const stage = Math.min(5, (rec?.stage || 0) + 1);
-      schedule(id, cur + SRS_INTERVALS_OK[stage - 1], stage);
+    if (!rec?.firstDay) continue;
+    if (rec.dueDay > cur) {
+      if (!buckets.has(rec.dueDay)) buckets.set(rec.dueDay, []);
+      buckets.get(rec.dueDay).push(id);
     }
   }
   const out = {};
-  let index = 0, waiting = [];
+  let index = 0;
   const end = passive ? cur : strict ? cfg.end : Math.max(plan.baseDays, cfg.lastTag || 0);
-  for (let d = cur + 1; index < pending.length || d <= end; d++) {
-    waiting = waiting.concat(buckets.get(d) || []);
-    const reviews = waiting.splice(0, strict || passive ? waiting.length : index < pending.length ? Math.floor(cfg.daily / 2) : cfg.daily);
-    const count = passive ? VOCAB_PRACTICE_BATCH : strict ? strictQuota(cfg, d) : cfg.daily - reviews.length;
+  const maxDay = cur + 60;
+  for (let d = cur + 1; d <= maxDay; d++) {
+    // Free mode NEVER creates rollover extension days past its planned end day;
+    // Strict rollover mode adds orange extension days when unlearned items spill past cfg.end.
+    if (!strict && !passive && d > end) break;
+    if ((strict || passive) && index >= pending.length && d > end) break;
+    const revIds = (buckets.get(d) || []).slice();
+    const count = passive ? passiveBatch : strict ? strictQuota(cfg, d) : cfg.daily;
     const newIds = pending.slice(index, index + count);
     index += newIds.length;
-    const revIds = reviews.map(([id]) => id);
     out[d] = { newIds, revIds, newTarget: newIds.length, revTarget: revIds.length };
-    for (const [id, level] of reviews) {
-      const stage = Math.min(5, level + 1);
-      schedule(id, d + SRS_INTERVALS_OK[stage - 1], stage);
-    }
-    for (const id of newIds) schedule(id, d + 1, 1);
   }
   return out;
 }
@@ -205,6 +214,8 @@ function recordStudyEvent(p, uid, selected, kind, stamp) {
   }
   p.journal[key] = event;
   rec[kind + 'Done'][uid] = 1;
+  // Invalidate forecast so Day 2+ real review counts update immediately!
+  if (p.plan) p.plan.forecast = null;
   return key;
 }
 
@@ -235,11 +246,36 @@ function studyDayTabs(sid, data) {
   const credits = studyCredits(p), tabs = [];
   const today = plan.days[cur];
   if (!p.schedule.enrolled) {
-    const m=completionMetrics(today);
-    const detailLabel='今日复'+m.revDone+'+新'+m.newDone;
-    const tab={id:'d'+cur,dayNum:cur,isToday:true,passive:true,status:'neutral',metrics:m,progress:m,
-      newIds:today.newIds,revIds:today.revIds,sub:detailLabel,detailLabel,title:data.questions?'刷题':'刷词'};
-    return {tabs:[tab],planMeta:{strict:false,passive:true,curDayNum:cur,overdueCount:0,startDate:plan.startDate}};
+    const m = completionMetrics(today);
+    const detailLabel = '今日复' + m.revDone + '+新' + m.newDone;
+    const forecast = plan.forecast || {};
+    const last = cur + Object.keys(forecast).length;
+    for (let d = 1; d <= last; d++) {
+      const rec = plan.days[d] || forecast[d];
+      if (!rec && d !== cur) continue;
+      const past = d < cur;
+      const pm = past ? completionMetrics(rec || {}) : null;
+      const rev = past ? pm.revDone : (rec?.revIds?.length || 0);
+      const fresh = past ? pm.newDone : (rec?.newIds?.length || 0);
+      tabs.push({
+        id: 'd' + d,
+        dayNum: d,
+        displayDay: d,
+        title: 'Day ' + d,
+        isToday: d === cur,
+        isPast: past,
+        isFuture: d > cur,
+        passive: true,
+        status: 'unplanned',
+        metrics: m,
+        progress: m,
+        newIds: today.newIds,
+        revIds: today.revIds,
+        sub: '复' + rev + '+新' + fresh,
+        detailLabel,
+      });
+    }
+    return { tabs, planMeta: { strict: false, passive: true, curDayNum: cur, displayDay: cur, overdueCount: 0, startDate: plan.startDate } };
   }
   const first=p.schedule.since||1;
   const todayProgress = completionMetrics(today, credits[cur]);
@@ -285,23 +321,6 @@ function studyDayTabs(sid, data) {
 
 function buildDynamicVocabDayTabs(sid, data) {
   const built = studyDayTabs(sid, data), list = built.tabs;
-  // The unplanned ledger still has one real queue. Browse past counts and
-  // projected batches without creating targets, credits or missed days.
-  if (built.planMeta.passive) {
-    const plan = state.vocabProg[sid].plan;
-    const today = list.pop(), cur = today.dayNum;
-    built.planMeta.displayDay = cur;
-    const last = cur + Object.keys(plan.forecast).length;
-    for (let d = 1; d <= last; d++) {
-      const rec = plan.days[d] || plan.forecast[d];
-      const past = d < cur;
-      const m = past ? completionMetrics(rec || {}) : null;
-      const rev = past ? m.revDone : rec.revIds.length;
-      const fresh = past ? m.newDone : rec.newIds.length;
-      list.push({ ...today, id:'d'+d, dayNum:d, displayDay:d, title:'Day '+d,
-        isToday:d===cur, isPast:past, isFuture:d>cur, sub:'复'+rev+'+新'+fresh });
-    }
-  }
   const wrong = Object.keys(state.vocabProg[sid].wrong).length;
   list.push({ id: 'final', title: '总复习', sub: '错词+已学', isFinalReview: true });
   list.push({ id: 'all', title: '全量降序', sub: data.vocab.length + '词', isAll: true });

@@ -70,8 +70,22 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PICK_MATERIAL && fileSelection != null) {
-            Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
-            fileSelection.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                android.content.ClipData clip = data.getClipData();
+                if (clip != null && clip.getItemCount() > 0) {
+                    java.util.ArrayList<Uri> list = new java.util.ArrayList<>();
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null && "content".equals(u.getScheme())) list.add(u);
+                    }
+                    if (!list.isEmpty()) results = list.toArray(new Uri[0]);
+                } else {
+                    Uri uri = data.getData();
+                    if (uri != null && "content".equals(uri.getScheme())) results = new Uri[]{uri};
+                }
+            }
+            fileSelection.onReceiveValue(results);
             fileSelection = null;
         }
     }
@@ -203,6 +217,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 picker.addCategory(Intent.CATEGORY_OPENABLE);
                 picker.setType("*/*");
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
                 try {
                     startActivityForResult(picker, PICK_MATERIAL);
                 } catch (android.content.ActivityNotFoundException e) {

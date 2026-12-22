@@ -265,9 +265,29 @@ function renderWall() {
 }
 
 
+function wallSrsBadge(x) {
+  let rec = null, curDay = 1;
+  if (x.concept) {
+    if (!x.srsList?.length) return '';
+    // Pick the most urgent (earliest due) studied record for this concept
+    const sorted = x.srsList.slice().sort((a, b) => (a.dueDay - a.curDay) - (b.dueDay - b.curDay) || a.stage - b.stage);
+    rec = sorted[0];
+    curDay = rec.curDay;
+  } else if (x.rec?.firstDay) {
+    rec = x.rec;
+    curDay = getCurrentPlanDayNum(x.d?.p?.plan || x.d?.p);
+  }
+  if (!rec) return '';
+  const stg = Math.max(1, rec.stage || 1);
+  const daysLeft = Math.max(0, (rec.dueDay || curDay) - curDay);
+  const text = daysLeft <= 0 ? `记忆 Lv.${stg} · 今日待复` : `记忆 Lv.${stg} · ${daysLeft}天后复`;
+  return `<span class="wall-srs-badge ${daysLeft <= 0 ? 'due' : ''}">${esc(text)}</span>`;
+}
+
 function wallDetail(x) {
   const [min,name,color] = masteryRanks[x.level], next = masteryRanks[x.level+1]?.[0];
-  return `<div class="mastery-body"><small>${esc(x.concept ? [...x.decks].join(' · ') : x.d.label)}</small>
+  const srsBadge = wallSrsBadge(x);
+  return `<div class="mastery-body"><div class="wall-deck-row"><small>${esc(x.concept ? [...x.decks].join(' · ') : x.d.label)}</small>${srsBadge}</div>
     ${x.concept ? conceptDemoHtml(x) : ''}
     <p>${esc(x.detail)}</p>
     ${x.concept ? `<small class="topic-breakdown">遇见 +${x.s*conceptXP.seen}　直答 +${x.direct*conceptXP.direct}　使用 +${x.f*conceptXP.used} XP</small>` : ''}

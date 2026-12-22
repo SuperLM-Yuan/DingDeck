@@ -202,22 +202,78 @@ class LocalPdfMaps {
   }
 }
 
+async function loadPdfJsLib() {
+  const pdf = await import('./vendor/import/pdf.min.js');
+  pdf.GlobalWorkerOptions.workerSrc = new URL('vendor/import/pdf.worker.min.js', document.baseURI).href;
+  return pdf;
+}
+
 async function pdfMaterial(buffer, report, signal) {
-  const pdf=await import('./vendor/import/pdf.min.js');
-  pdf.GlobalWorkerOptions.workerSrc = new URL('vendor/import/pdf.worker.min.js',document.baseURI).href;
-  const task=pdf.getDocument({data:new Uint8Array(buffer),isEvalSupported:false,useSystemFonts:true, BinaryDataFactory:LocalPdfMaps, useWorkerFetch:false});
+  const pdf = await loadPdfJsLib();
+  const task = pdf.getDocument({ data: new Uint8Array(buffer.slice(0)), isEvalSupported: false, useSystemFonts: true, BinaryDataFactory: LocalPdfMaps, useWorkerFetch: false });
   try {
-    const doc=await task.promise, pages=[];
-    for (let i=1;i<=doc.numPages;i++) {
-      if (signal?.aborted) return '';
-      report('读取教材 · '+i+' / '+doc.numPages+' 页');
-      const page=await doc.getPage(i), text=await page.getTextContent();
-      pages.push(text.items.map(x=>(x.str || '')+(x.hasEOL?'\n':'')).join(''));
+    const doc = await task.promise, pages = [], emptyPages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      if (signal?.aborted) return { text: '', pageCount: doc.numPages, emptyPages: [] };
+      report('读取 PDF · ' + i + ' / ' + doc.numPages + ' 页');
+      const page = await doc.getPage(i), text = await page.getTextContent();
+      const raw = text.items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('');
+      const compactLen = raw.replace(/\s+/g, '').length;
+      if (compactLen < 12) emptyPages.push(i);
+      pages.push(raw);
       page.cleanup();
     }
-    if (!pages.join('').trim()) throw new Error('未提取到文字，扫描件请先做 OCR');
-    return pages.map((text,i)=>'〔PDF 第 '+(i+1)+' 页〕\n'+text).join('\n');
+    const text = pages.map((t, i) => t.trim() ? '〔PDF 第 ' + (i + 1) + ' 页〕\n' + t : '').filter(Boolean).join('\n');
+    return { text, pageCount: doc.numPages, emptyPages };
   } finally { await task.destroy(); }
+}
+
+async function renderPdfPageToJpeg(buffer, pageNum, maxDim = 1500) {
+  const pdf = await loadPdfJsLib();
+  const task = pdf.getDocument({ data: new Uint8Array(buffer.slice(0)), isEvalSupported: false, useSystemFonts: true, BinaryDataFactory: LocalPdfMaps, useWorkerFetch: false });
+  try {
+    const doc = await task.promise;
+    const page = await doc.getPage(pageNum);
+    const baseVp = page.getViewport({ scale: 1 });
+    const scale = Math.min(2.0, Math.max(1.0, maxDim / Math.max(baseVp.width, baseVp.height, 1)));
+    const vp = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(vp.width));
+    canvas.height = Math.max(1, Math.round(vp.height));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    page.cleanup();
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    canvas.width = 1; canvas.height = 1;
+    return dataUrl;
+  } finally { await task.destroy(); }
+}
+
+async function imageFileToJpeg(file, maxDim = 1500) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('无法读取图片：' + file.name));
+      el.src = url;
+    });
+    const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * ratio));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * ratio));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    canvas.width = 1; canvas.height = 1;
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 // Keep provenance at paragraph granularity. Do not silently count failed

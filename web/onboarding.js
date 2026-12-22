@@ -4,6 +4,9 @@
  * - On Mobile, cleanly hides the popover during live card demos so the user sees the full card unobstructed!
  */
 const ONBOARDING_KEY = "dingdeck_onboarding_done_v2";
+const MODE_CHOSEN_KEY = "dingdeck_mode_chosen_v1";
+let mwSelectedMode = "free";
+let mwChainOnboarding = false;
 
 let obActive = false;
 let obStepIdx = 0;
@@ -348,6 +351,55 @@ function hasAnyStudyHistory() {
   return false;
 }
 
+function openModeWelcomeScreen(chainOnboarding = false) {
+  mwChainOnboarding = !!chainOnboarding;
+  mwSelectedMode = (state.defaultScheduleMode === "strict") ? "strict" : "free";
+  selectWelcomeMode(mwSelectedMode, true);
+  const ov = document.getElementById("modeWelcomeOverlay");
+  if (ov) {
+    ov.classList.add("open");
+    ov.setAttribute("aria-hidden", "false");
+  }
+}
+
+function selectWelcomeMode(mode, silent = false) {
+  mwSelectedMode = mode === "strict" ? "strict" : "free";
+  const cFree = document.getElementById("mwCardFree");
+  const cStrict = document.getElementById("mwCardStrict");
+  if (cFree) cFree.classList.toggle("selected", mwSelectedMode === "free");
+  if (cStrict) cStrict.classList.toggle("selected", mwSelectedMode === "strict");
+  if (!silent && typeof playSfx === "function") playSfx("flip");
+}
+
+function confirmWelcomeMode() {
+  state.defaultScheduleMode = mwSelectedMode;
+  try { localStorage.setItem(MODE_CHOSEN_KEY, mwSelectedMode); } catch (e) {}
+  // Apply chosen default mode to any untouched schedules
+  for (const map of [state.vocabProg, state.quizProg]) {
+    if (!map) continue;
+    for (const p of Object.values(map)) {
+      if (p?.schedule && !p.schedule.updatedAt) {
+        p.schedule.mode = mwSelectedMode;
+        if (p.plan) p.plan.forecast = null;
+      }
+    }
+  }
+  if (typeof saveState === "function") saveState();
+  const ov = document.getElementById("modeWelcomeOverlay");
+  if (ov) {
+    ov.classList.remove("open");
+    ov.setAttribute("aria-hidden", "true");
+  }
+  if (typeof playSfx === "function") playSfx("ok");
+  if (typeof renderCurrentSubject === "function") renderCurrentSubject();
+  if (mwChainOnboarding) {
+    mwChainOnboarding = false;
+    setTimeout(() => startOnboardingGuide(false), 260);
+  } else if (typeof showKeyToast === "function") {
+    showKeyToast(`默认模式已设为：${mwSelectedMode === "strict" ? "严格顺延打卡模式" : "自由记忆模式"}`, "ok");
+  }
+}
+
 function maybeStartFirstLaunchOnboarding() {
   try {
     if (localStorage.getItem(ONBOARDING_KEY) === "1" || state.onboardingDone || hasAnyStudyHistory()) {
@@ -355,7 +407,12 @@ function maybeStartFirstLaunchOnboarding() {
       return;
     }
   } catch (e) {}
-  setTimeout(() => startOnboardingGuide(false), 500);
+  const hasMode = !!(state.defaultScheduleMode || localStorage.getItem(MODE_CHOSEN_KEY));
+  if (!hasMode) {
+    setTimeout(() => openModeWelcomeScreen(true), 420);
+  } else {
+    setTimeout(() => startOnboardingGuide(false), 500);
+  }
 }
 
 function setSvgMaskHole(x, y, w, h, r) {

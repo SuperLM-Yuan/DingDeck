@@ -77,23 +77,19 @@ function scoreTopicEntry(entry) {
   return {seen, used, direct};
 }
 
-function topicRewardText(entry) {
-  if (!entry) return '';
-  const {seen, used, direct}=scoreTopicEntry(entry);
-  const parts=[];
-  if (direct.length) parts.push('直答命中 '+direct.length+' 个考点 +'+direct.length*conceptXP.direct+' XP');
-  if (used.length) parts.push('使用 '+used.length+' 个方法 +'+used.length*conceptXP.used+' XP');
-  if (parts.length) return '本题今日奖励　'+parts.join('　');
-  if (entry.directCorrect && !seen.length) return '暂无考点，可在「我的解题过程」中补充。';
-  return '本题今日奖励 +0 XP · 写出用过的方法，答错也能记录。';
+function topicXpAmount(entry) {
+  if (!entry) return 0;
+  const { used, direct } = scoreTopicEntry(entry);
+  return direct.length * conceptXP.direct + used.length * conceptXP.used;
 }
 
 function refreshTopicReward(entry) {
-  const reward=document.getElementById('topicReward');
-  if (reward) reward.textContent=topicRewardText(entry);
-  else if (entry.inkUsed?.length) {
-    const marker=document.querySelector('#stage .solution-panel');
-    if(marker)marker.insertAdjacentHTML('afterend','<div id="topicReward" role="status">'+esc(topicRewardText(entry))+'</div>');
+  const pill = document.getElementById('topicRewardXp');
+  const xp = topicXpAmount(entry);
+  if (pill) {
+    pill.textContent = '+' + xp + ' XP';
+    pill.classList.toggle('earned', xp > 0);
+    pill.hidden = !(quizAnswered || entry.inkUsed?.length);
   }
 }
 
@@ -114,8 +110,10 @@ function conceptEntry(q, prog) {
 
 function solutionPanel(q, prog) {
   const entry = conceptEntry(q, prog), draft = solutionDraft;
+  const xp = topicXpAmount(entry);
+  const showXp = !!(quizAnswered || entry.inkUsed?.length);
   return `<details class="solution-panel" ${draft.open ? 'open' : ''} ontoggle="if(this.isConnected && solutionDraft) solutionDraft.open=this.open">
-    <summary>${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看知识点' : '可选 · 记录实际用法'}</small></summary>
+    <summary><span class="sol-sum-left">${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看知识点' : '可选 · 记录实际用法'}</small></span><span class="sol-xp-pill ${xp > 0 ? 'earned' : ''}" id="topicRewardXp" ${showXp ? '' : 'hidden'}>+${xp} XP</span></summary>
     ${revealed ? `<label>题目涉及的知识点<input id="seenTopics" value="${esc(entry.topics.join('、'))}" onchange="correctSeenTopics(this.value)"></label>` : ''}
     <textarea id="solutionText" rows="3" placeholder="写下推导或思路，如：用洛必达法则，分子分母分别求导…" oninput="editSolution(this.value)">${esc(draft.text)}</textarea>
     <label>已使用的知识点 · 可修改，用顿号分隔
@@ -123,7 +121,7 @@ function solutionPanel(q, prog) {
     </label>
     <div class="solution-actions"><button class="pill-btn" onclick="analyzeSolution(this)">AI 分析思路</button>
     <small id="solutionMessage">${quizAnswered ? '修改后自动保存' : '提交作答时记录，答错也可计入'}</small></div>
-  </details>${quizAnswered || entry.inkUsed?.length ? `<div id="topicReward" role="status">${esc(topicRewardText(entry))}</div>` : ''}`;
+  </details>`;
 }
 
 function correctSeenTopics(value) {
@@ -195,14 +193,18 @@ function collectKnowledge(map, d, data) {
     if (q) entries[key] = { ...old, topics:questionTopics(q), used:[] };
   }
   function topic(name) {
-    if (!map.has(name)) map.set(name,{title:name, decks:new Set(), sources:new Set(), examples:[], s:0,f:0,direct:0,last:'',d,concept:true});
+    if (!map.has(name)) map.set(name,{title:name, decks:new Set(), sources:new Set(), examples:[], srsList:[], s:0,f:0,direct:0,last:'',d,concept:true});
     const item = map.get(name);
     item.decks.add(d.label);
     return item;
   }
+  const curDay = getCurrentPlanDayNum(d.p?.plan || d.p);
   for (const q of data.questions) {
+    const qRec = d.p?.srs?.[String(q.id)];
     for (const name of questionTopics(q)) {
-      topic(name).examples.push({q,label:d.label});
+      const it = topic(name);
+      it.examples.push({q,label:d.label});
+      if (qRec && qRec.firstDay) it.srsList.push({ stage: qRec.stage || 1, dueDay: qRec.dueDay || curDay, curDay });
     }
   }
   for (const e of Object.values(entries)) {
@@ -231,6 +233,7 @@ function renderStudyFlashcard(q, prog) {
       <div class="lesson-question">${renderMd(q.stem)}</div>
       ${revealed ? `<div class="lesson-answer">${renderMd(q.answer)}${renderMd(q.explanation)}</div>` : '<small>先回忆，再轻点查看答案</small>'}
     </div>
+    ${revealed && typeof questionVisualHtml === "function" ? questionVisualHtml(q, state.subject) : ''}
     ${revealed || !['公式填空','语义挖空'].includes(q.lessonType) ? lessonGraphButton(q) : ''}
     ${revealed ? sourceDetail(q) : ''}
     ${solutionPanel(q,prog)}

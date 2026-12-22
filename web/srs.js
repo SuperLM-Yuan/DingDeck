@@ -216,6 +216,7 @@ function revertVocabSrsRating(sid, uid, snap) {
     delete rec[event.kind + "Done"][uid];
     prog.journal[snap.eventKey] = { deleted: true, at: Date.now(), uid, day: event.day };
   }
+  if (prog.plan) prog.plan.forecast = null;
   if (snap.hadSessionWrong) _srsSessionWrong.add(uid); else _srsSessionWrong.delete(uid);
   if (snap.hadSessionFuzzy) _srsSessionFuzzy.add(uid); else _srsSessionFuzzy.delete(uid);
 }

@@ -36,6 +36,82 @@
   <span class="zen-pill-desk">⤢ 展开侧栏</span><span class="zen-pill-mob">⤢ 展开菜单</span><kbd class="kbd zen-pill-kbd">Esc</kbd>
 </button>
 
+<!-- First-Run Full-Screen Study Mode Welcome Chooser (shown before interactive onboarding) -->
+<div class="mw-overlay" id="modeWelcomeOverlay" aria-hidden="true">
+  <div class="mw-shell" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
+    <div class="mw-head">
+      <img class="mw-logo" src="icon.png" alt="叮卡">
+      <h2 id="mwTitle">选择你的默认学习模式</h2>
+      <p>之后新增的词库、试卷与教材都将默认采用此节奏，随时可在设置中调整</p>
+    </div>
+    <div class="mw-grid">
+      <button type="button" class="mw-card selected" id="mwCardFree" onclick="selectWelcomeMode('free')">
+        <div class="mw-card-top">
+          <span class="mw-card-title">自由记忆模式</span>
+          <span class="mw-badge rec">推荐 · 无焦虑</span>
+        </div>
+        <div class="mw-anim-box" aria-hidden="true">
+          <svg viewBox="0 0 280 96" class="mw-svg">
+            <rect x="10" y="22" width="54" height="50" rx="10" class="mw-day-box mw-done"/>
+            <text x="37" y="42" class="mw-t-hd">Day 1</text>
+            <text x="37" y="58" class="mw-t-sub">新 200</text>
+            <rect x="78" y="22" width="54" height="50" rx="10" class="mw-day-box mw-active"/>
+            <text x="105" y="42" class="mw-t-hd">Day 2</text>
+            <text x="105" y="58" class="mw-t-sub mw-free-rev">复50+新200</text>
+            <rect x="146" y="22" width="54" height="50" rx="10" class="mw-day-box"/>
+            <text x="173" y="42" class="mw-t-hd">Day 3</text>
+            <text x="173" y="58" class="mw-t-sub">新 200</text>
+            <rect x="214" y="22" width="54" height="50" rx="10" class="mw-day-box"/>
+            <text x="241" y="42" class="mw-t-hd">Day 4</text>
+            <text x="241" y="58" class="mw-t-sub">新 200</text>
+            <path d="M37 22 Q71 2 105 22" fill="none" stroke="#10B981" stroke-width="2" stroke-dasharray="4 3" class="mw-arc"/>
+            <circle cx="37" cy="22" r="4" fill="#10B981" class="mw-free-dot"/>
+            <text x="140" y="88" class="mw-t-cap">✓ 复习随真实已学动态生成 · 不新增延期天</text>
+          </svg>
+        </div>
+        <ul class="mw-points">
+          <li>设定每日新学词量，复习量按真实已学动态浮现</li>
+          <li>不锁过去、不新增延期天，随时加练或自由跳 Day</li>
+        </ul>
+      </button>
+
+      <button type="button" class="mw-card" id="mwCardStrict" onclick="selectWelcomeMode('strict')">
+        <div class="mw-card-top">
+          <span class="mw-card-title">严格顺延打卡模式</span>
+          <span class="mw-badge strict">考前硬核冲刺</span>
+        </div>
+        <div class="mw-anim-box" aria-hidden="true">
+          <svg viewBox="0 0 280 96" class="mw-svg">
+            <rect x="10" y="22" width="48" height="50" rx="10" class="mw-day-box mw-low"/>
+            <text x="34" y="41" class="mw-t-hd">Day 1</text>
+            <text x="34" y="57" class="mw-t-sub">50/200</text>
+            <rect x="64" y="22" width="56" height="50" rx="10" class="mw-day-box"/>
+            <text x="92" y="41" class="mw-t-hd">Day 2</text>
+            <text x="92" y="57" class="mw-t-sub">复50+新200</text>
+            <rect x="126" y="22" width="46" height="50" rx="10" class="mw-day-box"/>
+            <text x="149" y="41" class="mw-t-hd">Day 3</text>
+            <text x="149" y="57" class="mw-t-sub">新 200</text>
+            <text x="184" y="51" class="mw-t-sub">…</text>
+            <rect x="196" y="22" width="74" height="50" rx="10" class="mw-day-box mw-overdue-anim"/>
+            <text x="233" y="41" class="mw-t-hd mw-t-org">+Day 6 延</text>
+            <text x="233" y="57" class="mw-t-sub mw-t-org">补 150</text>
+            <path d="M34 22 Q134 -2 234 22" fill="none" stroke="#F97316" stroke-width="2" stroke-dasharray="4 3" class="mw-arc-strict"/>
+            <circle cx="34" cy="22" r="4.5" fill="#F97316" class="mw-strict-dot"/>
+            <text x="140" y="88" class="mw-t-cap">⏳ 当天未刷完自动顺延 · 末尾新增橙色补课天</text>
+          </svg>
+        </div>
+        <ul class="mw-points">
+          <li>按目标天数自动均分新学任务，打卡进度红黄绿变色</li>
+          <li>未完成部分自动顺延并在计划末尾生成橙色「延」天</li>
+        </ul>
+      </button>
+    </div>
+    <div class="mw-foot">
+      <button type="button" class="primary-btn mw-confirm-btn" onclick="confirmWelcomeMode()">确认模式，开启交互新手引导 →</button>
+    </div>
+  </div>
+</div>
+
 <!-- Interactive Spotlight Coach-Mark Onboarding Tour (Seamless Single-Layer SVG Mask + Live Preview Banner + Smart Popover) -->
 <div class="ob-tour" id="onboardingOverlay" aria-hidden="true">
   <svg class="ob-mask-svg" id="obMaskSvg" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">
@@ -105,7 +181,10 @@
       </div>
       <nav class="sb-nav" id="deskSubjNav"></nav>
 
-      <div class="sb-section-lbl" id="deskPlanTitle">学习计划</div>
+      <div class="sb-section-row sb-plan-hdr">
+        <span class="sb-section-lbl" id="deskPlanTitle" style="padding:0;margin:0">学习计划</span>
+        <button class="sb-add-btn quick-plan-btn" id="deskQuickJoinPlan" style="display:none" onclick="quickJoinCurrentPlan()">＋ 加入计划</button>
+      </div>
       <div class="sb-plan" id="deskPlanNav"></div>
     </div>
 
@@ -227,7 +306,7 @@
       <div class="set-group" id="scheduleForm">
         <label class="set-row"><span class="set-meta"><span class="set-title">本库加入学习计划</span>
           <span class="set-sub" style="display:block">未加入时只记录学习量，仍会安排到期复习。</span></span>
-          <input type="checkbox" id="scheduleMember" onchange="updatePlanHint()">
+          <input type="checkbox" id="scheduleMember" onchange="markScheduleDirty();updatePlanHint()">
         </label>
         <details id="morePlans"><summary>选择其他学科和词库 <span id="planCount"></span></summary>
           <div class="set-sub">可多选。每个库独立设置，新增库从今天开始，退出保留记录。</div>
@@ -243,11 +322,9 @@
           <input type="number" oninput="enableThisPlan()" id="scheduleValue" min="1" max="1000" inputmode="numeric">
         </label>
         <label class="set-row"><span class="set-title">补齐后显示「补」角标</span>
-          <input type="checkbox" id="makeupMark">
+          <input type="checkbox" id="makeupMark" onchange="markScheduleDirty()">
         </label>
-        <div class="set-row"><span id="scheduleHint" class="set-sub"></span>
-          <button class="set-pill-btn solid" onclick="saveScheduleForm()">保存日程</button>
-        </div>
+        <div class="set-row"><span id="scheduleHint" class="set-sub"></span></div>
       </div>
 
       <div class="set-group-lbl">平板手写</div>
@@ -561,33 +638,37 @@
   </div>
 </div>
 
-<!-- Custom Wordlist Importer + AI Prompt Guide Modal -->
+<!-- Personal AI Provider Setup Modal (Provider -> API Key -> Fetch/Select Model -> Test & Connect) -->
 <div id="aiModal" class="modal-bg" onclick="if(event.target===this)closeAISetup()">
   <form class="modal ai-panel" role="dialog" aria-modal="true" aria-labelledby="aiTitle" onsubmit="event.preventDefault();connectAI()" autocomplete="off">
     <header><h3 id="aiTitle">连接 AI</h3>
       <button type="button" class="set-close-x" aria-label="关闭" onclick="closeAISetup()">✕</button>
     </header>
     <div id="aiCurrent" hidden></div>
-    <p id="aiIntro">选好服务商，粘贴密钥即可。识别手写笔迹需要支持图片的模型。</p>
-    <label for="aiProvider">AI 服务商</label>
+    <p id="aiIntro">选好服务商并填写 API Key，可一键获取可用模型并测试连通性。</p>
+    <label for="aiProvider">1. AI 服务商</label>
     <select id="aiProvider" onchange="chooseAIProvider()"></select>
     <div id="aiCustom" hidden>
       <label>完整接口地址<input id="modelURL" type="url" placeholder="https://…/v1/chat/completions" autocomplete="off"></label>
     </div>
-    <details id="aiAdvanced">
-      <summary>模型设置（可选）</summary>
-      <label>模型名称<input id="modelName" placeholder="服务商提供的模型 ID" autocomplete="off"></label>
-    </details>
-    <div class="ai-label"><label for="modelToken">API Key</label>
+    <div class="ai-label"><label for="modelToken">2. API Key</label>
       <a id="aiKeyLink" target="_blank" rel="noopener noreferrer" onclick="return openKeyPage()">获取密钥 ↗</a>
     </div>
     <div class="ai-input">
-      <input type="password" id="modelToken" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="粘贴所选服务的密钥" aria-describedby="aiPrivacy" oninput="pasteGeneration++;matEl('aiPaste').textContent='粘贴';matEl('aiFeedback').textContent=''">
+      <input type="password" id="modelToken" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="粘贴所选服务的密钥" aria-describedby="aiPrivacy" oninput="pasteGeneration++;matEl('aiPaste').textContent='粘贴';setAIFeedback('')">
       <button type="button" class="set-pill-btn accent" id="aiPaste" onclick="pasteAIKey()">粘贴</button>
     </div>
+    <div class="ai-label"><label for="modelPicker">3. 选择模型</label>
+      <button type="button" class="ai-fetch-btn" id="aiFetchModels" onclick="fetchAIModels()">⟳ 获取模型列表</button>
+    </div>
+    <select id="modelPicker" onchange="onModelPickerChange()"></select>
+    <input id="modelName" placeholder="手动输入服务商提供的模型 ID" autocomplete="off" hidden>
     <div id="aiFeedback" role="status" aria-live="polite"></div>
     <p id="aiPrivacy"></p>
-    <button type="submit" id="aiConnect" class="set-pill-btn solid">验证并连接</button>
+    <div class="ai-btn-row">
+      <button type="button" id="aiTest" class="set-pill-btn accent" onclick="testAIConnection()">测试连接</button>
+      <button type="submit" id="aiConnect" class="set-pill-btn solid">保存并连接</button>
+    </div>
     <footer><button type="button" id="aiForget" onclick="clearPersonalModel()" hidden>断开并清除密钥</button></footer>
   </form>
 </div>
@@ -614,9 +695,27 @@
       </div>
       <div class="material-info" id="materialHelp"></div>
       <div class="material-tools">
-        <label class="pill-btn">选择文件<input hidden type="file" id="materialFile" onchange="readMaterial(this)"></label>
+        <label class="pill-btn">选择文件（可多选）<input hidden type="file" id="materialFile" multiple onchange="readMaterial(this)"></label>
         <button class="pill-btn" onclick="insertMaterialSample()">查看示例</button>
         <button class="pill-btn" onclick="closeMaterialImport();openImportDeckModal()">导入英语词表</button>
+      </div>
+      <div id="scanOcrBox" class="scan-ocr-box" hidden>
+        <div class="scan-ocr-head">
+          <strong>📷 扫描件 / 图片视觉识别（OCR）</strong>
+          <button type="button" class="pill-btn" style="padding:3px 8px;font-size:11px" onclick="clearPendingScans()">清除</button>
+        </div>
+        <div id="scanOcrSummary" class="scan-ocr-sub"></div>
+        <div class="scan-ocr-range">
+          <span>识别范围：第</span>
+          <input type="number" id="scanOcrStart" min="1" value="1" inputmode="numeric">
+          <span>至</span>
+          <input type="number" id="scanOcrEnd" min="1" value="10" inputmode="numeric">
+          <span id="scanOcrTotalLbl">页</span>
+          <button type="button" class="pill-btn" style="padding:4px 8px;font-size:11px" onclick="selectAllScanPages()">全部</button>
+        </div>
+        <div class="material-tools" style="margin:6px 0 0">
+          <button type="button" class="set-pill-btn solid" id="runScanOcrBtn" onclick="runScannedOcr()">📷 AI 视觉识别扫描页（文字+公式）</button>
+        </div>
       </div>
       <textarea id="materialText" class="deck-textarea" spellcheck="false" aria-label="资料原文" placeholder="粘贴题目或选择文件。可在这里修改原文。" oninput="clearMaterialPreview()"></textarea>
       <div id="personalAI" class="ai-entry">

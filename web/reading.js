@@ -241,30 +241,200 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
   };
 }
 
+function computeSrsReadingTarget(prog, todayItems, data) {
+  const deckSize = (data && data.vocab) ? data.vocab.length : 0;
+  const cur = prog.plan ? prog.plan.lastActiveDay : 1;
+  const today = (prog.plan && prog.plan.days && prog.plan.days[cur]) || { newTarget: 0, revTarget: 0, newIds: [], revIds: [] };
+  const srsMap = prog.srs || {};
+
+  // Build telemetry sample: prefer today's studied words; if < 6 words today, blend in recent SRS history
+  let sampleUids = todayItems.map(x => x.uid);
+  let fromHistory = false;
+  if (sampleUids.length < 6) {
+    const histUids = Object.keys(srsMap).filter(uid => !sampleUids.includes(uid));
+    if (histUids.length) {
+      histUids.sort((a, b) => (srsMap[b]?.lastSeenDay || 0) - (srsMap[a]?.lastSeenDay || 0));
+      sampleUids = [...sampleUids, ...histUids.slice(0, 30 - sampleUids.length)];
+      fromHistory = true;
+    }
+  }
+
+  let wrongCnt = 0, fuzzyCnt = 0, lowStageCnt = 0;
+  for (const uid of sampleUids) {
+    if (prog.wrong && prog.wrong[uid]) wrongCnt++;
+    else if (prog.fuzzy && prog.fuzzy[uid]) fuzzyCnt++;
+    const st = srsMap[uid] ? Number(srsMap[uid].stage || 0) : 0;
+    if (st <= 1) lowStageCnt++;
+  }
+  const n = sampleUids.length;
+  const weakRatio = n ? (wrongCnt * 1.45 + fuzzyCnt * 0.85) / n : 0.25;
+  const lowRatio = n ? lowStageCnt / n : 0.6;
+  const rawDaily = prog.schedule && prog.schedule.enrolled
+    ? (today.newTarget || 0) + (today.revTarget || 0)
+    : (prog.schedule?.daily || (today.newIds?.length || 0) + (today.revIds?.length || 0) || 30);
+  const dailyGoal = Math.max(12, Math.min(200, rawDaily || 30));
+
+  let target, reason, badge;
+  if (n >= 4 && weakRatio >= 0.45) {
+    target = 12;
+    badge = '高频抢救窗口';
+    reason = `记忆曲线监测：生词/错词占比偏高（${wrongCnt} 错 · ${fuzzyCnt} 模糊），建议每 12 词趁热做语境阅读防遗忘`;
+  } else if (n >= 4 && (weakRatio >= 0.26 || lowRatio >= 0.72)) {
+    target = 16;
+    badge = '新词巩固窗口';
+    reason = `记忆曲线监测：初学低阶词（Lv.0–1）与模糊词较多，推荐 16 词触发阅读回捞，短时转化长时记忆`;
+  } else if (n === 0 || weakRatio >= 0.14 || lowRatio >= 0.45) {
+    target = 20;
+    badge = '艾宾浩斯平衡窗口';
+    reason = n === 0
+      ? '记忆曲线初始推荐：先刷 20 词进入黄金语境检验区（随答题熟练度动态浮动）'
+      : '记忆曲线稳态区间：20 词搭配语境阅读，兼顾刷词心流与高留存率';
+  } else {
+    target = Math.min(30, Math.max(24, Math.round(dailyGoal * 0.15)));
+    badge = '高熟度扩容窗口';
+    reason = `当前熟词率高、记忆曲线稳健，自动扩容至 ${target} 词以生成更高密度语境阅读卷`;
+  }
+
+  const maxAllowed = deckSize ? Math.min(deckSize, Math.max(12, dailyGoal)) : target;
+  target = deckSize < 6 ? Math.max(1, deckSize) : Math.max(6, Math.min(target, maxAllowed));
+  return { target, reason, badge, wrongCnt, fuzzyCnt, lowStageCnt, sampleSize: n, fromHistory };
+}
+
+function getHistoricalStudiedWords(data, prog, excludeUids) {
+  const map = getVocabMapByUid(data);
+  const srsMap = prog.srs || {};
+  const seenSet = new Set(excludeUids || []);
+  const candUids = new Set();
+
+  for (const uid of Object.keys(prog.wrong || {})) if (prog.wrong[uid]) candUids.add(uid);
+  for (const uid of Object.keys(prog.fuzzy || {})) if (prog.fuzzy[uid]) candUids.add(uid);
+  for (const uid of Object.keys(srsMap)) candUids.add(uid);
+  for (const e of Object.values(prog.journal || {})) if (e && !e.deleted && e.uid) candUids.add(e.uid);
+  for (const uid of Object.keys(prog.done || {})) if (prog.done[uid]) candUids.add(uid);
+
+  const list = [];
+  for (const uid of candUids) {
+    if (seenSet.has(uid) || !map.has(uid)) continue;
+    const srs = srsMap[uid];
+    const isWrong = !!(prog.wrong && prog.wrong[uid]);
+    const isFuzzy = !!(prog.fuzzy && prog.fuzzy[uid]);
+    const tier = isWrong ? 0 : (isFuzzy ? 1 : 2);
+    const stage = srs ? Number(srs.stage || 0) : 1;
+    const dueDay = srs && Number.isFinite(srs.dueDay) ? srs.dueDay : 9999;
+    list.push({ item: { ...map.get(uid), uid }, tier, stage, dueDay, jitter: Math.random() * 0.35 });
+  }
+  // Prioritize: wrong > fuzzy > lowest SRS stage > earliest dueDay (most urgent memory-curve review)
+  list.sort((a, b) => (a.tier - b.tier) || (a.stage - b.stage) || (a.dueDay - b.dueDay) || (a.jitter - b.jitter));
+  return list.map(x => x.item);
+}
+
+function buildInstantReadingPool(data, prog, todayItems, minCount) {
+  const desired = Math.min(data.vocab.length, Math.max(minCount || 12, 12));
+  const selected = todayItems.slice();
+  const used = new Set(selected.map(x => x.uid));
+
+  let historySupCount = 0;
+  if (selected.length < desired) {
+    const hist = getHistoricalStudiedWords(data, prog, used);
+    for (const item of hist) {
+      if (selected.length >= desired) break;
+      used.add(item.uid);
+      selected.push(item);
+      historySupCount++;
+    }
+  }
+
+  let deckSupCount = 0;
+  if (selected.length < desired) {
+    for (const v of data.vocab) {
+      if (selected.length >= desired) break;
+      const uid = 'v_' + v.r;
+      if (used.has(uid)) continue;
+      used.add(uid);
+      selected.push({ ...v, uid });
+      deckSupCount++;
+    }
+  }
+
+  return {
+    items: selected,
+    todayCount: todayItems.length,
+    historySupCount,
+    deckSupCount,
+    desired,
+  };
+}
+
 function readingPool() {
   const sid = state.subject, data = DATA_CACHE[sid], prog = state.vocabProg[sid];
   const { tab, filtered } = getVocabFiltered(data);
   const free = !prog.schedule.enrolled || prog.schedule.mode === 'free';
-  const cur = prog.plan.lastActiveDay, today = prog.plan.days[cur];
-  const ids = free ? Object.values(prog.journal).filter(e => e.day === cur && !e.deleted).map(e => e.uid)
+  const cur = prog.plan.lastActiveDay;
+  const ids = free ? Object.values(prog.journal || {}).filter(e => e.day === cur && !e.deleted).map(e => e.uid)
     : tab.dayNum ? [...tab.newIds, ...tab.revIds] : filtered.map(x => x.uid);
   const map = getVocabMapByUid(data);
   const items = [...new Set(ids)].filter(id => map.has(id)).map(uid => ({ ...map.get(uid), uid }));
   const key = free ? 'free/' + getTodayDateStr() : 'strict/' + tab.id;
-  const threshold = free ? Math.min(30, Math.max(1, prog.schedule.enrolled ?
-    today.newTarget+today.revTarget : today.newIds.length+today.revIds.length)) : 1;
-  return { data, prog, key, items, threshold, title: free ? '今日所学' : tab.title };
+  const srsRec = free ? computeSrsReadingTarget(prog, items, data) : {
+    target: 1,
+    badge: '严格分组模式',
+    reason: '按当前分组全部词汇智能加权出题（错词与模糊词优先）。',
+  };
+  const threshold = free ? srsRec.target : 1;
+  const historyAvail = getHistoricalStudiedWords(data, prog, items.map(x => x.uid)).length;
+  return { data, prog, key, items, threshold, free, srsRec, historyAvail, title: free ? '今日所学' : tab.title };
 }
 
 function readingEntryHtml() {
-  const { items, threshold } = readingPool();
-  const missing = threshold - items.length;
-  if (!items.length && state.vocabProg[state.subject].schedule.mode === 'strict') {
-    return '<div class="done-box"><h2>这组没有可出题的词</h2><p>切换到有词的 Day 即可生成阅读卷。</p></div>';
+  const { data, items, threshold, free, srsRec, historyAvail } = readingPool();
+  const missing = Math.max(0, threshold - items.length);
+  const desired = Math.min(data.vocab.length, Math.max(12, threshold));
+  if (!free && !items.length) {
+    return `<div class="done-box"><h2>这组没有可出题的词</h2><p>切换到有词的 Day 即可生成阅读卷，或直接用往期已学词汇抽卷。</p>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px">
+        <button class="primary-btn" style="margin:0" onclick="startGroupReadingExam(true, true)">⚡ 直接生成阅读卷</button>
+      </div></div>`;
   }
-  return `<div class="done-box"><h2>${missing > 0 ? '再学 ' + missing + ' 个词解锁阅读卷' : '阅读卷已就绪'}</h2>
-    <p>已收录 ${items.length} 个词 · 作答后保留原题，再次进入时追加新题。</p>
-    ${missing > 0 ? '' : '<button class="primary-btn" onclick="startGroupReadingExam(false)">进入阅读卷</button>'}</div>`;
+  const pct = threshold ? Math.min(100, Math.round(items.length * 100 / threshold)) : 100;
+  let directTip = '';
+  if (missing > 0) {
+    if (items.length > 0 && historyAvail > 0) {
+      const needMore = Math.max(0, desired - items.length);
+      const fromHist = Math.min(historyAvail, needMore);
+      const fromDeck = Math.max(0, needMore - fromHist);
+      directTip = `直出说明：将收录今日已学 ${items.length} 词 + 往期易忘词补齐 ${fromHist} 词${fromDeck ? ` + 高频词 ${fromDeck} 词` : ''}。`;
+    } else if (items.length === 0 && historyAvail > 0) {
+      const fromHist = Math.min(historyAvail, desired);
+      const fromDeck = Math.max(0, desired - fromHist);
+      directTip = `今日尚未开刷：直接生成将优先抽取以往刷过的 ${fromHist} 个错词/待复习词${fromDeck ? `（不足补 ${fromDeck} 个高频词）` : ''}。`;
+    } else {
+      directTip = `当前已刷历史词较少：直接生成将从本词库高频词自动补齐至 ${desired} 词，立即开练！`;
+    }
+  }
+  return `<div class="done-box reading-entry-box">
+    <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:700;margin-bottom:8px">
+      🧠 记忆曲线自适应 · ${esc(srsRec.badge)}（推荐 ${threshold} 词）
+    </div>
+    <h2 style="margin:4px 0 8px">${missing > 0 ? `再学 ${missing} 个词达最佳记忆窗口` : '今日阅读卷已达最佳记忆窗口'}</h2>
+    <p style="margin:0 0 10px;line-height:1.55">${esc(srsRec.reason)}</p>
+    <div style="max-width:340px;margin:0 auto 10px;text-align:left">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px">
+        <span>今日已学 <b style="color:var(--text)">${items.length}</b> / ${threshold} 词</span>
+        <span>往期可补 <b>${historyAvail}</b> 词</span>
+      </div>
+      <div style="height:8px;border-radius:999px;background:var(--border);overflow:hidden">
+        <div style="height:100%;width:${pct}%;background:var(--primary);border-radius:999px;transition:width .35s"></div>
+      </div>
+    </div>
+    ${directTip ? `<p style="font-size:12px;color:var(--muted);margin:6px auto 12px;max-width:360px;line-height:1.5">${esc(directTip)}</p>` : ''}
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px">
+      ${missing > 0
+        ? `<button class="primary-btn" style="margin:0" onclick="startGroupReadingExam(true, true)">⚡ 直接生成阅读卷</button>
+           <button class="pill-btn" style="padding:10px 16px" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">继续刷词</button>`
+        : `<button class="primary-btn" style="margin:0" onclick="startGroupReadingExam(false, false)">进入阅读卷</button>
+           <button class="pill-btn" style="padding:10px 16px" onclick="startGroupReadingExam(true, true)">⚡ 直接重新组卷</button>`}
+    </div>
+  </div>`;
 }
 
 function saveReadingAnswer(uid) {
@@ -294,29 +464,78 @@ function countReadingText(data, xp, text) {
   xp.updatedAt = Date.now();
 }
 
-function startGroupReadingExam(forceNew) {
+function startGroupReadingExam(forceNew, allowSupplement) {
   if (!isVocabSubject()) return;
-  const { data, prog, key, items, threshold, title } = readingPool();
+  const { data, prog, key, items, threshold, srsRec, title } = readingPool();
   const ui = state.vocabUI[state.subject];
   ui.mode = 'reading';
   dayDrawerOpen = false;
   if (!prog.papers) prog.papers = {};
   if (!prog.exposure) prog.exposure = {};
   let paper = prog.papers[key];
-  if (!items.length || (items.length < threshold && !paper?.started)) {
+  const canResume = !forceNew && paper && (paper.started || paper.sourceMeta?.direct);
+  const directMode = !!allowSupplement;
+
+  if (!directMode && !canResume && (!items.length || items.length < threshold)) {
     activeReadingPaper = null;
     renderCurrentSubject();
     return;
   }
+
+  let effectiveItems = items;
+  let sourceMeta = null;
+  if (directMode && items.length < Math.max(12, threshold)) {
+    const built = buildInstantReadingPool(data, prog, items, Math.max(12, threshold));
+    effectiveItems = built.items;
+    sourceMeta = {
+      direct: true,
+      todayCount: built.todayCount,
+      historySupCount: built.historySupCount,
+      deckSupCount: built.deckSupCount,
+      srsTarget: threshold,
+      srsBadge: srsRec.badge,
+    };
+  } else if (directMode) {
+    sourceMeta = {
+      direct: true,
+      todayCount: items.length,
+      historySupCount: 0,
+      deckSupCount: 0,
+      srsTarget: threshold,
+      srsBadge: srsRec.badge,
+    };
+  }
+
+  if (!effectiveItems.length && !canResume) {
+    activeReadingPaper = null;
+    renderCurrentSubject();
+    return;
+  }
+
   const covered = new Set(paper?.covered || []);
   const fresh = items.filter(x => !covered.has(x.uid));
-  const rebuild = !paper || (!paper.started && (forceNew || fresh.length)) || (forceNew && paper.submitted);
+  const rebuild = !paper || forceNew || (!paper.started && !paper.sourceMeta?.direct && fresh.length);
   if (rebuild) {
-    paper = buildReadingExamPaper(data, { title }, items, prog);
-    if (!paper) return;
+    const paperTitle = sourceMeta && (sourceMeta.historySupCount > 0 || sourceMeta.deckSupCount > 0)
+      ? `${title}·智能补齐卷`
+      : title;
+    paper = buildReadingExamPaper(data, { title: paperTitle }, effectiveItems, prog);
+    if (!paper) {
+      activeReadingPaper = null;
+      renderCurrentSubject();
+      return;
+    }
     paper.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     paper.covered = [];
     paper.extra = [];
+    paper.sourceMeta = sourceMeta || {
+      direct: false,
+      todayCount: effectiveItems.length,
+      historySupCount: 0,
+      deckSupCount: 0,
+      srsTarget: threshold,
+      srsBadge: srsRec.badge,
+    };
     prog.papers[key] = paper;
     const xp = prog.exposure[paper.id] = { seen: {}, filled: {} };
     const text = [
@@ -326,17 +545,21 @@ function startGroupReadingExam(forceNew) {
     ].join(' ');
     countReadingText(data, xp, text);
   }
+  const poolForExtra = rebuild ? effectiveItems : fresh;
   if (rebuild || fresh.length) {
     // Compact supplemental questions reference the source deck by uid.
     // Once started, all previously numbered questions stay in place.
     const used = new Set([...paper.secAItems, ...paper.secCQuestions].map(q => q.item.uid));
-    const added = (rebuild ? items : fresh).filter(x => !used.has(x.uid));
+    const added = poolForExtra.filter(x => !used.has(x.uid));
+    const distractorBase = effectiveItems.length >= 4
+      ? effectiveItems
+      : (items.length >= 4 ? items : data.vocab.slice(0, 24).map(v => ({ ...v, uid: 'v_' + v.r })));
     for (const item of added) {
       const choices = [item.uid];
       const meanings = new Set([item.m]);
-      const offset = Math.floor(Math.random() * items.length);
-      for (let i = 0; i < items.length && choices.length < 4; i++) {
-        const other = items[(i + offset) % items.length];
+      const offset = Math.floor(Math.random() * Math.max(1, distractorBase.length));
+      for (let i = 0; i < distractorBase.length && choices.length < 4; i++) {
+        const other = distractorBase[(i + offset) % distractorBase.length];
         if (!meanings.has(other.m)) { meanings.add(other.m); choices.push(other.uid); }
       }
       const index = Math.floor(Math.random() * choices.length);
@@ -344,9 +567,9 @@ function startGroupReadingExam(forceNew) {
       paper.extra.push({ uid: item.uid, choices, qnum: 51 + paper.extra.length });
     }
     if (added.length) countReadingText(data, prog.exposure[paper.id], added.map(x => x.w).join(' '));
-    paper.covered.push(...(rebuild ? items : fresh).map(x => x.uid));
+    paper.covered.push(...poolForExtra.map(x => x.uid));
     paper.updatedAt = Date.now();
-    if (added.length) paper.submitted = false;
+    if (added.length && !rebuild) paper.submitted = false;
   }
   activeReadingPaper = paper;
   activeBlankIdx = 0;
@@ -491,7 +714,7 @@ function renderReadingExamHtml(paper) {
       <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px">
         本卷做错的词汇已自动加入「错词本」以便回炉强化！
       </div>
-      <button class="primary-btn" onclick="startGroupReadingExam(true)">再出一套新阅读卷</button>
+      <button class="primary-btn" onclick="startGroupReadingExam(true, true)">再出一套新阅读卷</button>
       <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷卡</button>
     </div>` : "";
 
@@ -567,12 +790,18 @@ function renderReadingExamHtml(paper) {
       </div>`;
   }).join("");
 
+  const sm = paper.sourceMeta;
+  const sourceBadgeHtml = sm && (sm.historySupCount > 0 || sm.deckSupCount > 0)
+    ? `<span class="badge" style="background:var(--primary-soft);color:var(--primary)">⚡ 今日 ${sm.todayCount} 词${sm.historySupCount ? ` + 往期回捞 ${sm.historySupCount} 词` : ''}${sm.deckSupCount ? ` + 高频补齐 ${sm.deckSupCount} 词` : ''}</span>`
+    : (sm && sm.srsBadge ? `<span class="badge" style="background:var(--primary-soft);color:var(--primary)">🧠 ${esc(sm.srsBadge)}</span>` : '');
+
   return `
     <div class="cet-paper">
       <div class="cet-hdr">
         <div class="cet-part">Part III &nbsp; Reading Comprehension</div>
         <div class="cet-sub">${esc(paper.subjectName)} · ${esc(paper.tabTitle)} 专属巩固阅读卷（仿 CET-6 真题体例）</div>
         <div class="cet-weight-bar">
+          ${sourceBadgeHtml}
           <span class="badge wrong">不认识重点 ${paper.stats.no} 处</span>
           <span class="badge rev">模糊强化 ${paper.stats.mid} 处</span>
           <span class="badge new">已掌握串联 ${paper.stats.ok} 处</span>
@@ -601,10 +830,10 @@ function renderReadingExamHtml(paper) {
       ${!sub ? `
         <div style="display:flex;gap:9px;margin-top:14px">
           <button class="primary-btn" style="flex:1;padding:12px;margin:0;font-size:15px" onclick="submitReadingExam()">交卷并查看逐题精析</button>
-          ${paper.started ? '' : '<button class="pill-btn" onclick="startGroupReadingExam(true)">换题</button>'}
+          ${paper.started ? '' : '<button class="pill-btn" onclick="startGroupReadingExam(true, true)">⚡ 换一套题</button>'}
         </div>` : `
         <div style="text-align:center;margin-top:12px">
-          <button class="primary-btn" onclick="startGroupReadingExam(true)">再出一套新阅读卷</button>
+          <button class="primary-btn" onclick="startGroupReadingExam(true, true)">再出一套新阅读卷</button>
           <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷词</button>
         </div>`}
     </div>`;

@@ -7,7 +7,17 @@ function addLab(names, title, variable, min, max, step, initial, draw) {
 }
 
 const demoBlue='#3578cb', demoOrange='#da6426', demoTeal='#008b78';
-const roundDemo=(n,digits=3)=>Number(n.toFixed(digits)).toString().replace('-','−');
+const roundDemo=(n,digits=2)=>{
+  const d=Math.min(3,Math.max(0,digits));
+  const v=Math.abs(n)<1e-9?0:n;
+  return v.toFixed(d).replace(/\.000$/,'').replace(/\.00$/,'').replace('-','−');
+};
+function formatSliderFixed(val, step) {
+  const s = Number(step) || 1;
+  const dec = s >= 1 ? 0 : (s >= 0.1 ? 1 : 2);
+  const v = Math.abs(val) < 1e-9 ? 0 : val;
+  return v.toFixed(dec).replace('-', '−');
+}
 const demoText=(x,y,text,color='currentColor',anchor='middle')=>
   `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}">${esc(text)}</text>`;
 const demoLine=(x,y,x2,y2,color,width=2,dash='')=>
@@ -580,77 +590,1054 @@ function demoExample(box,item,index) {
 }
 
 let stopWallDemo=null;
-function activateConceptDemo(wrapper,item) {
-  const box=wrapper.querySelector('.concept-demo');
-  if(!box)return;
-  const examples=box.querySelector('.demo-examples');
-  if(examples) {
-    const init=()=>{
-      if(examples.open && !examples.querySelector('.demo-example-body').childElementCount)demoExample(box,item,0);
-    };
-    examples.ontoggle=init;
-    init();
+function mountDemoSpec(box, spec, opts = {}) {
+  if (!box || !spec) return;
+  const svg = box.querySelector('.demo-canvas');
+  const slider = box.querySelector('.demo-slider input');
+  const play = box.querySelector('[data-play]');
+  const resetBtn = box.querySelector('[data-reset]');
+  const fullBtn = box.querySelector('[data-full]');
+  if (!svg || !slider || !play) return;
+
+  // Stop any previously mounted animation on this box
+  if (typeof box.__stopDemo === 'function') box.__stopDemo();
+
+  const labelEl = box.querySelector('.demo-slider label');
+  const titleEl = box.querySelector('.demo-top b');
+  if (titleEl) titleEl.textContent = spec.title;
+  if (labelEl) {
+    const out = labelEl.querySelector('output');
+    if (labelEl.firstChild && labelEl.firstChild.nodeType === 3) {
+      labelEl.firstChild.nodeValue = spec.variable;
+    } else if (out) {
+      labelEl.insertBefore(document.createTextNode(spec.variable), out);
+    }
   }
-  const spec=conceptSpec(item);
-  if(!spec)return;
-  const svg=box.querySelector('.demo-canvas'), slider=box.querySelector('.demo-slider input');
-  const play=box.querySelector('[data-play]');
-  let frame=0,drag=null;
+  slider.min = String(spec.min);
+  slider.max = String(spec.max);
+  slider.step = String(spec.step);
+  slider.value = String(spec.initial);
+  if (fullBtn) fullBtn.style.display = spec.full ? '' : 'none';
+
+  const topicLabel = spec.exampleTopic || opts.topicLabel || spec.title;
+  let frame = 0, drag = null;
   function paint(x) {
-    slider.value=String(x);
-    const v=Number(slider.value);
-    const result=spec.draw(v,spec.exampleTopic||item.title);
-    svg.innerHTML=result.svg;
-    svg.setAttribute('aria-label',spec.title+'，'+result.value);
-    box.querySelector('output').textContent=roundDemo(v);
-    box.querySelector('.demo-value').textContent=result.value;
-    box.querySelector('.demo-note').textContent=result.caption;
+    slider.value = String(x);
+    const v = Number(slider.value);
+    const result = spec.draw(v, topicLabel);
+    svg.innerHTML = result.svg;
+    const out = box.querySelector('output');
+    const outTxt = spec.formatVal ? spec.formatVal(v) : formatSliderFixed(v, spec.step);
+    if (out && out.textContent !== outTxt) out.textContent = outTxt;
+    const valEl = box.querySelector('.demo-value');
+    if (valEl && valEl.textContent !== result.value) valEl.textContent = result.value;
+    const noteEl = box.querySelector('.demo-note');
+    if (noteEl && noteEl.textContent !== result.caption) noteEl.textContent = result.caption;
   }
   function stop() {
     cancelAnimationFrame(frame);
-    frame=0;play.textContent='播放';
-    if(stopWallDemo===stop)stopWallDemo=null;
+    frame = 0;
+    play.textContent = '播放';
+    if (stopWallDemo === stop) stopWallDemo = null;
   }
+  box.__stopDemo = stop;
   function point(e) {
-    const bounds=svg.getBoundingClientRect();
-    const x=(e.clientX-bounds.left)*340/bounds.width;
-    const ratio=Math.max(0,Math.min(1,(x-31)/294));
-    // Derivative handle follows B's horizontal position; the slider
-    // expresses h relative to A, not the absolute x-coordinate.
-    if(spec.full==='square')paint(-2+3.6*ratio);
-    else if(spec.full==='absolute')paint(-2+4*ratio);
-    else paint(spec.min+(spec.max-spec.min)*ratio);
-  }
-  svg.onpointerdown=e=>{
-    if (drag!==null || e.button!==0) return;
-    stop();drag=e.pointerId;svg.setPointerCapture(drag);point(e);
-  };
-  svg.onpointermove=e=>{if(drag===e.pointerId)point(e);};
-  svg.onpointerup=svg.onpointercancel=svg.onlostpointercapture=e=>{if(e.pointerId===drag)drag=null;};
-  slider.oninput=()=>{stop();paint(+slider.value);};
-  box.querySelector('[data-reset]').onclick=()=>{stop();paint(spec.initial);};
-  box.querySelector('[data-full]')?.addEventListener('click',()=>{stop();openCalculusLab(spec.full);});
-  play.onclick=()=>{
-    if(frame){stop();return;}
-    stopWallDemo?.();stopWallDemo=stop;
-    const start=performance.now(), length=spec.max-spec.min, end=spec.max;
-    const from=+slider.value===end ? spec.min:+slider.value;
-    const sweep=end-from+length;
-    let last=-1;
-    function tick(now) {
-      if(!box.isConnected || !wrapper.classList.contains('expanded') || !document.getElementById('recordsModal').classList.contains('open')) {stop();return;}
-      const t=Math.max(0,Math.min(1,(now-start)/6900));
-      if(now-last>=42 || t===1) {
-        const delta=sweep*t;
-        const next=delta<=end-from ? from+delta : 2*end-from-delta;
-        const quantized=spec.min+Math.round((next-spec.min)/spec.step)*spec.step;
-        if(Math.abs(+slider.value-quantized)>spec.step/2)paint(quantized);
-        last=now;
-      }
-      if(t<1)frame=requestAnimationFrame(tick);else stop();
+    const bounds = svg.getBoundingClientRect();
+    if (!bounds.width) return;
+    const x = (e.clientX - bounds.left) * 340 / bounds.width;
+    const ratio = Math.max(0, Math.min(1, (x - 31) / 294));
+    if (spec.full === 'square') paint(-2 + 3.6 * ratio);
+    else if (spec.full === 'absolute') paint(-2 + 4 * ratio);
+    else {
+      const raw = spec.min + (spec.max - spec.min) * ratio;
+      const qVal = spec.min + Math.round((raw - spec.min) / spec.step) * spec.step;
+      paint(Math.max(spec.min, Math.min(spec.max, qVal)));
     }
-    play.textContent='暂停';frame=requestAnimationFrame(tick);
+  }
+  svg.onpointerdown = e => {
+    if (drag !== null || e.button !== 0) return;
+    stop(); drag = e.pointerId; svg.setPointerCapture(drag); point(e);
+  };
+  svg.onpointermove = e => { if (drag === e.pointerId) point(e); };
+  svg.onpointerup = svg.onpointercancel = svg.onlostpointercapture = e => { if (e.pointerId === drag) drag = null; };
+  slider.oninput = () => { stop(); paint(+slider.value); };
+  if (resetBtn) resetBtn.onclick = () => { stop(); paint(spec.initial); };
+  if (fullBtn) fullBtn.onclick = () => { if (spec.full) { stop(); openCalculusLab(spec.full); } };
+  play.onclick = () => {
+    if (frame) { stop(); return; }
+    stopWallDemo?.(); stopWallDemo = stop;
+    const start = performance.now(), length = spec.max - spec.min, end = spec.max;
+    const from = +slider.value === end ? spec.min : +slider.value;
+    const sweep = end - from + length;
+    let last = -1;
+    const totalSteps = Math.max(1, Math.round(length / spec.step));
+    // Smooth calm playback (~95ms cadence, 8.2s full sweep, quantized to clean display increments so digits never strobe!)
+    const playStep = totalSteps > 80 ? Number((length / 50).toFixed(2)) || spec.step : spec.step;
+    function tick(now) {
+      const inWall = !!opts.inWall;
+      if (!box.isConnected || (inWall && (!opts.wrapper?.classList.contains('expanded') || !document.getElementById('recordsModal')?.classList.contains('open')))) {
+        stop(); return;
+      }
+      const t = Math.max(0, Math.min(1, (now - start) / 8200));
+      if (now - last >= 95 || t === 1) {
+        const delta = sweep * t;
+        const next = delta <= end - from ? from + delta : 2 * end - from - delta;
+        const quantized = Math.max(spec.min, Math.min(spec.max, spec.min + Math.round((next - spec.min) / playStep) * playStep));
+        if (Math.abs(+slider.value - quantized) >= playStep / 2 || t === 1) paint(quantized);
+        last = now;
+      }
+      if (t < 1) frame = requestAnimationFrame(tick); else stop();
+    }
+    play.textContent = '暂停'; frame = requestAnimationFrame(tick);
   };
   paint(+slider.value);
+}
+
+function activateConceptDemo(wrapper, item) {
+  const box = wrapper.querySelector('.concept-demo');
+  if (!box) return;
+  const examples = box.querySelector('.demo-examples');
+  if (examples) {
+    const init = () => {
+      if (examples.open && !examples.querySelector('.demo-example-body').childElementCount) demoExample(box, item, 0);
+    };
+    examples.ontoggle = init;
+    init();
+  }
+  const spec = conceptSpec(item);
+  if (!spec) return;
+  mountDemoSpec(box, spec, { topicLabel: item.title, inWall: true, wrapper });
+}
+
+/* ==================== QUESTION EXPLANATION VISUALIZER ENGINE ==================== */
+/* Safe recursive-descent math expression parser (zero eval / Function) */
+function normalizeMathLatex(raw) {
+  let s = String(raw || '').trim();
+  if (!s || s.length > 140) return '';
+  s = s.replace(/\$+/g, '')
+    .replace(/\\(?:left|right|displaystyle|textstyle|,|;|!|quad|qquad)/g, '')
+    .replace(/\\text\{[^}]*\}/g, '')
+    .replace(/\\cdot|\\times|[·×]/g, '*')
+    .replace(/[−–—]/g, '-')
+    .replace(/＋/g, '+')
+    .replace(/（/g, '(').replace(/）/g, ')')
+    .replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/⁵/g, '^5');
+
+  // Expand up to 4 nested \frac{A}{B}
+  for (let pass = 0; pass < 4 && s.includes('\\frac'); pass++) {
+    s = s.replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '(($1)/($2))');
+    s = s.replace(/\\frac\s*([a-zA-Z0-9])\s*([a-zA-Z0-9])/g, '(($1)/($2))');
+  }
+  for (let pass = 0; pass < 3 && s.includes('\\sqrt'); pass++) {
+    s = s.replace(/\\sqrt\s*\{([^{}]+)\}/g, 'sqrt($1)');
+    s = s.replace(/\\sqrt\s*([a-zA-Z0-9])/g, 'sqrt($1)');
+  }
+  s = s.replace(/\\(arcsin|arccos|arctan|asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|exp|ln|log|sqrt|abs)\b/gi, '$1')
+    .replace(/\\pi\b|π/g, 'pi')
+    .replace(/\|([^|]+)\|/g, 'abs($1)')
+    .replace(/\{/g, '(').replace(/\}/g, ')')
+    .replace(/\s+/g, '');
+  return s;
+}
+
+function parseSafeMathExpr(raw) {
+  const expr = normalizeMathLatex(raw);
+  if (!expr || expr.length > 120) return null;
+  const FUNCS = new Set(['sin','cos','tan','asin','acos','atan','arcsin','arccos','arctan','sinh','cosh','tanh','exp','ln','log','sqrt','abs']);
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if ((ch >= '0' && ch <= '9') || ch === '.') {
+      let j = i;
+      while (j < expr.length && ((expr[j] >= '0' && expr[j] <= '9') || expr[j] === '.')) j++;
+      const num = Number(expr.slice(i, j));
+      if (!Number.isFinite(num)) return null;
+      tokens.push({ t: 'num', v: num });
+      i = j;
+      continue;
+    }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      let matched = null;
+      const rest = expr.slice(i).toLowerCase();
+      for (const fn of ['arcsin','arccos','arctan','sinh','cosh','tanh','asin','acos','atan','sqrt','sin','cos','tan','exp','abs','log','ln','pi']) {
+        if (rest.startsWith(fn)) { matched = fn; break; }
+      }
+      if (matched) {
+        if (matched === 'pi') tokens.push({ t: 'num', v: Math.PI });
+        else tokens.push({ t: 'fn', v: matched });
+        i += matched.length;
+        continue;
+      }
+      const low = ch.toLowerCase();
+      if (low === 'x' || low === 't') {
+        tokens.push({ t: 'var', v: 'x' });
+        i++;
+        continue;
+      }
+      if (low === 'e') {
+        tokens.push({ t: 'num', v: Math.E });
+        i++;
+        continue;
+      }
+      // Unknown symbolic parameter (e.g. a, b, k) -> cannot plot directly as concrete curve
+      return null;
+    }
+    if ('+-*/^()'.includes(ch)) {
+      tokens.push({ t: 'op', v: ch });
+      i++;
+      continue;
+    }
+    return null;
+  }
+  if (!tokens.length || !tokens.some(tk => tk.t === 'var')) return null;
+
+  // Build AST via recursive descent
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const eat = () => tokens[pos++];
+
+  function parseExpr() {
+    let node = parseTerm();
+    while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+      const op = eat().v;
+      const right = parseTerm();
+      node = { op, left: node, right };
+    }
+    return node;
+  }
+  function startsFactor(tk) {
+    return tk && (tk.t === 'num' || tk.t === 'var' || tk.t === 'fn' || (tk.t === 'op' && tk.v === '('));
+  }
+  function parseTerm() {
+    let node = parseUnary();
+    while (peek()) {
+      if (peek().t === 'op' && (peek().v === '*' || peek().v === '/')) {
+        const op = eat().v;
+        node = { op, left: node, right: parseUnary() };
+      } else if (startsFactor(peek())) {
+        // Implicit multiplication: 2x, x sin(x), (x-1)(x+2)
+        node = { op: '*', left: node, right: parseUnary() };
+      } else break;
+    }
+    return node;
+  }
+  function parseUnary() {
+    if (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+      const op = eat().v;
+      const arg = parseUnary();
+      return op === '-' ? { op: 'neg', arg } : arg;
+    }
+    return parsePower();
+  }
+  function parsePower() {
+    let base = parsePrimary();
+    if (peek() && peek().t === 'op' && peek().v === '^') {
+      eat();
+      const exp = parseUnary();
+      return { op: '^', left: base, right: exp };
+    }
+    return base;
+  }
+  function parsePrimary() {
+    const tk = peek();
+    if (!tk) throw new Error('eof');
+    if (tk.t === 'num') { eat(); return { op: 'num', v: tk.v }; }
+    if (tk.t === 'var') { eat(); return { op: 'var' }; }
+    if (tk.t === 'fn') {
+      const fn = eat().v;
+      let arg;
+      if (peek() && peek().t === 'op' && peek().v === '(') {
+        eat();
+        arg = parseExpr();
+        if (!peek() || peek().t !== 'op' || peek().v !== ')') throw new Error('paren');
+        eat();
+      } else {
+        arg = parsePower();
+      }
+      return { op: 'fn', fn, arg };
+    }
+    if (tk.t === 'op' && tk.v === '(') {
+      eat();
+      const inner = parseExpr();
+      if (!peek() || peek().t !== 'op' || peek().v !== ')') throw new Error('paren');
+      eat();
+      return inner;
+    }
+    throw new Error('unexpected');
+  }
+
+  let ast;
+  try {
+    ast = parseExpr();
+    if (pos !== tokens.length) return null;
+  } catch (e) {
+    return null;
+  }
+
+  function evalAst(node, x) {
+    switch (node.op) {
+      case 'num': return node.v;
+      case 'var': return x;
+      case 'neg': return -evalAst(node.arg, x);
+      case '+': return evalAst(node.left, x) + evalAst(node.right, x);
+      case '-': return evalAst(node.left, x) - evalAst(node.right, x);
+      case '*': return evalAst(node.left, x) * evalAst(node.right, x);
+      case '/': return evalAst(node.left, x) / evalAst(node.right, x);
+      case '^': return Math.pow(evalAst(node.left, x), evalAst(node.right, x));
+      case 'fn': {
+        const a = evalAst(node.arg, x);
+        if (node.fn === 'sin') return Math.sin(a);
+        if (node.fn === 'cos') return Math.cos(a);
+        if (node.fn === 'tan') return Math.tan(a);
+        if (node.fn === 'asin' || node.fn === 'arcsin') return Math.asin(a);
+        if (node.fn === 'acos' || node.fn === 'arccos') return Math.acos(a);
+        if (node.fn === 'atan' || node.fn === 'arctan') return Math.atan(a);
+        if (node.fn === 'sinh') return Math.sinh(a);
+        if (node.fn === 'cosh') return Math.cosh(a);
+        if (node.fn === 'tanh') return Math.tanh(a);
+        if (node.fn === 'exp') return Math.exp(a);
+        if (node.fn === 'ln' || node.fn === 'log') return Math.log(a);
+        if (node.fn === 'sqrt') return Math.sqrt(a);
+        if (node.fn === 'abs') return Math.abs(a);
+        return NaN;
+      }
+      default: return NaN;
+    }
+  }
+
+  const fn = x => {
+    const v = evalAst(ast, x);
+    return Number.isFinite(v) ? v : NaN;
+  };
+  // Verify the parsed function is finite over at least a reasonable domain
+  let okPts = 0;
+  for (let k = -20; k <= 20; k++) {
+    const v = fn(k * 0.25);
+    if (Number.isFinite(v) && Math.abs(v) < 1e6) okPts++;
+  }
+  if (okPts < 6) return null;
+
+  const pretty = expr
+    .replace(/\*/g, '')
+    .replace(/\^2\b/g, '²').replace(/\^3\b/g, '³').replace(/\^4\b/g, '⁴')
+    .replace(/-/g, '−');
+  return { fn, label: pretty.length > 26 ? pretty.slice(0, 25) + '…' : pretty, raw: expr };
+}
+
+function extractQuestionFunctions(q) {
+  const src = [q.stem, q.answer, q.explanation].filter(Boolean).join('\n');
+  const found = [];
+  const seen = new Set();
+  let envelopeMode = null;
+
+  const pushExpr = (name, rawExpr) => {
+    if (!rawExpr || found.length >= 2) return;
+    const cleaned = rawExpr.replace(/(?:在|当|的|求|时|处|上|为|则|且|其中).*$/, '').replace(/[，。；、,.;!?？]+$/, '').trim();
+    if (!cleaned || cleaned.length > 90) return;
+    const parsed = parseSafeMathExpr(cleaned);
+    if (!parsed || seen.has(parsed.raw)) return;
+    seen.add(parsed.raw);
+    found.push({ name, ...parsed });
+  };
+
+  // 1. Detect explicit max{A, B} / min{A, B} patterns (super common in Kaoyan Math!)
+  const mmRe = /\\?(max|min)\s*\\?\{([^,{}]+),([^,{}]+)\\?\}/gi;
+  let mm;
+  while ((mm = mmRe.exec(src)) !== null) {
+    envelopeMode = mm[1].toLowerCase();
+    pushExpr('f(x)', mm[2]);
+    pushExpr('g(x)', mm[3]);
+    if (found.length >= 2) break;
+  }
+
+  // 2. Detect explicit function definitions f(x) = ..., g(x) = ..., y = ...
+  if (found.length < 2) {
+    const defRe = /(?:^|[\s$，。；、：:])((?:[fghFGH]|\\varphi)\s*\(\s*x\s*\)|y(?:_[12])?)\s*[=＝]\s*([^，。；、\n：:$？;!?]+)/g;
+    let m;
+    while ((m = defRe.exec(src)) !== null) {
+      const lhs = m[1].replace(/\s+/g, '');
+      const rhs = m[2];
+      // Skip integral definitions like F(x) = \int_0^x ...
+      if (/\\int|∫|\\sum|\\lim/.test(rhs)) continue;
+      pushExpr(lhs, rhs);
+      if (found.length >= 2) break;
+    }
+  }
+
+  if (!envelopeMode && found.length === 2) {
+    if (/最大|上确界|max/i.test(src)) envelopeMode = 'max';
+    else if (/最小|下确界|min/i.test(src)) envelopeMode = 'min';
+  }
+  return { funcs: found, envelopeMode };
+}
+
+function choosePlotDomain(fns) {
+  // Check whether negative x is valid across functions
+  let negOk = 0, posOk = 0;
+  for (let i = 1; i <= 15; i++) {
+    const x = i * 0.25;
+    if (fns.every(f => Number.isFinite(f.fn(-x)))) negOk++;
+    if (fns.every(f => Number.isFinite(f.fn(x)))) posOk++;
+  }
+  const x0 = negOk >= 5 ? -3 : (posOk >= 4 ? 0.1 : -2);
+  const x1 = negOk >= 5 ? 3 : 5;
+  const ys = [];
+  for (let i = 0; i <= 140; i++) {
+    const x = x0 + (x1 - x0) * i / 140;
+    for (const f of fns) {
+      const y = f.fn(x);
+      if (Number.isFinite(y) && Math.abs(y) < 120) ys.push(y);
+    }
+  }
+  ys.sort((a, b) => a - b);
+  if (!ys.length) return { x0, x1, y0: -4, y1: 4 };
+  const qLo = ys[Math.floor(ys.length * 0.04)];
+  const qHi = ys[Math.min(ys.length - 1, Math.floor(ys.length * 0.96))];
+  const span = Math.max(1.5, qHi - qLo);
+  const y0 = Math.min(-0.5, qLo - span * 0.16);
+  const y1 = Math.max(0.5, qHi + span * 0.16);
+  return { x0, x1, y0, y1 };
+}
+
+function buildFunctionVisualLab(q) {
+  const { funcs, envelopeMode } = extractQuestionFunctions(q);
+  if (!funcs.length) return null;
+  const dom = choosePlotDomain(funcs);
+  const { x0, x1, y0, y1 } = dom;
+  const step = Number(((x1 - x0) / 120).toFixed(2)) || 0.05;
+
+  if (funcs.length === 2) {
+    const [A, B] = funcs;
+    // Numerically detect intersections & envelope extrema
+    const inters = [];
+    const N = 240;
+    let prevX = x0, prevD = A.fn(x0) - B.fn(x0);
+    for (let i = 1; i <= N; i++) {
+      const cx = x0 + (x1 - x0) * i / N;
+      const cd = A.fn(cx) - B.fn(cx);
+      if (Number.isFinite(prevD) && Number.isFinite(cd) && prevD * cd <= 0 && Math.abs(prevD - cd) < 50) {
+        let lo = prevX, hi = cx, dLo = prevD;
+        for (let b = 0; b < 14; b++) {
+          const mid = (lo + hi) / 2, dMid = A.fn(mid) - B.fn(mid);
+          if (dLo * dMid <= 0) hi = mid; else { lo = mid; dLo = dMid; }
+        }
+        const rx = (lo + hi) / 2, ry = A.fn(rx);
+        if (Number.isFinite(ry) && ry >= y0 && ry <= y1 && (!inters.length || Math.abs(rx - inters[inters.length - 1].x) > 0.15)) {
+          inters.push({ x: rx, y: ry });
+        }
+      }
+      prevX = cx; prevD = cd;
+    }
+
+    const envFn = envelopeMode === 'max'
+      ? x => Math.max(A.fn(x), B.fn(x))
+      : (envelopeMode === 'min' ? x => Math.min(A.fn(x), B.fn(x)) : null);
+    let bestMax = null, bestMin = null;
+    if (envFn) {
+      for (let i = 0; i <= N; i++) {
+        const cx = x0 + (x1 - x0) * i / N, cy = envFn(cx);
+        if (!Number.isFinite(cy) || cy < y0 || cy > y1) continue;
+        if (!bestMax || cy > bestMax.y) bestMax = { x: cx, y: cy };
+        if (!bestMin || cy < bestMin.y) bestMin = { x: cx, y: cy };
+      }
+    }
+    const modeTag = envelopeMode === 'max' ? 'max{f, g}' : (envelopeMode === 'min' ? 'min{f, g}' : '双函数对比');
+    return {
+      tabLabel: envelopeMode ? '双函数最值图' : '双函数对比图',
+      title: `原题双函数可视化 · ${modeTag}`,
+      variable: '观察点 x',
+      min: x0, max: x1, step, initial: Number(((x0 + x1) / 2).toFixed(2)),
+      draw(x) {
+        const p = demoPlot(x0, x1, y0, y1);
+        let svg = p.base + p.path(A.fn, demoBlue) + p.path(B.fn, demoTeal);
+        if (envFn) svg += p.path(envFn, demoOrange, x0, x1, true);
+        for (const pt of inters.slice(0, 3)) {
+          svg += p.dot(pt.x, pt.y, '#7c3aed') + demoText(p.X(pt.x), Math.max(24, p.Y(pt.y) - 9), `交点(${roundDemo(pt.x,2)})`, '#7c3aed');
+        }
+        if (envelopeMode === 'max' && bestMin) {
+          svg += p.dot(bestMin.x, bestMin.y, demoOrange) + demoText(p.X(bestMin.x), Math.min(144, p.Y(bestMin.y) + 14), `MIN ${roundDemo(bestMin.y,2)}`, demoOrange);
+        } else if (envelopeMode === 'min' && bestMax) {
+          svg += p.dot(bestMax.x, bestMax.y, demoOrange) + demoText(p.X(bestMax.x), Math.max(24, p.Y(bestMax.y) - 10), `MAX ${roundDemo(bestMax.y,2)}`, demoOrange);
+        }
+        const yA = A.fn(x), yB = B.fn(x);
+        svg += p.line(x, y0, x, y1, 'var(--muted)', '3 3', 1.1);
+        if (Number.isFinite(yA) && yA >= y0 && yA <= y1) svg += p.dot(x, yA, demoBlue);
+        if (Number.isFinite(yB) && yB >= y0 && yB <= y1) svg += p.dot(x, yB, demoTeal);
+        const valText = `${A.name}=${Number.isFinite(yA)?roundDemo(yA,2):'—'}　${B.name}=${Number.isFinite(yB)?roundDemo(yB,2):'—'}` +
+          (envFn && Number.isFinite(yA) && Number.isFinite(yB) ? `　${envelopeMode}=${roundDemo(envFn(x),2)}` : '');
+        const note = `蓝线 ${A.name}=${A.label}，绿线 ${B.name}=${B.label}` +
+          (envFn ? `，橙虚线为 ${modeTag} 包络曲线；交点处常出现不可导极值/最值。` : '；拖动滑块对比两曲线高低与交点。');
+        return diagram(svg, valText, note);
+      }
+    };
+  }
+
+  // Single function f(x) + numerical derivative + stationary MAX/MIN pins
+  const A = funcs[0];
+  const deriv = x => {
+    const h = 1e-4;
+    const d = (A.fn(x + h) - A.fn(x - h)) / (2 * h);
+    return Number.isFinite(d) ? d : NaN;
+  };
+  const extrema = [];
+  const N = 220;
+  let prevX = x0, prevD = deriv(x0);
+  for (let i = 1; i <= N; i++) {
+    const cx = x0 + (x1 - x0) * i / N;
+    const cd = deriv(cx);
+    if (Number.isFinite(prevD) && Number.isFinite(cd) && prevD * cd <= 0 && Math.abs(prevD - cd) < 40) {
+      const rx = (prevX + cx) / 2, ry = A.fn(rx);
+      if (Number.isFinite(ry) && ry >= y0 && ry <= y1 && (!extrema.length || Math.abs(rx - extrema[extrema.length - 1].x) > 0.18)) {
+        extrema.push({ x: rx, y: ry, kind: prevD > 0 ? 'MAX' : 'MIN' });
+      }
+    }
+    prevX = cx; prevD = cd;
+  }
+  return {
+    tabLabel: '原题函数图像',
+    title: `原题函数与极值 · ${A.name} = ${A.label}`,
+    variable: '横坐标 x',
+    min: x0, max: x1, step, initial: Number(((x0 + x1) / 2).toFixed(2)),
+    draw(x) {
+      const p = demoPlot(x0, x1, y0, y1);
+      const y = A.fn(x), k = deriv(x);
+      let svg = p.base + p.path(A.fn, demoBlue) + p.path(deriv, demoTeal, x0, x1, true);
+      for (const ex of extrema.slice(0, 3)) {
+        const c = ex.kind === 'MAX' ? demoOrange : '#7c3aed';
+        const dy = ex.kind === 'MAX' ? -9 : 14;
+        svg += p.dot(ex.x, ex.y, c) + demoText(p.X(ex.x), Math.max(22, Math.min(146, p.Y(ex.y) + dy)), `${ex.kind}(${roundDemo(ex.x,2)},${roundDemo(ex.y,2)})`, c);
+      }
+      if (Number.isFinite(y) && y >= y0 && y <= y1) {
+        if (Number.isFinite(k) && Math.abs(k) < 40) {
+          svg += p.path(u => y + k * (u - x), demoOrange, Math.max(x0, x - 1.1), Math.min(x1, x + 1.1));
+        }
+        svg += p.dot(x, y, demoOrange);
+      }
+      const trend = !Number.isFinite(k) ? '' : Math.abs(k) < 0.08 ? '★ 驻点附近' : (k > 0 ? '↗ 单调递增' : '↘ 单调递减');
+      return diagram(svg,
+        `${A.name} ≈ ${Number.isFinite(y)?roundDemo(y,3):'—'}　导数 ≈ ${Number.isFinite(k)?roundDemo(k,3):'—'} ${trend}`,
+        `蓝实线为 ${A.name}=${A.label}，绿虚线为导函数，橙线为当前切线` + (extrema.length ? `；已标出 ${extrema.length} 处极值点。` : '。'));
+    }
+  };
+}
+
+function buildExtremumConceptLab(q) {
+  const src = [q.stem, q.hint, q.explanation].join('\n');
+  const isDual = /两个函数|f\(x\)[\s\S]{0,20}g\(x\)|max\s*\{|min\s*\{|上确界|下确界/i.test(src);
+  if (isDual) {
+    const isMin = /最小|min\s*\{|下确界/i.test(src) && !/最大|max\s*\{/i.test(src);
+    const f = x => x * x - 1.2, g = x => 0.8 - 0.5 * x;
+    const env = x => isMin ? Math.min(f(x), g(x)) : Math.max(f(x), g(x));
+    // Intersections of x^2 - 1.2 = 0.8 - 0.5x => x^2 + 0.5x - 2 = 0 => x = (-0.5 ± sqrt(8.25))/2
+    const r1 = (-0.5 - Math.sqrt(8.25)) / 2, r2 = (-0.5 + Math.sqrt(8.25)) / 2;
+    return {
+      tabLabel: '双函数最值原理',
+      title: isMin ? '双函数 min{f(x), g(x)} 最值与交点' : '双函数 max{f(x), g(x)} 最值与交点',
+      variable: '观察点 x', min: -2.2, max: 2.2, step: 0.05, initial: 0.3,
+      draw(x) {
+        const p = demoPlot(-2.2, 2.2, -1.8, 3.6);
+        let svg = p.base + p.path(f, demoBlue) + p.path(g, demoTeal) + p.path(env, demoOrange, -2.2, 2.2, true);
+        svg += p.dot(r1, f(r1), '#7c3aed') + demoText(p.X(r1) + 4, p.Y(f(r1)) - 9, `尖点(${roundDemo(r1,2)})`, '#7c3aed');
+        svg += p.dot(r2, f(r2), '#7c3aed') + demoText(p.X(r2) - 4, p.Y(f(r2)) - 9, `尖点(${roundDemo(r2,2)})`, '#7c3aed');
+        svg += p.line(x, -1.8, x, 3.6, 'var(--muted)', '3 3', 1.1) + p.dot(x, env(x), demoOrange);
+        return diagram(svg,
+          `f(x)=${roundDemo(f(x),2)}　g(x)=${roundDemo(g(x),2)}　${isMin?'min':'max'}=${roundDemo(env(x),2)}`,
+          '考研高频套路：两函数取 max/min 后，最值往往落在「交点不可导尖点」或各自驻点处，务必分段比对！');
+      }
+    };
+  }
+  const f = x => x ** 3 - 3 * x, df = x => 3 * x * x - 3;
+  return {
+    tabLabel: '极值与导数全景',
+    title: '一阶导变号与极值/最值判定',
+    variable: '横坐标 x', min: -2.2, max: 2.2, step: 0.05, initial: -0.6,
+    draw(x) {
+      const p = demoPlot(-2.2, 2.2, -4.5, 4.5);
+      const y = f(x), k = df(x);
+      let svg = p.base + p.path(f, demoBlue) + p.path(df, demoTeal, -2.2, 2.2, true);
+      svg += p.dot(-1, 2, demoOrange) + demoText(p.X(-1), p.Y(2) - 9, '极大(−1,2)', demoOrange);
+      svg += p.dot(1, -2, '#7c3aed') + demoText(p.X(1), p.Y(-2) + 15, '极小(1,−2)', '#7c3aed');
+      svg += p.path(u => y + k * (u - x), demoOrange, Math.max(-2.2, x - 0.8), Math.min(2.2, x + 0.8)) + p.dot(x, y, demoOrange);
+      const sign = Math.abs(k) < 0.08 ? '驻点★' : (k > 0 ? '递增↗' : '递减↘');
+      return diagram(svg, `f(x)=${roundDemo(y,2)}　f′(x)=${roundDemo(k,2)}　${sign}`,
+        '蓝线 f(x)=x³−3x，绿虚线为 f′(x)=3x²−3。导数由正变负取极大，由负变正取极小；求闭区间最值还需比对端点！');
+    }
+  };
+}
+
+function buildTransferFunctionLab(q) {
+  const src = [q.stem, q.answer, q.explanation].join('\n');
+  // Try detecting damping coefficient a in s^2 + a*s from question text, default a = 2
+  const mA = src.match(/s\^2\s*\+\s*(\d+(?:\.\d+)?)\s*s/);
+  const aVal = mA ? Math.max(0.4, Math.min(6, Number(mA[1]))) : 2;
+  const isFirstOrder = /一阶|T\s*s\s*\+\s*1/i.test(src) && !/二阶|s\^2|\zeta|阻尼比/i.test(src);
+
+  return {
+    tabLabel: '传递函数与闭环图',
+    title: isFirstOrder ? '闭环传递函数与一阶响应' : '传递函数方框图 · 极点与阶跃响应',
+    variable: '前向增益 K', min: 0.2, max: 8, step: 0.2, initial: 2,
+    draw(K) {
+      let svg = '';
+      // Top band (y: 4..62): Closed-loop block diagram R(s) -> (+) -> [G(s)] -> C(s) with H(s)=1
+      const gLabel = isFirstOrder ? `G(s) = ${roundDemo(K,1)}/(s+1)` : `G(s) = ${roundDemo(K,1)}/[s(s+${roundDemo(aVal,1)})]`;
+      svg += demoText(22, 26, 'R(s)', 'currentColor')
+        + demoLine(38, 22, 62, 22, demoBlue, 2)
+        + `<circle cx="71" cy="22" r="9" fill="var(--card)" stroke="${demoBlue}" stroke-width="1.8"/>`
+        + demoText(71, 25, '⊕', demoBlue)
+        + demoText(64, 38, '−', demoOrange)
+        + demoLine(80, 22, 102, 22, demoBlue, 2)
+        + `<rect x="102" y="8" width="144" height="28" rx="6" fill="${demoBlue}" fill-opacity=".12" stroke="${demoBlue}" stroke-width="1.8"/>`
+        + demoText(174, 26, gLabel, demoBlue)
+        + demoLine(246, 22, 296, 22, demoBlue, 2)
+        + demoText(316, 26, 'C(s)', 'currentColor')
+        // Negative feedback path
+        + demoLine(274, 22, 274, 52, demoTeal, 1.6)
+        + demoLine(274, 52, 71, 52, demoTeal, 1.6)
+        + demoLine(71, 52, 71, 31, demoTeal, 1.6)
+        + `<rect x="148" y="42" width="52" height="19" rx="5" fill="var(--card)" stroke="${demoTeal}" stroke-width="1.4"/>`
+        + demoText(174, 55, 'H(s)=1', demoTeal);
+
+      // Divider
+      svg += demoLine(8, 68, 332, 68, 'var(--border)', 1, '3 3');
+
+      // Bottom-left (x: 12..152, y: 74..166): s-plane pole-zero plot
+      const sx0 = -4, sx1 = 1, sy0 = -3.8, sy1 = 3.8;
+      const SX = v => 18 + 132 * (v - sx0) / (sx1 - sx0);
+      const SY = v => 162 - 80 * (v - sy0) / (sy1 - sy0);
+      // Shaded stable LHP
+      svg += demoRect(SX(sx0), 82, SX(0) - SX(sx0), 80, demoTeal, .09);
+      svg += demoLine(18, SY(0), 150, SY(0), 'var(--muted)', 1);
+      svg += demoLine(SX(0), 82, SX(0), 162, 'var(--muted)', 1.2);
+      svg += `<text x="22" y="92" text-anchor="start" fill="${demoTeal}" style="font-size:9.5px">稳定区 Re&lt;0</text>` + demoText(146, SY(0) - 4, 'Re', 'var(--muted)', 'end');
+
+      const drawX = (px, py, c) => demoLine(px - 4, py - 4, px + 4, py + 4, c, 2.2) + demoLine(px - 4, py + 4, px + 4, py - 4, c, 2.2);
+
+      // Bottom-right (x: 176..330, y: 74..166): Step response c(t)
+      const TX = t => 176 + 150 * t / 8;
+      const TY = y => 160 - 82 * Math.max(0, Math.min(1.6, y)) / 1.6;
+      svg += demoLine(176, 160, 326, 160, 'var(--muted)', 1) + demoLine(176, 78, 176, 160, 'var(--muted)', 1);
+      svg += demoLine(176, TY(1), 326, TY(1), demoOrange, 1.3, '4 3') + demoText(324, TY(1) - 4, '1.0', demoOrange, 'end');
+      svg += demoText(252, 88, '阶跃响应 c(t)', demoBlue);
+
+      let stepPath = '', pen = 'M', valText = '', note = '';
+      if (isFirstOrder) {
+        const pole = -(1 + K), ss = K / (1 + K);
+        if (pole >= sx0 && pole <= sx1) svg += drawX(SX(pole), SY(0), demoOrange);
+        for (let i = 0; i <= 80; i++) {
+          const t = 8 * i / 80, y = ss * (1 - Math.exp(pole * t));
+          stepPath += pen + TX(t).toFixed(1) + ' ' + TY(y).toFixed(1); pen = 'L';
+        }
+        valText = `Φ(s) = ${roundDemo(K,1)}/(s+${roundDemo(1+K,1)})　极点 s = ${roundDemo(pole,2)}　终值 ${roundDemo(ss,2)}`;
+        note = '公式 Φ(s)=G/(1+GH)。增益 K 越大，极点越靠左、响应越快，同时稳态误差 e_ss=1/(1+K) 越小。';
+      } else {
+        const wn = Math.sqrt(K), zeta = aVal / (2 * wn);
+        if (zeta < 1) {
+          const re = -aVal / 2, im = wn * Math.sqrt(1 - zeta * zeta);
+          svg += drawX(SX(re), SY(Math.min(sy1, im)), demoOrange) + drawX(SX(re), SY(Math.max(sy0, -im)), demoOrange);
+        } else {
+          const d = Math.sqrt(Math.max(0, (aVal / 2) ** 2 - K));
+          svg += drawX(SX(Math.max(sx0, -aVal / 2 + d)), SY(0), demoOrange) + drawX(SX(Math.max(sx0, -aVal / 2 - d)), SY(0), demoOrange);
+        }
+        for (let i = 0; i <= 90; i++) {
+          const t = 8 * i / 90;
+          let y;
+          if (zeta < 0.999) {
+            const wd = wn * Math.sqrt(1 - zeta * zeta);
+            y = 1 - Math.exp(-zeta * wn * t) * (Math.cos(wd * t) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * t));
+          } else if (zeta > 1.001) {
+            const sq = Math.sqrt(zeta * zeta - 1);
+            const r1 = -wn * (zeta - sq), r2 = -wn * (zeta + sq);
+            y = 1 + (r2 * Math.exp(r1 * t) - r1 * Math.exp(r2 * t)) / (r1 - r2);
+          } else {
+            y = 1 - (1 + wn * t) * Math.exp(-wn * t);
+          }
+          stepPath += pen + TX(t).toFixed(1) + ' ' + TY(y).toFixed(1); pen = 'L';
+        }
+        const ov = zeta < 1 ? 100 * Math.exp(-Math.PI * zeta / Math.sqrt(1 - zeta * zeta)) : 0;
+        valText = `Φ(s) = ${roundDemo(K,1)}/(s²+${roundDemo(aVal,1)}s+${roundDemo(K,1)})　ζ=${roundDemo(zeta,2)}　超调 ${roundDemo(ov,1)}%`;
+        note = '闭环传函 Φ(s)=G/(1+GH)。拖动增益 K：左侧 s 平面极点由实轴分离成共轭复极点，右侧阶跃响应随之出现超调振荡！';
+      }
+      svg += `<path d="${stepPath}" stroke="${demoBlue}" fill="none" stroke-width="2.2" stroke-linejoin="round"/>`;
+      return diagram(svg, valText, note);
+    }
+  };
+}
+
+function buildBodeLab() {
+  return {
+    tabLabel: 'Bode 图低频斜率',
+    title: '系统型别 ν 与开环 Bode 图低频特性',
+    variable: '系统型别 ν', min: 0, max: 2, step: 1, initial: 1,
+    formatVal: v => ['0 型', 'I 型', 'II 型'][v] || String(v),
+    draw(nu) {
+      const p = demoPlot(-1, 2, -60, 40);
+      const slope = -20 * nu;
+      const phase = -90 * nu;
+      const L = logw => {
+        const low = 10 + slope * logw;
+        const corner = logw > 0.7 ? -20 * (logw - 0.7) : 0;
+        return low + corner;
+      };
+      let svg = p.base + p.path(L, demoBlue) + p.dot(0.7, L(0.7), demoOrange);
+      svg += demoText(p.X(-0.15), Math.max(24, p.Y(L(-0.15)) - 10), `斜率 ${slope} dB/dec`, demoOrange);
+      svg += demoText(p.X(1.35), Math.min(144, p.Y(L(1.35)) + 15), `ωc 转折`, demoTeal);
+      return diagram(svg,
+        `${['0 型', 'I 型', 'II 型'][nu]}系统 · 低频斜率 ${slope} dB/dec · 初相角 ${phase}°`,
+        '最小相位系统口诀：含 ν 个积分环节（1/s^ν）→ 低频段斜率 −20ν dB/dec，ω→0⁺ 相角为 −90ν°！');
+    }
+  };
+}
+
+function buildPoliticsVisualLab(q, topics) {
+  const src = [q.stem, q.hint, q.explanation].filter(Boolean).join('\n');
+  const plain = v => String(v || '').replace(/\*+|#+|\$+/g, '').replace(/【[^】]*】/g, '').replace(/\s+/g, ' ').trim();
+
+  // 1. 三种剩余价值对比（绝对 / 相对 / 超额）
+  if (/绝对剩余价值|相对剩余价值|超额剩余价值/.test(src)) {
+    const modes = [
+      { name: '绝对剩余价值', nec: 4, sur: 6, extra: 0, tip: '必要劳动不变（4h），直接拉长总工作日（8h→10h）或提高劳动强度！' },
+      { name: '相对剩余价值', nec: 2.5, sur: 5.5, extra: 0, tip: '总工作日不变（8h），靠全社会劳动生产率提高缩短必要劳动时间（4h→2.5h）！' },
+      { name: '超额剩余价值', nec: 2.5, sur: 3.5, extra: 2, tip: '个别企业率先提效，个别价值低于社会价值，按社会价值出售多赚的“超额差价”！' },
+    ];
+    return {
+      tabLabel: '剩余价值对比图',
+      title: '三种剩余价值产生机制可视化对比',
+      variable: '切换类型', min: 1, max: 3, step: 1, initial: /超额/.test(src) ? 3 : (/相对/.test(src) ? 2 : 1),
+      formatVal: v => modes[v - 1].name,
+      draw(idx) {
+        const m = modes[idx - 1];
+        const scale = 25;
+        let svg = demoText(26, 26, '基准 8h 工作日', 'var(--muted)', 'start')
+          + demoRect(26, 34, 4 * scale, 24, demoBlue, .75) + demoText(26 + 2 * scale, 50, '必要 4h', '#fff')
+          + demoRect(26 + 4 * scale, 34, 4 * scale, 24, demoTeal, .75) + demoText(26 + 6 * scale, 50, '剩余 4h', '#fff');
+        svg += demoText(26, 86, m.name + '（变化后）', demoOrange, 'start')
+          + demoRect(26, 94, m.nec * scale, 28, demoBlue, .85) + demoText(26 + m.nec * scale / 2, 112, `必要 ${m.nec}h`, '#fff')
+          + demoRect(26 + m.nec * scale, 94, m.sur * scale, 28, demoTeal, .85) + demoText(26 + (m.nec + m.sur / 2) * scale, 112, `剩余 ${m.sur}h`, '#fff');
+        if (m.extra > 0) {
+          svg += demoRect(26 + (m.nec + m.sur) * scale, 94, m.extra * scale, 28, demoOrange, .9)
+            + demoText(26 + (m.nec + m.sur + m.extra / 2) * scale, 112, `+超额`, '#fff');
+        }
+        svg += demoText(170, 152, '口诀：绝对靠加班 · 相对靠全社会提效 · 超额靠个别企业领先', 'var(--muted)');
+        return diagram(svg, m.name, m.tip);
+      }
+    };
+  }
+
+  // 2. 毛泽东思想活的灵魂（实事求是 · 群众路线 · 独立自主）
+  if (/活的灵魂|实事求是.*群众路线|群众路线.*独立自主/.test(src)) {
+    const pillars = [
+      { name: '实事求是', hat: '根本思想路线 · 精髓', tip: '一切从实际出发，理论联系实际，坚持在实践中检验真理和发展真理。' },
+      { name: '群众路线', hat: '党的生命线和根本工作路线', tip: '一切为了群众，一切依靠群众，从群众中来，到群众中去（传家宝）。' },
+      { name: '独立自主', hat: '立党立国的重要原则', tip: '坚持中国的事情必须由中国人民自己作主张、自己来处理。' },
+    ];
+    const pts = [[170, 38], [72, 134], [268, 134]];
+    return {
+      tabLabel: '活的灵魂三角图',
+      title: '毛泽东思想活的灵魂 · 三大支柱',
+      variable: '核心支柱', min: 1, max: 3, step: 1, initial: /群众路线/.test(src) ? 2 : (/独立自主/.test(src) ? 3 : 1),
+      formatVal: v => pillars[v - 1].name,
+      draw(idx) {
+        let svg = `<polygon points="170,42 74,132 266,132" fill="${demoBlue}" fill-opacity=".08" stroke="${demoBlue}" stroke-width="1.6" stroke-dasharray="4 3"/>`
+          + demoText(170, 102, '活的灵魂', 'var(--muted)');
+        pillars.forEach((pl, i) => {
+          const [x, y] = pts[i], active = i + 1 === idx, c = active ? demoOrange : demoBlue;
+          svg += `<rect x="${x - 48}" y="${y - 18}" width="96" height="36" rx="10" fill="${active ? demoOrange : 'var(--card)'}" fill-opacity="${active ? '.18' : '1'}" stroke="${c}" stroke-width="${active ? 2.4 : 1.4}"/>`
+            + demoText(x, y + 4, pl.name, c);
+        });
+        const cur = pillars[idx - 1];
+        return diagram(svg, `${cur.name} ＝ ${cur.hat}`, cur.tip);
+      }
+    };
+  }
+
+  // 3. 中国式现代化五大特征
+  if (/中国式现代化/.test(src)) {
+    const dims = [
+      ['人口规模巨大', '14亿多人口整体迈进现代化社会，艰巨性与复杂性前所未有'],
+      ['全体人民共同富裕', '中国式现代化的本质特征，防止两极分化'],
+      ['物质文明和精神文明相协调', '既要物质富足，也要精神富有，推动人的全面发展'],
+      ['人与自然和谐共生', '尊重自然、顺应自然、保护自然，走绿色发展之路'],
+      ['走和平发展道路', '不走殖民掠夺老路，推动构建人类命运共同体'],
+    ];
+    return {
+      tabLabel: '中国式现代化星图',
+      title: '中国式现代化 · 五大中国特色',
+      variable: '特征维度', min: 1, max: 5, step: 1, initial: 1,
+      formatVal: v => dims[v - 1][0],
+      draw(idx) {
+        const cx = 170, cy = 88, R = 60;
+        let svg = `<circle cx="${cx}" cy="${cy}" r="26" fill="${demoBlue}" fill-opacity=".14" stroke="${demoBlue}" stroke-width="2"/>`
+          + demoText(cx, cy - 2, '中国式', demoBlue) + demoText(cx, cy + 12, '现代化', demoBlue);
+        dims.forEach(([lbl], i) => {
+          const ang = -Math.PI / 2 + i * 2 * Math.PI / 5;
+          const x = cx + R * Math.cos(ang), y = cy + R * Math.sin(ang);
+          const act = i + 1 === idx, c = act ? demoOrange : demoTeal;
+          svg += demoLine(cx + 26 * Math.cos(ang), cy + 26 * Math.sin(ang), x, y, c, act ? 2.4 : 1.3)
+            + demoDot(x, y, c, act ? 7 : 5)
+            + demoText(cx + (R + 24) * Math.cos(ang), cy + (R + 18) * Math.sin(ang) + 4, lbl.slice(0, 6), c);
+        });
+        return diagram(svg, `${idx}/5 · ${dims[idx - 1][0]}`, dims[idx - 1][1]);
+      }
+    };
+  }
+
+  // 4. 量变与质变
+  if (/量变.*质变|质变.*量变|度/.test(src)) {
+    return {
+      tabLabel: '量变质变跃迁图',
+      title: '量变积累、临界“度”与质变飞跃',
+      variable: '积累进度', min: 0, max: 100, step: 2, initial: 60,
+      formatVal: v => v + '%',
+      draw(v) {
+        const p = demoPlot(0, 100, 0, 100);
+        const curve = x => x < 65 ? 12 + 0.45 * x : (x < 75 ? 41.25 + (x - 65) * 4.4 : 85.25 + 0.3 * (x - 75));
+        let svg = p.base + p.rect(65, 0, 75, 100, demoOrange, .16) + p.path(curve, demoBlue) + p.dot(v, curve(v), demoOrange);
+        svg += demoText(p.X(32), p.Y(22), '量变积累', demoBlue)
+          + demoText(p.X(70), 26, '关节点(度)', demoOrange)
+          + demoText(p.X(88), p.Y(92), '新质态', demoTeal);
+        const phase = v < 65 ? '量变阶段：在“度”的范围内渐进积累' : (v <= 75 ? '关节点突破：量变达到临界，引发质变飞跃！' : '新质基础上的新量变：否定之否定螺旋前进');
+        return diagram(svg, phase, '量变是质变的必要准备，质变是量变的必然结果；把握“度”即坚持适度原则。');
+      }
+    };
+  }
+
+  // 5. 主要矛盾 vs 矛盾主要方面（两点论与重点论）
+  if (/主要矛盾|次要矛盾|矛盾的主要方面|两点论|重点论/.test(src)) {
+    return {
+      tabLabel: '主次矛盾天平图',
+      title: '两点论与重点论 · 主次矛盾区分',
+      variable: '权重聚焦', min: 1, max: 2, step: 1, initial: 1,
+      formatVal: v => v === 1 ? '主要矛盾（怎么办）' : '主要方面（怎么看）',
+      draw(v) {
+        const isMain = v === 1;
+        const rows = isMain
+          ? [['主要矛盾（抓重点）', 78, demoOrange, '决定发展方向'], ['次要矛盾（统筹兼顾）', 22, demoBlue, '不可忽视']]
+          : [['主要方面（定性质）', 76, demoTeal, '决定事物性质'], ['次要方面（看全貌）', 24, demoBlue, '防片面化']];
+        return diagram(demoBars(rows, 100),
+          isMain ? '主要矛盾 → 解决“办事情抓中心/重点”' : '矛盾主要方面 → 解决“看问题辨主流/性质”',
+          isMain ? '关键词：中心、关键、首要任务、牛鼻子、重中之重。' : '关键词：主流、本质、九个指头与一个指头、利大于弊。');
+      }
+    };
+  }
+
+  // 6. 经济基础与上层建筑
+  if (/经济基础|上层建筑/.test(src)) {
+    return {
+      tabLabel: '双层结构图',
+      title: '经济基础与上层建筑辩证关系',
+      variable: '作用方向', min: 1, max: 2, step: 1, initial: 1,
+      formatVal: v => v === 1 ? '决定作用 ↑' : '反作用 ↓',
+      draw(v) {
+        const up = v === 1;
+        let svg = demoRect(45, 24, 250, 46, up ? demoBlue : demoOrange, .14)
+          + `<rect x="45" y="24" width="250" height="46" rx="10" fill="none" stroke="${up ? demoBlue : demoOrange}" stroke-width="2"/>`
+          + demoText(170, 44, '上层建筑（政治法律制度 + 意识形态）', up ? demoBlue : demoOrange)
+          + demoText(170, 60, '核心：国家政权', 'var(--muted)')
+          + demoRect(45, 108, 250, 46, up ? demoOrange : demoTeal, .14)
+          + `<rect x="45" y="108" width="250" height="46" rx="10" fill="none" stroke="${up ? demoOrange : demoTeal}" stroke-width="2"/>`
+          + demoText(170, 128, '经济基础（占统治地位的生产关系总和）', up ? demoOrange : demoTeal)
+          + demoText(170, 144, '决定上层建筑的产生、性质与变革', 'var(--muted)')
+          + demoText(170, 95, up ? '▲ 经济基础决定上层建筑 ▲' : '▼ 上层建筑能动反作用于经济基础 ▼', demoOrange);
+        return diagram(svg, up ? '决定方向：下层 → 上层' : '反作用方向：上层 → 下层',
+          '当上层建筑服务于先进经济基础时促进生产力发展，反之则阻碍社会进步。');
+      }
+    };
+  }
+
+  // 7. Auto-extracted multi-year timeline (great for 史纲 / 时政!)
+  const years = new Map();
+  for (const part of [plain(q.stem), plain(q.hint), plain(q.explanation)]) {
+    for (const hit of part.matchAll(/(?:^|[^\d])((?:18|19|20)\d{2})\s*年/g)) {
+      const yr = hit[1];
+      if (years.has(yr)) continue;
+      const start = Math.max(0, hit.index - 10);
+      years.set(yr, (start ? '…' : '') + part.slice(start, hit.index + 52) + (part.length > hit.index + 52 ? '…' : ''));
+    }
+  }
+  if (years.size >= 2) {
+    const dates = [...years.keys()].sort().slice(0, 6);
+    return {
+      tabLabel: '历史时间轴',
+      title: '本题关键时间线脉络',
+      variable: '时间节点', min: 1, max: dates.length, step: 1, initial: 1,
+      formatVal: v => dates[v - 1] + ' 年',
+      draw(k) {
+        const span = 268 / (dates.length - 1);
+        let svg = demoLine(36, 86, 304, 86, demoBlue, 2.5);
+        dates.forEach((yr, i) => {
+          const x = 36 + i * span, y = i % 2 ? 130 : 42, c = i === k - 1 ? demoOrange : demoBlue;
+          svg += demoLine(x, 86, x, y, c, 1.5) + demoDot(x, 86, c, i === k - 1 ? 8 : 5) + demoText(x, y + (i % 2 ? 16 : -9), yr, c);
+        });
+        return diagram(svg, dates[k - 1] + ' 年 · 关键事件', years.get(dates[k - 1]));
+      }
+    };
+  }
+
+  // 8. Check existing conceptStories by full question text
+  const story = storyLab(src);
+  if (story) return { ...story, tabLabel: '情境推演图' };
+
+  // 9. Smart Question Logic & Option Contrast Visualizer (clean fallback for ANY question)
+  const opts = Object.entries(q.options || {}).filter(([k]) => /^[A-Z]$/.test(k));
+  const ansStr = String(q.answer || '');
+  const okOpts = opts.filter(([k]) => ansStr.includes(k));
+  const badOpts = opts.filter(([k]) => !ansStr.includes(k));
+  const clip = (t, n = 72) => { const p = plain(t); return p.length > n ? p.slice(0, n - 1) + '…' : p; };
+  const mainTopic = (topics && topics[0]) || '核心考点';
+
+  if (opts.length >= 2) {
+    const steps = [
+      { label: '题干锚点', sub: clip(q.stem, 84) },
+      { label: '核心考点', sub: `${(topics && topics.length ? topics.slice(0, 3).join(' · ') : mainTopic)} — ${clip(q.hint || q.explanation, 76)}` },
+      { label: '正误比对', sub: `✅ 正确 ${ansStr}：${okOpts.map(([k,v]) => k + '.' + clip(v, 28)).join('；')}${badOpts.length ? ` ｜ ❌ 排除 ${badOpts.slice(0,2).map(([k]) => k).join('/')}` : ''}` },
+    ];
+    return {
+      tabLabel: '解题逻辑图',
+      title: '三步解题逻辑与选项拆解',
+      variable: '拆解步骤', min: 1, max: 3, step: 1, initial: 3,
+      formatVal: v => `${v}/3 ${steps[v - 1].label}`,
+      draw(k) {
+        let svg = '';
+        for (let i = 0; i < 3; i++) {
+          const x = 58 + i * 112, act = k === i + 1, done = k > i + 1;
+          const c = act ? demoOrange : (done ? demoTeal : demoBlue);
+          svg += `<rect x="${x - 45}" y="30" rx="12" width="90" height="104" stroke="${c}" fill="${c}" fill-opacity="${act ? '.13' : '.05'}" stroke-width="${act ? 2.4 : 1.2}"/>`;
+          if (i === 0) {
+            svg += demoLine(x - 18, 56, x + 18, 56, c, 3) + demoLine(x - 18, 68, x + 12, 68, c, 3) + demoLine(x - 18, 80, x + 6, 80, c, 3);
+          } else if (i === 1) {
+            svg += `<circle cx="${x}" cy="66" r="14" fill="none" stroke="${c}" stroke-width="2.4"/>`
+              + demoDot(x, 66, c, 4.5);
+          } else {
+            svg += demoLine(x - 16, 68, x - 5, 79, demoTeal, 3.2) + demoLine(x - 5, 79, x + 16, 56, demoTeal, 3.2);
+          }
+          svg += demoText(x, 114, steps[i].label, c) + (i < 2 ? demoText(x + 56, 82, '→', 'var(--muted)') : '');
+        }
+        return diagram(svg, `第 ${k} 步 · ${steps[k - 1].label}`, steps[k - 1].sub);
+      }
+    };
+  }
+
+  return caseStudyLab({ title: mainTopic, examples: [{ q }] });
+}
+
+function buildQuestionVisualSpecs(q, subjectId) {
+  if (!q) return [];
+  const specs = [];
+  const seenTitle = new Set();
+  const addSpec = (spec, tabLabel) => {
+    if (!spec || !spec.title || seenTitle.has(spec.title)) return;
+    seenTitle.add(spec.title);
+    specs.push({ ...spec, tabLabel: tabLabel || spec.tabLabel || spec.title.slice(0, 8) });
+  };
+
+  const topics = typeof questionTopics === 'function' ? questionTopics(q) : [];
+  const fullText = [q.stem, q.hint, q.explanation, ...topics].filter(Boolean).join('\n');
+  const isControl = /control|自控|816/i.test(String(subjectId || '')) || /传递函数|根轨迹|劳斯|奈奎斯特|阻尼比|超调量|伯德图|Bode|信号流图|香农/i.test(fullText);
+  const isPolitics = /politics|政治|马原|毛中特|习思想|史纲|思修/i.test(String(subjectId || '') + ' ' + fullText);
+
+  // 1. Concrete extracted 1-function or 2-function plot from the actual question (highest priority for Math/STEM!)
+  if (!isPolitics) {
+    const fnLab = buildFunctionVisualLab(q);
+    if (fnLab) addSpec(fnLab, fnLab.tabLabel);
+  }
+
+  // 2. Automatic Control 816 tailored visualizers (Transfer Function block diagram + Bode + existing Control labs)
+  if (isControl) {
+    if (/传递函数|闭环|开环|结构图|方框图|稳态误差|G\(s\)|\\Phi\(s\)/i.test(fullText)) {
+      addSpec(buildTransferFunctionLab(q), '传函与响应图');
+    }
+    if (/伯德图|波特图|Bode|低频段斜率|系统型别/i.test(fullText)) {
+      addSpec(buildBodeLab(), 'Bode 图斜率');
+    }
+  }
+
+  // 3. Dedicated Extremum / 1-or-2 Function Max-Min visualizer when no concrete formula was parsed
+  if (!isPolitics && !specs.length && /最值|最大值|最小值|极值|极大值|极小值|驻点|凹凸|拐点/i.test(fullText)) {
+    addSpec(buildExtremumConceptLab(q), '极值最值原理');
+  }
+
+  // 4. Match against rich conceptLabs (all 25+ interactive Math & Control labs)
+  for (const t of topics) {
+    if (specs.length >= 2) break;
+    const lab = conceptLabs.get(t);
+    if (lab) {
+      const labels = { '线性方程组': '常数 t', '微分方程': '衰减系数 k', '拉普拉斯变换': '变换变量 s', '幂函数求导': '横距 h' };
+      addSpec({
+        ...lab,
+        variable: labels[t] || lab.variable,
+        exampleTopic: t,
+        full: lab === conceptLabs.get('导数') ? (t === '绝对值函数' ? 'absolute' : 'square') : null
+      }, t.slice(0, 7));
+    }
+  }
+  if (specs.length < 2) {
+    const aliasHit = demoAliases.find(([re]) => re.test(fullText));
+    if (aliasHit && conceptLabs.has(aliasHit[1])) {
+      addSpec({ ...conceptLabs.get(aliasHit[1]), exampleTopic: aliasHit[1] }, aliasHit[1].slice(0, 7));
+    }
+  }
+
+  // 5. Politics / Humanities / Textbook visualizers (or fallback if STEM question didn't match a specific plot)
+  if (isPolitics || specs.length === 0) {
+    const humLab = buildPoliticsVisualLab(q, topics);
+    if (humLab) addSpec(humLab, humLab.tabLabel || '原理解析图');
+  }
+
+  return specs.slice(0, 2);
+}
+
+const _qVisualRegistry = new Map();
+let _qVisualSeq = 0;
+
+function questionVisualHtml(q, subjectId) {
+  const specs = buildQuestionVisualSpecs(q, subjectId);
+  if (!specs.length) return '';
+  if (_qVisualRegistry.size > 160) _qVisualRegistry.clear();
+  const id = 'qv_' + (++_qVisualSeq);
+  _qVisualRegistry.set(id, specs);
+  const first = specs[0];
+  const tabsHtml = specs.length > 1
+    ? `<div class="q-visual-tabs">${specs.map((sp, i) =>
+        `<button type="button" class="q-visual-tab ${i === 0 ? 'active' : ''}" data-qvis-tab="${i}">${esc(sp.tabLabel)}</button>`
+      ).join('')}</div>`
+    : '';
+  return `<div class="q-visual-wrap" data-qvis-id="${id}">
+    <div class="q-visual-head">
+      <span class="q-visual-badge">📊 交互式原理解析图</span>
+      ${tabsHtml}
+    </div>
+    <section class="concept-demo">
+      <div class="demo-top"><b>${esc(first.title)}</b><button type="button" data-play>播放</button></div>
+      <svg class="demo-canvas" viewBox="0 0 340 174" role="img" aria-label="${esc(first.title)}"></svg>
+      <div class="demo-slider"><label>${esc(first.variable)}<output></output>
+        <input type="range" min="${first.min}" max="${first.max}" step="${first.step}" value="${first.initial}">
+      </label><button type="button" data-reset>复位</button></div>
+      <b class="demo-value"></b><p class="demo-note"></p>
+      <button type="button" data-full style="${first.full ? '' : 'display:none'}">放大操作 · 拖动两点 ↗</button>
+    </section>
+  </div>`;
+}
+
+function activateQuestionVisual(rootEl) {
+  if (!rootEl) return;
+  const wraps = rootEl.matches?.('.q-visual-wrap[data-qvis-id]')
+    ? [rootEl]
+    : [...rootEl.querySelectorAll('.q-visual-wrap[data-qvis-id]')];
+  for (const wrap of wraps) {
+    const specs = _qVisualRegistry.get(wrap.dataset.qvisId);
+    const box = wrap.querySelector('.concept-demo');
+    if (!specs || !specs.length || !box) continue;
+    mountDemoSpec(box, specs[0], { topicLabel: specs[0].exampleTopic || specs[0].title, inWall: false });
+    const tabs = wrap.querySelectorAll('[data-qvis-tab]');
+    tabs.forEach(btn => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.qvisTab || 0);
+        if (!specs[idx]) return;
+        tabs.forEach(b => b.classList.toggle('active', b === btn));
+        mountDemoSpec(box, specs[idx], { topicLabel: specs[idx].exampleTopic || specs[idx].title, inWall: false });
+      };
+    });
+  }
 }
 
