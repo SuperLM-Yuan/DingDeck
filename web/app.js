@@ -340,7 +340,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "modeChosen", "defaultScheduleMode", "dailyBriefMeta", "dark", "sfx", "volKey", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   if (readExamCountdowns(saved.examCountdowns)) state.examCountdowns = saved.examCountdowns;
@@ -969,6 +969,10 @@ function flushPendingVocabCommit() {
 window.__onVolumeDownTap = function (count) {
   if (typeof window.handleOnboardingAction === "function" && window.handleOnboardingAction("vol_down", count)) return;
   if (document.querySelector(".modal-bg.open") || layoutEditMode || quizTrail.live) return;
+  if (window.dailyBriefOpen && typeof dismissDailyBrief === "function") {
+    dismissDailyBrief("vol", true);
+    return;
+  }
   if (!prepareStudyInput()) return;
 
   if (isVocabSubject()) {
@@ -2107,7 +2111,7 @@ function rebuildCurrentQueue(resetDone, resume = null) {
     }
     prepareVocabQuizOpts(data);
     renderCurrentSubject();
-    if (ui.mode !== "list" && queue.length && state.autoSpeak) speakWord(queue[0].w);
+    if (!window.dailyBriefOpen && ui.mode !== "list" && queue.length && state.autoSpeak) speakWord(queue[0].w);
   } else {
     resetQuizTrail();
     const ui = state.quizUI[state.subject];
@@ -2143,7 +2147,10 @@ function renderCurrentSubject(pickedKey) {
   if (!data) return;
   const stage = document.getElementById('stage');
   const vocab = isVocabSubject();
-  const activeQuiz = !vocab && queue.length > 0 && state.quizUI[state.subject]?.view !== 'cheatsheet';
+  const briefNow = typeof shouldRenderDailyBrief === 'function' && shouldRenderDailyBrief(data);
+  if (window.dailyBriefOpen && !briefNow) window.dailyBriefOpen = false;
+  document.body.classList.toggle('daily-brief-active', briefNow);
+  const activeQuiz = !briefNow && !vocab && queue.length > 0 && state.quizUI[state.subject]?.view !== 'cheatsheet';
   const question = activeQuiz ? state.subject + '/' + queue[0].id : '';
   const changed = question !== (stage.dataset.question || '') ||
     (activeQuiz && !revealed && stage.dataset.revealed === 'true');
@@ -2281,6 +2288,12 @@ function renderVocabSubject(data) {
   const {ui, prog, tab, planMeta, filtered, doneMap, wrongCnt} = renderVocabToolbar(data);
   const st = document.getElementById("stage");
   applyMobileLayoutVars(st);
+  if (typeof shouldRenderDailyBrief === "function" && shouldRenderDailyBrief(data)) {
+    st.classList.remove("imm-desk-vocab-stage");
+    st.innerHTML = renderDailyBriefCardHtml(data);
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
+    return;
+  }
   st.classList.toggle("imm-desk-vocab-stage", ui.mode === "card" && (queue.length > 0 || historyCursor >= 0));
   if (ui.mode === "reading") {
     st.innerHTML = activeReadingPaper ? renderReadingExamHtml(activeReadingPaper) : readingEntryHtml();
@@ -2653,6 +2666,14 @@ function renderQuizSubject(data, pickedKey) {
     const { tab, planMeta } = quizStudyContext(data), m = tab.progress;
     showPlanProgress(tab, planMeta);
     renderDesktopStatsCard(m.totalDone, m.totalTarget, wrongCnt, quizTrail.live?.queue.length ?? queue.length, planTitle(tab, planMeta), m);
+  }
+  if (typeof shouldRenderDailyBrief === "function" && shouldRenderDailyBrief(data)) {
+    st.innerHTML = renderDailyBriefCardHtml(data);
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
+    return;
+  }
+  if (ui.view === 'plan') {
+    const { tab, planMeta } = quizStudyContext(data);
     if (tab.locked) { st.innerHTML = archiveHtml(tab, planMeta, true); return; }
     if (!queue.length) {
       const allQuizDone = inStudyPlan(state.subject) && data.questions.every(q => prog.done?.[q.id] || prog.srs?.[String(q.id)]?.firstDay);
@@ -3152,6 +3173,12 @@ document.addEventListener("keydown", e => {
     return;
   }
 
+  if (window.dailyBriefOpen && (e.key === "Enter" || e.code === "Space")) {
+    e.preventDefault();
+    if (typeof dismissDailyBrief === "function") dismissDailyBrief("touch", true);
+    return;
+  }
+
   // Non-vocab quiz subjects: gaming shortcuts for objective & subjective questions
   if (!isVocabSubject()) {
     if (e.key==='ArrowLeft') {e.preventDefault();if(!e.repeat)moveQuizFrame(-1);return;}
@@ -3643,6 +3670,7 @@ function deleteCustomDeck(id) {
   await initPersistence();
   await restoreAI();
   if (typeof refreshVisualPackStatus === "function") await refreshVisualPackStatus();
+  if (typeof initDailyBriefOnBoot === "function") initDailyBriefOnBoot();
   buildBottomCarousel();
   await switchSubject(state.subject || "cet6", true, true);
   if (typeof window.initSyncEngine === "function") window.initSyncEngine();

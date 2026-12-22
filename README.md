@@ -4,249 +4,222 @@
 
 # 叮卡 DingDeck · 全科词题速刷台
 
-[![Version v2.7.0](https://img.shields.io/badge/Version-v2.7.0-2563EB?style=flat-square&logo=github&logoColor=white)](#download)
+[![Version v2.7.1](https://img.shields.io/badge/Version-v2.7.1-2563EB?style=flat-square&logo=github&logoColor=white)](#download)
 [![Platform Android and Windows](https://img.shields.io/badge/Platform-Android%20%7C%20Windows-0EA5E9?style=flat-square)](#download)
-[![Handwriting](https://img.shields.io/badge/Sketchpad-Pen%20%2B%20Touch-0D9488?style=flat-square)](#ink)
-[![Interactive Math](https://img.shields.io/badge/Math-Interactive-DB2777?style=flat-square)](#graphs)
-[![SRS Dual Mode](https://img.shields.io/badge/SRS-Dual%20Mode-F97316?style=flat-square)](#plans)
+[![Blueprint Graph](https://img.shields.io/badge/AI%20Graph-Blueprint%20Canvas-6366F1?style=flat-square)](#blueprint)
+[![Interactive Visualizers](https://img.shields.io/badge/Visualizers-Math%20%7C%20Control%20%7C%20Politics-DB2777?style=flat-square)](#visualizers)
+[![Dynamic SRS](https://img.shields.io/badge/SRS-Ebbinghaus%20Dual%20Mode-F97316?style=flat-square)](#srs-xp)
 [![Vocab 27,546 entries](https://img.shields.io/badge/Vocab-27%2C546%20Entries-10B981?style=flat-square)](#decks)
 [![Sync Cloud and LAN](https://img.shields.io/badge/Sync-Cloud%20%2B%20LAN-8B5CF6?style=flat-square)](#sync)
 [![License MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 
-**背单词，动笔做真题，把自己的教材变成每天能练的复习卡。**<br>
-*Study offline. Work through problems by hand. Explore the maths behind each answer.*
+**跟着叮卡刷完一套题库或一本教材，就等于真正学透整本书——比自己硬翻纸质书效率更高、记得更牢。**<br>
+*Finish a deck or textbook inside DingDeck and truly master the entire book — faster, deeper, and far more interactive than passive page-flipping.*
 
-**[下载安装](#download)** · [手写解题](#ink) · [动态图解](#graphs) · [教材制卡](#materials) · [学习计划](#plans) · [学习战绩](#records) · [源码构建](#build) · [English](#english)
+**[📥 下载安装](#download)** · **[🌅 每日启程](#daily-brief)** · **[🕸️ 蓝图图谱](#blueprint)** · **[📐 交互图解](#visualizers)** · **[🧠 记忆曲线与XP](#srs-xp)** · **[📚 教材与扫描OCR](#materials)** · **[✍️ 手写草稿](#ink)** · **[🛠️ 源码构建](#build)** · **[🌐 English](#english)**
 
 </div>
 
-<p align="center">
-  <img src="assets/showcase/demo_v270_ink.gif" width="100%" alt="在考研数一第一题展开手写草稿，用泰勒展开求出 a 和 b，选中 B，再收起草稿回到专注模式">
-  <br><sub>考研数一 · 左边读题，右边推导。收起草稿，回到刚才的专注布局。</sub>
-</p>
+---
+
+## 💡 为什么用叮卡比自己硬翻书效率更高？
+
+自己啃教材、刷真题常常卡在四个痛点：**找不到章节前后联系、公式原理抽象难懂、刷完三天全忘、学了多少心里没底**。叮卡把整套学习闭环装进一个全离线、跨平台的速刷工作台：
+
+- **学完即掌握**：把任意教材（文字 PDF / 扫描件 PDF / Word / Markdown）或真题试卷导入成可交互的知识卡与题库，**跟着系统按记忆曲线走完一轮，就等于把整本书的核心概念、公式推导与高频考点全部内化**。
+- **把抽象公式画成能拖动的图**：高数泰勒展开/函数极值、自控原理传递函数/s 平面极点/阶跃响应、政治核心概念模型……边看解析边拖参数滑块，一眼看懂本质。
+- **科学记忆曲线 + 自动排期 + 智能回炉**：严格基于真实已学记录动态计算每日复习量（艾宾浩斯 `1 / 3 / 7 / 15 / 30` 天间隔），错词错题自动插队回炉，彻底告别机械死记。
+- **游戏化经验与熟练度晋升**：记录每一个知识点的「遇见」「直答命中」与「实战使用」经验值（XP），从 **初识 → 拾光 → 进阶 → 精通 → 卓越 → 星耀** 六阶升级，学习成果肉眼可见。
+- **一键自动出卷检验**：英语刷完词汇后，系统按遗忘曲线动态推荐或随时一键生成「选词填空 + 仔细阅读」专属真题风阅读检验卷，在真实语境里彻底焊死记忆。
+
+---
 
 <a id="download"></a>
 
-## 📥 下载与升级
+## 📥 下载与升级（v2.7.1）
 
-在 [GitHub Releases](https://github.com/SuperLM-Yuan/DingDeck/releases) 中展开 **v2.7.0 → Assets**，按设备选择安装包。日常背词、做题、手写草稿、动态图解和本地制卡都可以离线使用。
+前往 [GitHub Releases](https://github.com/SuperLM-Yuan/DingDeck/releases) 展开 **v2.7.1 → Assets**，按设备下载安装包。日常背词、刷题、手写草稿、动态可视化图解、记忆曲线规划与本地制卡均支持 **100% 离线运行**。
 
-| 平台 | 文件 | 使用方式 |
+| 平台 | 安装包 | 说明 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | `DingDeck-v2.7.0-Windows-x64.exe` | 放进可写目录后运行。桌面窗口使用 WebView2，进度保存在 EXE 同目录的 `user_progress.json`。 |
-| Android 手机 / 平板 | `DingDeck-v2.7.0-Android.apk` | 安装 APK 后打开「叮卡」。建议更新系统 WebView，使用音量键刷卡前先在设置中开启该功能。 |
+| **Windows 10 / 11 (x64)** | `DingDeck-v2.7.1-Windows-x64.exe` | 绿色单文件，放进可写目录双击即用。原生 WebView2 窗口，进度自动持久化至同目录 `user_progress.json`。 |
+| **Android 手机 / 平板** | `DingDeck-v2.7.1-Android.apk` | 安装后打开「叮卡」。支持侧边音量键单手盲刷、手写笔压感草稿与多文件教材导入。 |
 
-**升级前**，在「设置 → 全科进度备份与恢复」导出进度。Windows 用户请关闭旧程序，在原目录更换 EXE，并保留存档。Android 用户请使用相同签名的 APK 覆盖安装。自建同步服务也请[更新到配套版本](server/DEPLOY_GUIDE.md)。
+> **升级提示**：升级前建议在「设置 → 全科进度备份与恢复」导出 JSON 备份。Windows 关闭旧进程后直接替换 EXE（保留同目录 `user_progress.json`）；Android 直接覆盖安装即可保留全部进度。自建云同步服务端请同步参考 [部署指南](server/DEPLOY_GUIDE.md)。
 
-> **用过 Android 预览版？** 正式版与预览版可并存，存档相互独立。要迁移学习进度，请先在预览版导出备份。手写笔迹和个人 AI 密钥留在本机，进度备份不包含这两项。保留重要草稿后再卸载预览版。
+---
 
-<a id="ink"></a>
+<a id="daily-brief"></a>
 
-## ✍️ 刷到一道题，直接在旁边写
+## 🌅 每日启程卡 · 防上课社死静音启动 & 丝滑进入专注模式
 
-打开 **考研数一 → 第 1 题 → 手写**，就能试首页动图里的极限题。英语阅读卷也有同样的草稿入口。平板可在设置中开启检测到笔时自动展开。
-
-### 写在草稿上的一步，怎么变成成就墙上的 5 XP？
-
-这道题涉及「极限」和「泰勒展开」。点右上角 **识别笔迹**，再展开草稿下方的 **已计入 1 个方法**，就能核对转写出的算式和方法。识别有误时，修改后点更新即可。
-
-<p align="center">
-  <img src="assets/showcase/demo_v270_ink_xp.gif" width="100%" alt="加速手写极限题，点击识别笔迹，展开核对转写结果，查看泰勒展开从 3 XP 升到 8 XP">
-  <br><sub>这次识别记录了「泰勒展开」。遇见 3 XP ＋ 使用 5 XP，刚好从「初识」升到「拾光」。「极限」仍是 3 XP。</sub>
-</p>
-
-<details>
-<summary>这段演示是怎样录制的？</summary>
-
-在 v2.7.0 界面中模拟手写笔输入，由本机运行的 GLM-4.6V-Flash 识别同一份笔迹。录制时回放识别结果，整理了公式排版并压缩等待时间。经验值取自叮卡实际计分，镜头缩放、点击波纹和经验增长动画为后期演示效果。不同模型的识别结果可能不同。
-
-</details>
-
-| 想做什么 | 怎么操作 |
-| --- | --- |
-| 一行公式写到边缘 | 在「仅用笔」模式下，单指拖动画布继续写。双指可平移、缩放，鼠标可按住右键拖动。 |
-| 找回刚才的推导 | 点「总览」查看全部笔迹，点「回原点」恢复初始视野。草稿按题目或阅读卷保存在本机。 |
-| 回看上一题 | 在题卡区域右滑，左滑向前返回。电脑也可用方向键。回看不会重复计分。 |
-| 把解法记入成就墙 | 在学科题里写下思路，或接入支持图片的模型后点「识别笔迹」。核对自动记录的方法，有误可修改。 |
-
-<a id="graphs"></a>
-
-## 📐 把割线拉近一点，斜率会变成多少？
-
-打开 **考研数一 → 学习战绩 → 成就墙**，搜索「导数」，展开卡片并点「放大操作」。在 **y = x²** 上固定 A(1, 1)，让 B 沿曲线靠近 A。
-
-<p align="center">
-  <img src="assets/showcase/demo_v270_graph.gif" width="100%" alt="展开导数知识点，拖动曲线上的 B 点，观察割线从左右两侧逼近切线">
-  <br><sub>把横向距离 h 调到 0.01，割线斜率是 2.01。再试试从左边靠近。</sub>
-</p>
-
-当 h ≠ 0 时，割线斜率为 **2 + h**。两点重合时差商没有定义，但从两边靠近都会得到同一个极限 **2**。换成绝对值函数，看看原点两侧的斜率还相同吗？
-
-<sub>本页 v2.7.0 动图在浏览器中使用独立存档录制。首页手写、动态图解和教材制卡使用 Android 预览包内的界面与题库，手写识别演示使用正式版界面。下方旧版示例保留对应版本的界面。</sub>
-
-<a id="try-it"></a>
-
-## 🚀 快速上手 · 用两道极限题试一次
-
-同一道极限题，解析用了洛必达法则，你却用等价无穷小算出了答案。叮卡会把**题目涉及的方法**和**你实际用过的方法**分开记录。在成就墙上，同一个知识点可以跨试卷累计。
-
-桌面端点击左上角 **＋ 导入**，手机端打开 **设置 → 导入学习资料 → 导入**。选择「试题文本」，粘贴下面的内容，点击「本地预览」，核对答案和知识点后确认导入。
-
-```text
-1. 当 x 趋于 0 时，sin(x) / x 的极限是多少？
-A. 0  B. 1  C. 2  D. 不存在
-答案：B
-解析：可用等价无穷小，也可用洛必达法则。
-知识点：极限、等价无穷小、洛必达法则
-
-2. 当 x 趋于 0 时，(1−cos x) / x² 的极限是多少？
-A. 0  B. 1  C. 1/2  D. 不存在
-答案：C
-解析：用泰勒展开或洛必达法则。
-知识点：极限、泰勒展开、洛必达法则
-```
-
-做第一题时展开「我的解题过程」，输入「用等价无穷小，sin x ∼ x，所以极限为 1」，核对自动识别的方法后选 B。点击叮卡图标或学习进度条，进入 **学习战绩 → 成就墙**。
-
-| 知识点 | 已遇见 | 已使用 | 为什么 |
-| --- | ---: | ---: | --- |
-| 等价无穷小 | 1 | 1 | 第一题涉及它，你也写出了这个方法。 |
-| 洛必达法则 | 2 | 0 | 两题都能用，当前解法没有用到。 |
-| 泰勒展开 | 1 | 0 | 第二题涉及它，你还没用它解题。 |
-
-确认导入时，每道题涉及的知识点记一次遇见。提交作答时记录实际使用的方法，答错也可以记录。**同一题的同一知识点每天最多各计一次**，重新打开页面不会重复加分。识别结果可手动修正。
-
-<a id="plans"></a>
-
-## 🧠 双模式学习计划 · 每个库都有自己的节奏
-
-在 **设置 → 学习计划** 打开「本库加入学习计划」，或展开「选择其他学科和词库」一次勾选多个库。带「计划中」标签的库才会显示目标进度色和 Day 完成状态。未加入计划的词库也能浏览 Day，过去显示实际学习量，未来显示预计批次。学习按实际日期记录，不锁定、不顺延。
-
-**竖屏切换 Day** 时可以连续点选，开始给单词评分或作答后，Day 栏才会自动收起。关闭自动专注时同样生效。想再次展开，点左上角的 Day 按钮。
-
-每个库可以独立设置节奏。比如六级词汇按考试日期倒推，数学题库每天自由刷 10 题。切换模式会保留已学内容和复习进度。
+每次打开叮卡不再直接弹出单词、**绝对不会突然外放发音**（彻底避免在教室/图书馆忘记静音的尴尬）。启程卡完整覆盖刷词/刷题区，先汇总今日计划与昨日战果，点击蓝底 **`立即开刷 →`** 或按下手机**音量下键** / 电脑 **Enter** 后，**先丝滑收起侧栏/上下栏进入专注模式 → 再将启程卡向左滑出并推入首张词题卡**！
 
 <table>
-  <tr><th width="50%">自由记忆 · 换 Day，保留当前卡片</th><th width="50%">严格顺延 · 换 Day，切换学习内容</th></tr>
   <tr>
-    <td align="center"><img src="assets/showcase/demo_v260_plan.gif" width="300" alt="昨天完成 19 项，今天补刷最后一项，Day 1 变绿并标记补，随后回到今日计划"></td>
-    <td align="center"><img src="assets/showcase/demo_v260_strict.gif" width="300" alt="查看昨日未完成情况和橙色顺延日，提前进入 Day 3 刷词并打开对应词表"></td>
-  </tr>
-  <tr>
-    <td>每日目标包含新学和复习。补刷昨天的 1 个词，昨天和今天的进度都能增加 1，实际学习量只增加 1。补齐后的「补」可在设置中隐藏。</td>
-    <td>填写想用几天学完，系统分摊剩余新内容，再加到期复习。往日只读，未来可提前刷。需要多用几天时，计划末尾会出现橙色虚线「延」。</td>
+    <td width="38%" align="center">
+      <img src="assets/showcase/demo_v271_daily_brief_mobile.gif" width="290" alt="手机端每日启程卡：展示今日已刷战果、昨日记录、每日正能量资讯，点击立即开刷先进入专注模式再左滑切入首个单词">
+      <br><sub><b>手机端实录</b> · 静音护航 → 先专注 → 左滑开刷</sub>
+    </td>
+    <td width="62%" valign="top">
+
+### 启程卡核心细节
+- **🔇 防社死静音护航**：启动零自动发音；右上角内置一键静音开关（`🔊 65% · 点此静音`），上课前一键静音再开刷。
+- **⚡ 智能识别同日多次打开**：
+  - **今日首开**：清晰呈现当前学科今日待刷计划（复习 + 新学进度条）与昨日战绩、连续打卡天数。
+  - **第 2 / 3 / 4 次打开**：顶部自动亮出 **`⚡ 今日已刷战果`**（实时统计稍早刷过的词/题数及对应学科），同时完整保留昨日记录。
+- **🌍 每日实时正能量资讯 / 课间轻幽默**：每次打开自动轮换一条经过正面筛选的实时简讯、学习打气话或趣味彩蛋，支持点 `↻ 换一条` 随时切换。
+- **🎮 盲操作一键开刷**：手机支持直接按**音量下键**、电脑支持按 **Enter / 空格**确认开刷，先丝滑切入专注沉浸模式，再左滑翻出第一张词卡/题目。
+
+    </td>
   </tr>
 </table>
 
-- **进度颜色**　低于 50% 为红色，达到 50% 但未完成为黄色，达标为绿色。Day 下方区分复习和新学数量。
-- **复习日期**　按实际学习日计算。连续顺利回忆时，复习间隔依次为 1、3、7、15、30 天。模糊或答错会影响下次复习时间。
-- **跨天继续**　第二天重新打开，先看昨天的完成情况。一直开着跨过零点，应用会衔接今天的队列。
-- **考试倒计时**　桌面端点击「编辑倒计时」，或在设置里的「冲刺仪表盘」添加、修改、移除考试。倒计时由你填写，所有题库共用，日期不会自动跟随考试公告更新。
+---
+
+<a id="blueprint"></a>
+
+## 🕸️ AI 智能学习路径 & 游戏引擎蓝图风关联图谱（BYOK）
+
+导入任意试卷或题库后，绑定你的个人 AI API Key（支持 DeepSeek、通义千问、Kimi、OpenAI、Gemini 及本地 Ollama 等，新增**一键拉取模型列表 + 实时测试连接**），系统自动通读整套题库，生成**跨章节知识关联图谱 + 三阶段通关路径 + KaTeX 高频公式避坑卡**。
+
+<p align="center">
+  <img src="assets/showcase/demo_v271_blueprint_graph.gif" width="100%" alt="电脑端 AI 学习路径与蓝图风关联图谱：默认折叠防误触，展开后支持节点高亮、滚轮缩放、拖拽平移与 FLIP 动效全屏大图">
+  <br><sub><b>游戏引擎节点编辑器手感</b> · 默认折叠防滚屏误触 · 滚轮指向缩放 / 手机双指捏合缩放 · 360° 拖拽平移 · 一键全屏大图</sub>
+</p>
+
+- **默认折叠零误触**：双端进入「学习路径」时图谱卡片默认折叠为单行标题栏，上下翻阅路径与公式卡完全不会误触画布；点击标题栏即丝滑展开。
+- **蓝图画布全交互**：电脑端自动收起右侧无关仪表栏释放大视野，宽屏下启用「左图谱 + 右节点检视器」双栏布局；支持**电脑滚轮指向缩放 / 手机双指捏合缩放**、**360° 自由拖拽平移**、双击空白复位与带 FLIP 缩放动效的 **`⤢ 全屏大图`**。
+- **无 Key 也可离线用**：未绑定 AI 时仍提供本地自动归类的考点与题号索引兜底。
+
+---
+
+<a id="visualizers"></a>
+
+## 📐 全科交互式动态可视化图解 · 拖滑块一眼看懂原理
+
+告别静态枯燥的文字解析！在**刷题解析、扫卷模式、教材知识卡与成就墙**中，叮卡为数学、自动控制原理与政治等学科内置了丰富的零依赖交互式可视化图解：
+
+<p align="center">
+  <img src="assets/showcase/demo_v271_visual_demos.gif" width="100%" alt="全科交互式原理图解：考研数一泰勒多项式逼近动态曲线与自控原理 816 闭环传递函数、s 平面极点与阶跃响应联动">
+  <br><sub><b>左 / 上</b>：考研数一「泰勒展开逼近 eˣ」实时拖阶看误差收敛 · <b>右 / 下</b>：自控 816「闭环传函 + s 平面极点 + 阶跃响应」拖增益 K 实时看超调变化</sub>
+</p>
+
+- **考研数学（高数 / 线代 / 概率）**：内置安全零 `eval` 数学表达式解析器，自动识别题目中的单/双函数极值、导数割线逼近切线（见下方成就墙互动）、泰勒多项式逼近误差等，边拖滑块边看数值与曲线同步变化。
+- **自控原理 816**：动态闭环传递函数方框图 + s 平面极点轨迹 + 时域阶跃响应超调量 + Bode 折线斜率实时联动。
+- **考研政治与文科概念**：剩余价值分解、活的灵魂三角、中国式现代化星图、量变质变、主次矛盾与重大历史时间轴可视化。
+
+---
+
+<a id="srs-xp"></a>
+
+## 🧠 真实动态记忆曲线（SRS）· 自适应阅读卷 · 知识点经验等级晋升
+
+<p align="center">
+  <img src="assets/showcase/demo_v271_srs_reading_xp.gif" width="100%" alt="首次启动双模式学习计划选择、一键生成真题风英语阅读检验卷、学习战绩成就墙查看知识点 XP 经验与记忆曲线">
+  <br><sub><b>三合一核心闭环</b> · ① 首次启动双模式动态引导 → ② 艾宾浩斯自适应英语阅读卷一键生成 → ③ 成就墙知识点 XP 熟练度晋升与记忆等级</sub>
+</p>
+
+### 1. 真实动态记忆曲线与双模式自动规划
+- **拒绝虚假复习数**：每个词库/题库的 `Day X` 复习量完全依据你真实已学的 SRS 到期记录动态计算，绝不预先编造未来复习任务；连贯答对自动拉长间隔（**`1 → 3 → 7 → 15 → 30 天`**），标「模糊 / 不认识」或答错自动在队列中 **4 / 9 张后回炉重测**并缩短下次复习间隔。
+- **双模式随心选**（首次打开配有动画对比引导，也可按单个学科独立切换，侧栏/顶栏一键 **`＋ 加入计划`**，刷完全库弹出 **`退出学习计划`**）：
+  - **自由记忆模式（推荐·无焦虑）**：设定每日新学量，复习量随真实已学自然浮现，不锁过去、不产生延期压力，支持自由补刷或加练。
+  - **严格顺延打卡模式（考前冲刺）**：设定目标天数，系统自动均分新学任务并按完成度呈现 **红（<50%）/ 黄（≥50%）/ 绿（100%）** 三色进度；未满额的新词自动向后顺延并在计划末尾生成橙色虚线「延」天。
+
+### 2. 艾宾浩斯自适应英语阅读检验卷
+- 告别死板的“固定满 30 词才能做卷”！系统根据你当日及历史错词、模糊词和低记忆阶段词汇量**自动动态设定最佳出卷阈值**（12 / 16 / 20 / 24–30 词）。
+- 阅读卷页面常驻 **`⚡ 直接生成阅读卷`** 按钮：随时想练立刻成卷（含 **Section A 选词填空 Banked Cloze + Section B 仔细阅读**），当日词汇不足时自动优先回填历史错词、模糊词与临近遗忘词，在真题语境中完成二次巩固。
+
+### 3. 游戏化知识点经验值（XP）与六阶熟练度体系
+叮卡将**题目涉及的考点**与**你解题实际用到的方法**分开计分，在「学习战绩 → 成就墙」中跨试卷累计成长，并展示每个知识点的 **`记忆 Lv.X · N天后复`** 专属倒计时与动态原理图：
+
+| 行为类型 | 经验值奖励 | 触发逻辑 |
+| --- | ---: | --- |
+| **遇见（Seen）** | **`+3 XP`** | 题目涉及该知识点，完成作答或导入即沉淀记录。 |
+| **直答命中（Hit）** | **`+2 XP`** | 未写过程直接选对客观题（答错不加直答分）。 |
+| **实战使用（Used）** | **`+5 XP`** | 在解题过程或手写草稿中真实运用了该方法（答错同样记录思考价值，并替代直答分）。 |
+
+> **六阶熟练度勋章**：**初识**（0 XP）→ **拾光**（8 XP）→ **进阶**（24 XP）→ **精通**（56 XP）→ **卓越**（112 XP）→ **星耀**（200 XP）。
+
+---
 
 <a id="materials"></a>
 
-## 📚 试卷导入与教材制卡
-
-点 **＋ 导入 → 教材制卡 → 查看示例 → 本地预览**。这份两章的微积分摘记可以生成 **7 张卡**，包括概念、语义挖空、公式填空、例题、定理和证明。确认导入前可以逐张修改和取舍。
+## 📚 把整本教材 & 扫描件 PDF 变成「刷完即通关」的知识卡库
 
 <p align="center">
-  <img src="assets/showcase/demo_v270_book.gif" width="100%" alt="导入导数与变化率的教材示例，预览七张卡片，翻面回忆后从教材目录发起已学自测">
-  <br><sub>从课文到自测 · 翻面核对原文，回到目录查看章节与未制卡的段落。</sub>
+  <img src="assets/showcase/demo_v270_book.gif" width="100%" alt="导入教材生成概念、公式、定理与例题知识卡，翻面核对原文并从教材目录发起已学自测">
+  <br><sub><b>从一整本书到每日知识卡</b> · 概念/公式/定理/例题自动切片 · 原文覆盖率核查 · 分章节已学自测</sub>
 </p>
 
-**原文关联率**反映可读取正文里有多少段落关联了卡片。打开「教材目录」可逐章核对遗漏。**已学自测 / 章节自测**每次从已掌握的卡片中抽取最多 10 张，优先抽取错过的内容。对照参考答案自评，结果单独记录。
-
-| 资料 | 从哪里导入 | 叮卡会做什么 |
+| 导入资料 | 支持格式与亮点 | 叮卡帮你做什么 |
 | --- | --- | --- |
-| 试题文本、TXT | 试题文本 | 支持单选、多选、不定项、判断、填空和简答。可写答案、解析与知识点。 |
-| Word `.docx` | Word / Excel | 按题型和题号拆分，识别部分括号、红字和下划线答案。 |
-| Excel `.xls` / `.xlsx` | Word / Excel | 每行一道题，列顺序为题干、答案、解析、选项 A、选项 B…… |
-| 结构化 JSON | AI 导题 | 粘贴题目数组直接预览，也可用个人模型整理原题。 |
-| 文字版 PDF、DOCX、TXT、Markdown | 教材制卡 | 按章节整理概念、公式和例题。可从卡片回看原文，也可以按章自测。 |
-| 自定义英语词表 | 导入英语词表 | 按界面示例导入 JSON 词表，使用刷卡、四选一和扫词表。 |
+| **教材制卡（含扫描件 OCR）** | 文字 PDF、**拍照扫描版图片 PDF（视觉 AI 识别）**、DOCX、TXT、Markdown；**支持 Android / 桌面多选文件批量导入** | 自动拆分为概念卡、挖空卡、公式卡、定理证明与例题卡；卡片可随时回看教材原文，目录实时统计**原文覆盖率**并支持**章节/已学自测**。 |
+| **真题与模拟卷导入** | 试题文本、Word `.docx`、Excel `.xls/.xlsx`、AI 结构化 JSON | 自动拆分单选/多选/填空/简答/大题，提取答案、解析与知识点；支持**扫卷模式**按题型/试卷速览检索。 |
+| **自定义英语词表** | 标准 JSON 词表（内置一键复制 AI 转换指令） | 立即解锁刷卡、四选一、扫词表排序联动、自适应阅读卷与双模式 SRS 计划。 |
 
-导入试卷后，在 **扫卷模式** 按试卷和题型筛选，也能搜索题干、答案与考点。**公式与考点地图**按知识点整理原卷中的公式与解析摘录。做错的题保留在错题本，之后答对也能回顾。
+---
 
-导题预览会去重，缺少答案或选项不完整的题目会提示检查。扫描版 PDF 请先做 OCR。复杂公式、图片题和跨页表格可能丢失信息，导入前请对照原文。可以先用一章试试，再决定是否导入整本书。
+<a id="ink"></a>
 
-<a id="records"></a>
+## ✍️ 边读题边手写草稿 & AI 识别笔迹涨经验
 
-## 🏆 动态阅读卷与学习战绩
-
-<table>
-  <tr><th width="50%">用今天学过的词做一份阅读卷</th><th width="50%">从学习记录追到一张卡片</th></tr>
-  <tr>
-    <td align="center"><img src="assets/showcase/demo_v260_reading.gif" width="300" alt="从 29 词补到 30 词，解锁阅读卷并选词填空，继续学词后原答案仍保留"></td>
-    <td align="center"><img src="assets/showcase/demo_v260_records.gif" width="300" alt="按月和按日查看学习分布，展开记录明细，再展开成就墙上的单词卡片"></td>
-  </tr>
-  <tr>
-    <td>自由模式通常学满 30 词解锁，当天目标更少时按较小目标。严格模式按所选 Day 的词表出卷。已作答后，再次进入只在卷末追加新题。</td>
-    <td>按日、月、年或全部词库看学习分布。点击明细，每次查看 5 项。成就墙支持搜索、展开单词记忆曲线和查看知识点来源。</td>
-  </tr>
-</table>
-
-| 成就记录 | 每个知识点的经验 | 触发条件 |
-| --- | ---: | --- |
-| 遇见 | +3 XP | 题目涉及这个知识点。 |
-| 直答命中 | +2 XP | 首次作答时未写过程，直接选对。答错没有直答奖励。 |
-| 使用 | +5 XP | 解题过程中实际用到了这个方法，答错也可以记录。补充方法后，同一考点的使用奖励替代直答奖励。 |
-
-英语词汇统计阅读卷中的出现与选填。熟练度分为初识、拾光、进阶、精通、卓越、星耀六档，门槛依次为 0、8、24、56、112、200 XP。曲线是复习间隔示意，经验值反映练习记录。
-
-<a id="decks"></a>
-
-## 🎯 内置词库、题库与快捷操作
-
-**8 个英语词库 · 27,546 条词汇记录 · 3 个学科题库 · 243 道题**<br>
-词汇数量按各库独立计数，同一个词可能同时出现在精选、听力和全量词库中。
-
-| 方向 | 内置内容 |
-| --- | --- |
-| 六级 | 精选 800 词、卷听合并 6,958 词、卷面 6,201 词、听力 4,503 词 |
-| 四级 | 听力 1,992 词 |
-| 考研英语 | 英一精选 800 词、英一全量 4,033 词、英二全量 2,259 词 |
-| 学科题库 | 数学一 66 题、自控原理 816 共 63 题、政治 114 题。支持离线 KaTeX 公式与题图。 |
-
-| 动作 | Windows 刷卡快捷键 | Android 音量键 |
-| --- | --- | --- |
-| 秒懂 / 模糊 / 不认识 | `E` / `W` / `Q` | 音量下单击 / 双击 / 三击 |
-| 显示或隐藏释义 | `S` 或空格 | 音量上单击 |
-| 回看上一词 / 向前翻 | `A` / `D` | 音量上双击 / 三击 |
-
-标记「模糊」或「不认识」后，释义会停留。看完再单击音量下或按空格继续。设置中可以调节切卡速度、震动和专注模式。
+<p align="center">
+  <img src="assets/showcase/demo_v270_ink.gif" width="100%" alt="在考研数一题目旁展开手写草稿推导，作答后收起草稿无缝回到专注模式">
+  <br><sub>左题右写，支持触控笔压感与单指拖动画布；接入视觉模型后可一键「识别笔迹」自动将推导用到的方法计入成就墙 +5 XP。</sub>
+</p>
 
 <details>
-<summary>更多操作演示 · 按需打开旧版录屏与截图</summary>
+<summary>展开查看：手写识别涨经验实录 & 更多旧版交互演示（音量键盲刷 / 电影沉浸 / 桌面专注区自定义）</summary>
 
-这些演示保留了对应版本的界面，部分入口已调整。
+<p align="center">
+  <img src="assets/showcase/demo_v270_ink_xp.gif" width="100%" alt="手写推导泰勒展开并识别笔迹，成就墙经验从 3 XP 升至 8 XP 晋升拾光">
+</p>
 
-- **v2.6.0 导入**　[导入试题与记录解法](assets/showcase/demo_v260_intro.gif) · [教材摘记制卡](assets/showcase/demo_v260_book.gif)
-- **手机刷卡**　[音量键盲刷](assets/showcase/demo_mobile_blind_study.gif) · [沉浸配图](assets/showcase/demo_mobile_immersive.gif) · [专注模式](assets/showcase/demo_v232_mobile_zen.gif) · [整卡推入](assets/showcase/demo_v240_mobile_ppt_motion.gif)
-- **桌面与入门**　[调整专注区域](assets/showcase/demo_v232_desktop_zen_custom.gif) · [桌面工作台](assets/showcase/demo_v240_desktop_showcase.gif) · [手机新手引导](assets/showcase/demo_v240_mobile_onboarding.gif)
-- **词库与同步**　[扫词表排序](assets/showcase/demo_v240_sort_sync.gif) · [全量词表](assets/showcase/showcase_decks_list.png) · [同步设置](assets/showcase/showcase_settings_sync.png)
-- **v2.5.0 日程演示**　[桌面计划](assets/showcase/demo_v250_desktop_srs_plan.gif) · [手机计划](assets/showcase/demo_v250_mobile_srs_plan.gif) · [学科题库复习](assets/showcase/demo_v250_mobile_quiz_srs.gif)
+- **更多特色演示**：[导数动态图解](assets/showcase/demo_v270_graph.gif) · [手机音量键盲刷](assets/showcase/demo_mobile_blind_study.gif) · [电影沉浸模式](assets/showcase/demo_mobile_immersive.gif) · [桌面专注区自由拖拽缩放](assets/showcase/demo_v232_desktop_zen_custom.gif) · [整卡 PPT 推入动效](assets/showcase/demo_v240_mobile_ppt_motion.gif) · [扫词表升降/乱序同步](assets/showcase/demo_v240_sort_sync.gif)
 
 </details>
 
+---
+
+<a id="decks"></a>
+
+## 🎯 内置词库、题库与电竞级盲刷快捷键
+
+**8 个英语词库（27,546 条高频词汇）· 3 个全真学科题库（243 题含离线 KaTeX 与题图）**
+
+| 分类 | 内置内容 |
+| --- | --- |
+| **英语六级 CET-6** | 精选 800 词（含 60 组熟词僻义）、卷听合并全量 6,958 词、卷面全量 6,201 词、听力全量 4,503 词 |
+| **英语四级 CET-4** | 听力真题全量 1,992 词 |
+| **考研英语** | 英一精选 800 词、英一全量 4,033 词、英二全量 2,259 词 |
+| **考研学科题库** | 考研数一（66 题）、自控原理 816（63 题）、考研政治（114 题） |
+
+| 核心动作 | Windows 电竞快捷键 | Android 侧边音量键盲刷 |
+| --- | --- | --- |
+| **启程卡立即开刷** | `Enter` 或 `Space` | 音量下键任意按 |
+| **秒懂 / 模糊 / 不认识** | `E` / `W` / `Q` | 音量下键 单击 / 双击 / 三击 |
+| **展开或隐藏释义** | `S` 或 `Space` | 音量上键 单击 |
+| **上翻回看 / 下翻一词** | `A` / `D`（`G` 回到最新词） | 音量上键 双击 / 三击 |
+| **读词 / 读例句 / 撤回 / 侧栏** | `R` / `F` / `Z` / `Esc` | 支持分级震动开关与动效总开关 |
+
+---
+
 <a id="sync"></a>
 
-## ☁️ 离线学习、跨端同步与个人 AI
+## ☁️ 离线优先、跨端同步与隐私说明
 
-| 场景 | 数据如何处理 |
-| --- | --- |
-| 本地学习 | 默认在本机保存进度。可导出 JSON 备份，Android 导出时会复制到剪贴板，请另行保存。 |
-| 跨设备学习 | 可使用 Windows 局域网同步或自建 Python + SQLite 服务。开启同步后，导入的题库、知识卡和学习记录也会随进度传输。 |
-| 个人 AI 接口 | 在「设置 → 连接 AI」选择服务商或自定义兼容接口。连接信息在本机加密保存，保存失败时仅本次运行有效。可随时清除。 |
-| 手写识别 | 需要支持图片的模型。主动识别时会发送题目上下文和草稿图，服务商可能收费。勾选「不再提示」后，后续点击识别会直接发送。 |
-| 教材与草稿 | 开启同步后，教材原文索引可包含未选入卡片的段落。手写笔迹保存在当前设备，换设备时请单独保留重要草稿。 |
+- **离线本地存储**：Windows 持久化至同目录 `user_progress.json`，Android 持久化至应用原生存储，支持随时导出/恢复 JSON 备份。
+- **双模式跨端同步**：支持 **Windows 局域网扫码直连** 与 **自建云同步服务**（Python + SQLite，零外部依赖，[部署指南](server/DEPLOY_GUIDE.md)），导入的题库、教材卡片与学习记录均可同步。
+- **自带密钥（BYOK）安全**：个人 AI API Key 仅加密保存在本机，不随同步数据上传，可随时一键断开清除；支持在配置页一键拉取可用模型列表并实测连通性。
 
-本地知识点识别依赖规则，个人模型也可能判断有误。使用联网分析前，请检查发送内容、服务地址和费用。只导入或分享你有权使用的资料。
+---
 
 <a id="build"></a>
 
 ## 🛠️ 从源码运行与构建
 
-建议使用 Python 3.10 或更高版本。在仓库根目录运行以下命令。
+需要 Python 3.10+：
 
 ```bash
 git clone https://github.com/SuperLM-Yuan/DingDeck.git
@@ -255,37 +228,46 @@ python -m pip install -r requirements.txt
 python src/desktop_app.py
 ```
 
-| 目标 | 命令 | 依赖和输出 |
+| 目标 | 构建命令 | 说明 |
 | --- | --- | --- |
-| Windows x64 | `python scripts/build_exe.py` | 在 Windows 上使用 PyInstaller 打包，输出到 `dist/`。 |
-| Android | `python scripts/build_apk.py` | 安装 JDK 和 Android SDK，配置 `JAVA_HOME`、`ANDROID_HOME`。脚本直接使用 SDK Build Tools 编译和签名 APK。 |
-| 自建同步服务 | `python server/dingdeck_server.py --host 127.0.0.1 --port 18770` | 本机启动。多设备部署、Docker 与持久化配置见[部署指南](server/DEPLOY_GUIDE.md)。 |
+| **Windows x64 EXE** | `python scripts/build_exe.py` | PyInstaller 编译单文件输出至 `dist/`，支持 `--smoke-test` 自检。 |
+| **Android APK** | `python scripts/build_apk.py` | 配置 `JAVA_HOME` 与 `ANDROID_HOME` 后直接调用 Build Tools 编译签名输出至 `dist/`。 |
+| **自建同步服务端** | `python server/dingdeck_server.py --host 127.0.0.1 --port 18770` | 轻量化 Python + SQLite 服务，Docker 配置见 [server/DEPLOY_GUIDE.md](server/DEPLOY_GUIDE.md)。 |
 
-- `web/` 是两端共用的学习界面与逻辑，`data/` 存放内置词库、题库与资源索引。
-- `src/desktop_app.py` 和 `android/` 分别提供 Windows 与 Android 容器。桌面端和云端共用 `server/study_merge.py`，部署时请与服务端主文件一起更新。
-- Android 自行签名时请保管好密钥库，勿提交签名文件或本地配置。自行签名的 APK 与发布版签名可能不同。
+---
 
 <a id="english"></a>
 
-## English
+## 🌐 English Documentation
 
-**DingDeck is an offline study app for Windows and Android.** Review vocabulary, practise exam questions and turn your own notes into recall cards. [Download a release](https://github.com/SuperLM-Yuan/DingDeck/releases) or [build from source](#build). The current interface is in Chinese.
+### Why DingDeck Beats Passive Textbook Reading
 
-### Try a study session
+**DingDeck (`叮卡·全科词题速刷台`)** is an offline-first, cross-platform flashcard, exam-sprint, and interactive knowledge mastery studio for **Windows** and **Android**. Our core philosophy is simple: **finishing a deck or imported textbook inside DingDeck means truly mastering the entire book — faster, deeper, and with far better retention than passively flipping pages.**
 
-1. Pick one of eight English vocabulary decks or three question banks covering mathematics, control systems and politics. You can also import your own material.
-2. Choose which decks follow a daily plan. Other decks still log practice and schedule reviews. **Free mode** keeps the active queue when you switch Day labels. Catch-up work counts towards both goals, while actual activity is counted once. **Strict mode** spreads unseen items over your chosen deadline and adds due reviews. Past days are read-only. Future groups are available early.
-3. Write down your reasoning before answering. The achievement wall separates topics a question covers from methods you actually used. You can correct the suggested tags, including on an incorrect answer.
-4. Open the app icon or progress bar for daily, monthly and yearly summaries. In vocabulary decks, the reading paper grows as you study. Once you start answering, new questions are appended without replacing existing answers.
-5. Open the [sketchpad](#ink) alongside a question or reading paper. Pan and zoom with touch, then close the pad to return to your previous layout. Search for 导数 on the achievement wall to [drag a secant towards a tangent](#graphs).
-6. [Turn a chapter into cards](#materials), check which paragraphs have a linked card and quiz yourself on up to ten learned cards at a time.
+- **Turn Any Textbook or Exam into a Mastery Loop**: Import text PDFs, **scanned image-based PDFs (via Vision AI OCR)**, DOCX, Excel, TXT, or Markdown with multi-file batch selection. Every chapter is sliced into interactive recall cards with original-passage verification, coverage tracking, and chapter self-tests.
+- **Silent Classroom-Safe Daily Briefing (`v2.7.1`)**: Never blasts accidental TTS audio on startup. Shows Today's Plan, Earlier Today's Progress (on 2nd/3rd/4th opens), Yesterday's Recap & Streak, and a Positive Daily Digest. Tap **Start Now** (or press **Volume Down** / **Enter**) to smoothly enter Focus Mode first, then slide left cleanly into Card #1.
+- **AI Learning Path & Game-Engine Blueprint Knowledge Graph (BYOK)**: Connect any OpenAI-compatible provider (DeepSeek, Qwen, Kimi, OpenAI, Gemini, local Ollama — with one-click `/models` auto-fetch & live connection test) to synthesize a structured **interactive cross-chapter dependency graph**, 3-stage roadmap, and KaTeX formula/pitfall cheat sheet. Collapsed by default to prevent scroll hijacking; supports **cursor-anchored wheel zoom** (Desktop), **2-finger pinch-to-zoom** (Mobile), **360° drag-to-pan**, and **FLIP-animated fullscreen mode**.
+- **Interactive Multi-Subject Concept Visualizers**: Built directly into quiz explanations, textbook cards, scan mode, and the Achievement Wall — explore Calculus Taylor series / function extrema / secant-to-tangent curves, Control Systems 816 closed-loop block diagrams / s-plane poles / step response overshoot, and conceptual timelines by dragging real-time sliders.
+- **Real-Data Dynamic Ebbinghaus SRS & Dual Schedule Modes**: Zero fabricated future review counts — daily reviews are computed strictly from real studied SRS due dates (`1 → 3 → 7 → 15 → 30 days`), with automatic wrong-item re-queuing (`4 / 9 cards`). Choose between **Free Memory Mode** (stress-free, no locked days) and **Strict Rollover Mode** (exam countdown with auto-rollover extension days) right from the animated first-run chooser.
+- **Adaptive Reading Exam Auto-Generator**: Dynamically adapts English reading paper thresholds based on your forgetting-curve telemetry (`wrong` / `fuzzy` / low-stage words), plus an always-available **Generate Reading Exam Now** button with smart historical backfill (Banked Cloze + Careful Reading).
+- **Gamified Knowledge Mastery & XP Progression**: Separates *Encountered* (`+3 XP`), *Direct Hit* (`+2 XP`), and *Active Method Usage* (`+5 XP`, including AI-recognized handwritten derivations!) across 6 mastery ranks (**Novice → Glimmer → Adept → Master → Virtuoso → Radiant**: `0 / 8 / 24 / 56 / 112 / 200 XP`), complete with per-topic SRS memory level & next-review countdowns on the Achievement Wall.
 
-### Import and privacy
+### Download & Install (`v2.7.1`)
 
-Use **＋ 导入** on desktop or **设置 → 导入学习资料** on mobile. Paste text or JSON, load DOCX or Excel questions, or extract cards from text-based PDFs, DOCX, TXT and Markdown. Review the preview before saving. Scanned PDFs need OCR first.
+Go to **[GitHub Releases](https://github.com/SuperLM-Yuan/DingDeck/releases)** → **v2.7.1 → Assets**:
+- **Windows 10/11 (x64)**: `DingDeck-v2.7.1-Windows-x64.exe` (portable WebView2 desktop app; progress saved locally to `user_progress.json`).
+- **Android**: `DingDeck-v2.7.1-Android.apk` (offline native storage, volume-key blind study, stylus/touch sketchpad, multi-file picker).
 
-Local study and rule-based extraction work offline. Optional handwriting recognition sends the question context and a sketch to a vision-capable model you choose. You can skip future recognition prompts. AI settings and ink strokes stay on the device and are excluded from progress backups. Sync can transfer imported decks, textbook passages and learning history. Back up your progress before upgrading and update both Python files on self-hosted servers.
+> **Back up before upgrading**: Export your JSON backup in **Settings → Backup & Restore**. AI API keys and handwriting strokes stay strictly local on-device and are never uploaded during sync.
 
-## License
+### Built-in Content & Controls
+- **8 English Vocab Decks (27,546 entries)**: CET-6 Core 800, CET-6 Paper+Listening Merged 6,958, CET-6 Paper Full 6,201, CET-6 Listening 4,503, CET-4 Listening 1,992, Kaoyan English I Core 800, Kaoyan English I Full 4,033, Kaoyan English II Full 2,259.
+- **3 Exam Question Banks (243 questions)**: Kaoyan Math I (66), Automatic Control Systems 816 (63), Politics (114), all with offline KaTeX & figures.
+- **Desktop Shortcuts**: `Q / W / E` (Hard / Fuzzy / Easy), `A / D` (Prev / Next history), `S / Space` (Flip), `R / F` (Speak word / sentence), `G` (Jump to latest), `Z` (Undo), `Esc` (Toggle rails).
+- **Android Volume-Key Blind Study**: Vol-Down `1x / 2x / 3x` (Easy / Fuzzy / Hard, or confirm Daily Briefing); Vol-Up `1x / 2x / 3x` (Flip / Prev / Next).
+
+---
+
+## 📄 License
 
 [MIT License](LICENSE) · Bundled document readers and character maps carry their own licenses in [web/vendor/import](web/vendor/import).

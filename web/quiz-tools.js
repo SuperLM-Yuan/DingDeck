@@ -176,7 +176,7 @@ function applyLpCamTransform(animate = false) {
   const cv = document.getElementById('lpGraphCanvas');
   if (!cv) return;
   cv.style.transition = animate && state.animMaster !== false ? 'transform .24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
-  cv.style.transform = `translate3d(${lpCam.x.toFixed(1)}px, ${lpCam.y.toFixed(1)}px, 0) scale(${lpCam.scale.toFixed(4)})`;
+  cv.style.transform = `translate(${lpCam.x.toFixed(1)}px, ${lpCam.y.toFixed(1)}px) scale(${lpCam.scale.toFixed(4)})`;
   const pct = document.getElementById('lpZoomPct');
   if (pct) pct.textContent = Math.round(lpCam.scale * 100) + '%';
 }
@@ -576,14 +576,11 @@ function renderLearningGraphCard(graph) {
       hiLabels[i].y = hiLabels[i - 1].y + 31;
     }
   }
-  const hiLabelsSvg = hiLabels.map(lb => {
+  const hiLabelsHtml = hiLabels.map(lb => {
     const rw = lb.text.length * 14 + 24;
-    const clampedX = Math.max(rw / 2 + 12, Math.min(W - rw / 2 - 12, lb.x));
-    const clampedY = Math.max(18, Math.min(H - 18, lb.y));
-    return `<g style="pointer-events:none">
-      <rect x="${(clampedX - rw / 2).toFixed(1)}" y="${(clampedY - 14).toFixed(1)}" width="${rw.toFixed(1)}" height="28" rx="14" fill="var(--card)" stroke="#EA580C" stroke-width="1.8"/>
-      <text x="${clampedX.toFixed(1)}" y="${(clampedY + 5).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="800" fill="#EA580C">${esc(lb.text)}</text>
-    </g>`;
+    const clampedX = Math.round(Math.max(rw / 2 + 12, Math.min(W - rw / 2 - 12, lb.x)));
+    const clampedY = Math.round(Math.max(18, Math.min(H - 18, lb.y)));
+    return `<div class="lp-edge-pill" style="left:${clampedX}px;top:${clampedY}px">${esc(lb.text)}</div>`;
   }).join('');
 
   // Interactive clickable nodes with crisp larger typography & zero text overflow
@@ -634,8 +631,9 @@ function renderLearningGraphCard(graph) {
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="#EA580C"/>
                   </marker>
                 </defs>
-                ${bandsSvg}${edgesSvg}${nodesSvg}${hiLabelsSvg}
+                ${bandsSvg}${edgesSvg}${nodesSvg}
               </svg>
+              ${hiLabelsHtml}
             </div>
             <div class="lp-zoom-hud" aria-label="画布缩放控制">
               <button type="button" title="缩小" onclick="zoomLearningGraphBy(1/1.18)">−</button>
