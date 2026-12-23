@@ -36,7 +36,7 @@ function getOnboardingSteps() {
     Object.assign(steps[3], {selector:'#deskTopRight', desc:'右上角可切换刷卡、四选一、扫词表和阅读卷。扫词表里的排序也会用于刷卡。'});
     Object.assign(steps[4], {selector:'.sb-vol-wrap', title:'调音量与切换学科', desc:'左下角拖动滑杆调节音量。轻点左侧学科切换词库或题库。'});
     Object.assign(steps[5], {selector:'.sb-section-row .sb-add-btn', title:'下载中心与资料导入', desc:'轻点左上角的下载中心查看扩展包。旁边的导入按钮可添加试卷、教材或词表。',actionTip:'轻点「下载中心」预览扩展包'});
-    steps[6].selector='#deskBtnSettings';
+    steps[7].selector='#deskBtnSettings';
   }
   return steps;
 }
@@ -61,7 +61,6 @@ function buildGuideSteps() {
             playSfx("flip");
             renderCurrentSubject();
           }
-          if (typeof queue !== "undefined" && queue[0]) speakWord(queue[0].w);
         },
         holdMs: 1350,
       },
@@ -172,6 +171,42 @@ function buildGuideSteps() {
         },
       },
       {
+        selector: ".quiz-opts",
+        accent: "#2563EB",
+        pad: 8,
+        radius: 18,
+        ico: "🎯",
+        title: "选择题分组单击（默认方案二）",
+        desc: "选择题自动分为上下两组：按【W / S】先框选放大上半组或下半组，再单击一次即刻选中；选错组时只需长按 W 或 S 即可退回上一级（设置中可切方案一或电脑专属方案三自定义改键）。",
+        actionTip: "👉 按【S】或点击高亮选项区，体验分组聚焦框",
+        passText: "✓ 已框选放大下半组 {C | D}！单击 W/S 即刻选定，长按退回",
+        actions: ["click_target", "key_space"],
+        onEnter: () => {
+          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+            state.vocabUI[state.subject].mode = "quiz";
+            if (typeof resetChoiceKeySession === "function") resetChoiceKeySession();
+            renderCurrentSubject();
+          }
+        },
+        runLive: () => {
+          if (typeof choiceFocusRange !== "undefined" && typeof DATA_CACHE !== "undefined") {
+            const qKey = "v:" + state.subject + ":" + (queue[0]?.uid || queue[0]?.w || "");
+            choiceFocusRange = { qKey, start: 2, end: Math.max(4, quizOptions.length) };
+            choiceFocusStack = [{ start: 0, end: Math.max(4, quizOptions.length) }];
+            playSfx("flip");
+            renderCurrentSubject();
+          }
+        },
+        onLeave: () => {
+          if (typeof resetChoiceKeySession === "function") resetChoiceKeySession();
+          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+            state.vocabUI[state.subject].mode = "card";
+            renderCurrentSubject();
+          }
+        },
+        holdMs: 2200,
+      },
+      {
         selector: "#deskBtnSettings",
         accent: "#FB923C",
         pad: 6,
@@ -212,7 +247,6 @@ function buildGuideSteps() {
           haptic("flip", src || "touch");
           renderCurrentSubject();
         }
-        if (typeof queue !== "undefined" && queue[0]) speakWord(queue[0].w);
       },
       holdMs: 1450,
     },
@@ -318,6 +352,44 @@ function buildGuideSteps() {
       },
     },
     {
+      selector: ".quiz-opts",
+      accent: "#2563EB",
+      pad: 6,
+      radius: 18,
+      ico: "🎯",
+      title: "选择题音量键分组单击（默认方案二）",
+      desc: "选择题自动分为上下两组：单击【音量上/下键】先框选放大对应组，再单击一次即刻选中；选错组时只需长按音量键即可退回上一级（设置中可切换方案一）。",
+      actionTip: "👉 按 1 下【音量下键】或点选项区，体验分组聚焦框",
+      actions: ["click_target", "vol_down_1"],
+      hidePopOnDemo: true,
+      demoToast: "✓ 已框选放大下半组 {C | D} · 单击即选 / 长按退回",
+      onEnter: () => {
+        if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+          state.vocabUI[state.subject].mode = "quiz";
+          if (typeof resetChoiceKeySession === "function") resetChoiceKeySession();
+          renderCurrentSubject();
+        }
+      },
+      runLive: (src) => {
+        if (typeof choiceFocusRange !== "undefined") {
+          const qKey = "v:" + state.subject + ":" + (queue[0]?.uid || queue[0]?.w || "");
+          choiceFocusRange = { qKey, start: 2, end: Math.max(4, quizOptions.length) };
+          choiceFocusStack = [{ start: 0, end: Math.max(4, quizOptions.length) }];
+          playSfx("flip");
+          haptic("flip", src || "touch");
+          renderCurrentSubject();
+        }
+      },
+      onLeave: () => {
+        if (typeof resetChoiceKeySession === "function") resetChoiceKeySession();
+        if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+          state.vocabUI[state.subject].mode = "card";
+          renderCurrentSubject();
+        }
+      },
+      holdMs: 2200,
+    },
+    {
       selector: "#mobBtnSettings",
       accent: "#FB923C",
       pad: 6,
@@ -386,33 +458,47 @@ function confirmWelcomeMode() {
   }
   if (typeof saveState === "function") saveState();
   const ov = document.getElementById("modeWelcomeOverlay");
-  if (ov) {
-    ov.classList.remove("open");
-    ov.setAttribute("aria-hidden", "true");
-  }
-  if (typeof playSfx === "function") playSfx("ok");
+  const chainOb = mwChainOnboarding;
+  mwChainOnboarding = false;
+  if (typeof playSfx === "function") playSfx("flip");
   if (typeof renderCurrentSubject === "function") renderCurrentSubject();
-  if (mwChainOnboarding) {
-    mwChainOnboarding = false;
-    setTimeout(() => startOnboardingGuide(false), 260);
-  } else if (typeof showKeyToast === "function") {
-    showKeyToast(`默认模式已设为：${mwSelectedMode === "strict" ? "严格顺延打卡模式" : "自由记忆模式"}`, "ok");
+  if (ov) {
+    ov.classList.add("closing");
+    setTimeout(() => {
+      ov.classList.remove("open", "closing");
+      ov.setAttribute("aria-hidden", "true");
+      if (chainOb) {
+        startOnboardingGuide(false);
+      } else if (typeof showKeyToast === "function") {
+        showKeyToast(`默认模式已设为：${mwSelectedMode === "strict" ? "严格顺延打卡模式" : "自由记忆模式"}`, "ok");
+      }
+    }, 240);
+  } else if (chainOb) {
+    startOnboardingGuide(false);
   }
 }
 
-function maybeStartFirstLaunchOnboarding() {
+function needsFirstLaunchFlow() {
   try {
     if (localStorage.getItem(ONBOARDING_KEY) === "1" || state.onboardingDone || hasAnyStudyHistory()) {
       if (!state.onboardingDone) { state.onboardingDone = true; }
-      return;
+      return false;
     }
   } catch (e) {}
+  return true;
+}
+
+function maybeStartFirstLaunchOnboarding(instant = false) {
+  if (!needsFirstLaunchFlow()) return false;
   const hasMode = !!(state.defaultScheduleMode || localStorage.getItem(MODE_CHOSEN_KEY));
   if (!hasMode) {
-    setTimeout(() => openModeWelcomeScreen(true), 420);
+    if (instant) openModeWelcomeScreen(true);
+    else setTimeout(() => openModeWelcomeScreen(true), 60);
   } else {
-    setTimeout(() => startOnboardingGuide(false), 500);
+    if (instant) startOnboardingGuide(false);
+    else setTimeout(() => startOnboardingGuide(false), 60);
   }
+  return true;
 }
 
 function setSvgMaskHole(x, y, w, h, r) {
@@ -477,11 +563,14 @@ function finishOnboardingPreviewNow() {
   if (obActive) nextOnboardingStep();
 }
 
+let obIsReplayRun = false;
+
 async function startOnboardingGuide(isReplay = false) {
+  obIsReplayRun = !!isReplay;
   closeSettings();
   if (typeof exitDesktopZen === "function") exitDesktopZen();
   if (!isVocabSubject()) {
-    await switchSubject("cet6", true, true);
+    await switchSubject("cet6_merged_full", true, true);
   } else if (state.vocabUI[state.subject] && state.vocabUI[state.subject].mode !== "card") {
     state.vocabUI[state.subject].mode = "card";
     renderCurrentSubject();
@@ -540,8 +629,12 @@ function finishOnboardingGuide() {
       fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => {});
     } catch (e) {}
   }
-  playSfx("ok");
-  showKeyToast("交互引导完成，开始高效冲刺吧！", "ok");
+  playSfx("flip");
+  if (!obIsReplayRun && typeof openWelcomeBriefAfterOnboarding === "function") {
+    openWelcomeBriefAfterOnboarding();
+  } else {
+    showKeyToast("交互引导完成，开始高效冲刺吧！", "ok");
+  }
 }
 
 function nextOnboardingStep() {
@@ -557,6 +650,9 @@ function nextOnboardingStep() {
   }
   obStepIdx++;
   obActionPassed = false;
+  if (steps[obStepIdx] && typeof steps[obStepIdx].onEnter === "function") {
+    try { steps[obStepIdx].onEnter(); } catch (e) {}
+  }
   const pop = document.getElementById("onboardingCard");
   if (pop) pop.classList.remove("hide-for-demo");
   playSfx("flip");
@@ -573,6 +669,9 @@ function prevOnboardingStep() {
   if (obStepIdx > 0) {
     obStepIdx--;
     obActionPassed = false;
+    if (steps[obStepIdx] && typeof steps[obStepIdx].onEnter === "function") {
+      try { steps[obStepIdx].onEnter(); } catch (e) {}
+    }
     const pop = document.getElementById("onboardingCard");
     if (pop) pop.classList.remove("hide-for-demo");
     playSfx("flip");

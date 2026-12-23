@@ -82,6 +82,7 @@
 build/
 dist/
 docs/
+docs/private/
 *.spec
 *.exe
 *.apk

@@ -403,24 +403,33 @@ async function downloadOfficialDeck(deckId) {
 
   try {
     let deckObj = null;
-    if (meta.downloadUrl && /^https?:\/\//i.test(meta.downloadUrl)) {
-      const r = await fetch(meta.downloadUrl, { cache: "no-store" });
-      if (!r.ok) throw new Error("词库下载失败 (HTTP " + r.status + ")");
-      deckObj = await r.json();
-    } else if (meta.dataKey) {
-      if (ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
-        const raw = window.AndroidBridge.readData(meta.dataKey);
-        if (raw) deckObj = JSON.parse(raw);
-      }
-      if (!deckObj) {
-        const url = SERVER_MODE ? `/api/data/${meta.dataKey}` : `data/${meta.dataKey}.json`;
-        const r = await fetch(url, { cache: "no-store" });
-        if (!r.ok) throw new Error("内置官方词库包读取失败");
-        deckObj = await r.json();
+    // 1) If bundled locally via dataKey, install instantaneously with zero network wait;
+    //    otherwise (future cloud-only decks) download directly from meta.downloadUrl!
+    if (meta.dataKey) {
+      try {
+        if (ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
+          const raw = window.AndroidBridge.readData(meta.dataKey);
+          if (raw) deckObj = JSON.parse(raw);
+        }
+        if (!deckObj) {
+          const url = SERVER_MODE ? `/api/data/${meta.dataKey}` : `data/${meta.dataKey}.json`;
+          const r = await fetch(url, { cache: "no-store" });
+          if (r.ok) deckObj = await r.json();
+        }
+      } catch (localErr) {
+        deckObj = null;
       }
     }
+    if (!deckObj && meta.downloadUrl && /^https?:\/\//i.test(meta.downloadUrl)) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const tm = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+      const r = await fetch(meta.downloadUrl, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
+      if (tm) clearTimeout(tm);
+      if (!r.ok) throw new Error("词库下载失败 (HTTP " + r.status + ")");
+      deckObj = await r.json();
+    }
     if (!deckObj || !Array.isArray(deckObj.vocab) || !deckObj.vocab.length) {
-      throw new Error("词库数据格式无效");
+      throw new Error("词库下载失败或格式无效，请检查网络连接");
     }
 
     // Preload bespoke per-word images with real progress feedback!

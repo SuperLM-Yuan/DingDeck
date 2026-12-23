@@ -28,6 +28,41 @@ function recordDecks() {
     p: (s.type === 'vocab' ? state.vocabProg : state.quizProg)[s.id] }));
 }
 
+function getUsageTenureStats() {
+  const today = typeof getTodayDateStr === 'function' ? getTodayDateStr() : new Date().toISOString().slice(0, 10);
+  const activeSet = new Set();
+  if (state.activeDaysMap && typeof state.activeDaysMap === 'object') {
+    for (const d of Object.keys(state.activeDaysMap)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && state.activeDaysMap[d]) activeSet.add(d);
+    }
+  }
+  activeSet.add(today);
+  let earliest = /^\d{4}-\d{2}-\d{2}$/.test(state.firstInstallDate || '') ? state.firstInstallDate : today;
+  for (const d of recordDecks()) {
+    const j = d.p?.journal;
+    if (j && typeof j === 'object') {
+      for (const e of Object.values(j)) {
+        if (!e || e.deleted || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) continue;
+        activeSet.add(e.date);
+        if (e.date < earliest) earliest = e.date;
+      }
+    }
+    const sd = d.p?.plan?.startDate;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(sd || '') && sd < earliest) earliest = sd;
+  }
+  for (const d of activeSet) {
+    if (d < earliest) earliest = d;
+  }
+  let installedDays = 1;
+  try {
+    const d0 = parseLocalYmd(earliest);
+    const d1 = parseLocalYmd(today);
+    installedDays = Math.max(1, Math.round((d1 - d0) / 86400000) + 1);
+  } catch (e) {}
+  const activeDays = Math.max(1, activeSet.size);
+  return { installedDays, activeDays, firstDate: earliest };
+}
+
 function changeRecords(field, value) {
   if (value == null || value === '') return;
   records[field] = value;
@@ -94,6 +129,7 @@ function renderRecords() {
   const fresh = events.filter(e => e.kind === 'new').length;
   const totals = [['实学单词', words], ['实刷题目',events.length-words], ['新学',fresh], ['复习',events.length-fresh]];
   const done = r.groups.reduce((n,g)=>n+g.events.length,0);
+  const tenure = getUsageTenureStats();
   document.getElementById('recordBody').innerHTML = `
     <div class="record-controls record-date"><div class="seg">${[['day','日'],['month','月'],['year','年']].map(([v,k])=>
       `<button class="${v===r.period?'active':''}" onclick="changeRecords('period','${v}')">${k}</button>`).join('')}</div>
@@ -103,7 +139,7 @@ function renderRecords() {
       <div class="record-totals">${totals.map(([k,v])=>`<div><b>${v}</b><small>${k}</small></div>`).join('')}</div>
     </div>
     ${activityPlot(events)}
-    <div class="record-heading">学习明细 <small>${done} 项${done > events.length ? ' · 含跨日补刷或提前刷，实际量只计一次' : ''}</small></div>
+    <div class="record-heading"><span class="record-heading-main">学习明细 <span class="tenure-pill">已下载 ${tenure.installedDays} 天 · 使用 ${tenure.activeDays} 天</span></span><small>${done} 项${done > events.length ? ' · 含跨日补刷或提前刷，实际量只计一次' : ''}</small></div>
     ${r.groups.map((g,i)=>`<div class="study-session"><button onclick="toggleSession(${i})">
       <span><strong>${Number(g.date.slice(5,7))}月${Number(g.date.slice(8))}日 ${g.time}</strong> · ${g.type} ${g.events.length} ${g.d.quiz?'题':'词'}
       <small>${esc(g.d.label)}${g.day?' · Day '+g.day:' · 自由练习'}${g.group && g.day!==g.group ? ' → Day '+Number(g.group) : ''}</small></span>

@@ -23,13 +23,27 @@ function planDayLabel(p,day) {
   return p.schedule?.enrolled && day>=start ? day-start+1 : null;
 }
 
+function getSmartDefaultDaily(sid, data) {
+  if (data && data.questions) {
+    if (sid === "politics") return 15;
+    const totalQ = data.questions.length || 0;
+    const choiceQ = data.questions.filter(q => q.qtype === "choice" || q.qtype === "single" || q.qtype === "multi").length;
+    if (totalQ >= 90 && choiceQ / Math.max(1, totalQ) >= 0.7) return 15;
+    return 6;
+  }
+  const totalV = studyIds(data).length;
+  if (totalV <= 1200) return 50;
+  if (totalV <= 2600) return 80;
+  return 100;
+}
+
 function setPlanMembership(sid,data,enabled) {
   const plan=ensureStudyPlan(sid,data), p=studyProgress(sid,data), cfg=p.schedule;
   if(enabled===cfg.enrolled)return;
   if(enabled) {
     const defMode = (!cfg.updatedAt && typeof state !== 'undefined' && state.defaultScheduleMode) ? state.defaultScheduleMode : cfg.mode;
     const unlearnedCnt = studyIds(data).filter(id => !p.srs[id]?.firstDay).length;
-    const defDaily = cfg.daily || (data.questions ? 10 : Number(state.daily) || VOCAB_PRACTICE_BATCH);
+    const defDaily = cfg.daily || getSmartDefaultDaily(sid, data);
     const duration = cfg.duration || Math.max(1, Math.ceil(Math.max(1, unlearnedCnt) / defDaily));
     setStudyMode(sid, data, defMode, defMode === 'strict' ? duration : defDaily);
   } else {
@@ -44,16 +58,16 @@ function setPlanMembership(sid,data,enabled) {
   if(data.questions)ui.view='plan';
 }
 
-const VOCAB_PRACTICE_BATCH = 200;
+const VOCAB_PRACTICE_BATCH = 50;
 
 function ensureStudyPlan(sid, data) {
   const p = studyProgress(sid, data);
   const today = getTodayDateStr();
   if (!p.schedule) {
-    // Preserve the old strict itinerary for existing users; new decks use chosen default mode.
+    // Preserve the old strict itinerary for existing users; new decks use chosen default mode & smart daily rhythm.
     const old = p.plan;
     const idsAll = studyIds(data);
-    const daily = data.questions ? 10 : Number(state.daily) || 200;
+    const daily = getSmartDefaultDaily(sid, data);
     const defDays = Math.max(1, Math.ceil(Math.max(1, idsAll.length) / daily));
     const defMode = old ? 'strict' : ((typeof state !== 'undefined' && state.defaultScheduleMode === 'strict') ? 'strict' : 'free');
     p.schedule = {

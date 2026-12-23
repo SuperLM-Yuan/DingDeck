@@ -3,6 +3,7 @@
 // earlier sessions today (on 2nd+ opens), yesterday's recap, and a daily uplifting digest.
 
 window.dailyBriefOpen = false;
+window.dailyBriefFirstWelcome = false;
 let dailyBriefDismissing = false;
 let dailyBriefFeedOffset = 0;
 let dailyBriefLiveItems = null;
@@ -129,6 +130,7 @@ function updateDailyBriefFeedDom() {
 function initDailyBriefOnBoot() {
   if (!state.onboardingDone) {
     window.dailyBriefOpen = false;
+    window.dailyBriefFirstWelcome = false;
     return;
   }
   const today = typeof getTodayDateStr === "function" ? getTodayDateStr() : new Date().toISOString().slice(0, 10);
@@ -138,9 +140,23 @@ function initDailyBriefOnBoot() {
     state.dailyBriefMeta.opens = (Number(state.dailyBriefMeta.opens) || 0) + 1;
   }
   dailyBriefFeedOffset = 0;
+  window.dailyBriefFirstWelcome = false;
   window.dailyBriefOpen = true;
   if (typeof saveState === "function") saveState();
   fetchDailyPositiveNewsAsync();
+}
+
+function openWelcomeBriefAfterOnboarding() {
+  const today = typeof getTodayDateStr === "function" ? getTodayDateStr() : new Date().toISOString().slice(0, 10);
+  if (!state.dailyBriefMeta || state.dailyBriefMeta.date !== today) {
+    state.dailyBriefMeta = { date: today, opens: 1 };
+  }
+  dailyBriefFeedOffset = 0;
+  window.dailyBriefFirstWelcome = true;
+  window.dailyBriefOpen = true;
+  if (typeof saveState === "function") saveState();
+  fetchDailyPositiveNewsAsync();
+  if (typeof renderCurrentSubject === "function") renderCurrentSubject();
 }
 
 function getGreetingByHour() {
@@ -284,28 +300,35 @@ function renderDailyBriefCardHtml(data) {
   const feed = getDailyBriefFeedItem();
   const isSilent = (Number(state.volume ?? 75) === 0) || (!state.sfx && !state.autoSpeak);
   const pct = t.curTarget > 0 ? Math.min(100, Math.round((t.curDone * 100) / t.curTarget)) : (t.curLeft === 0 ? 100 : 0);
+  const isWelcome = !!window.dailyBriefFirstWelcome;
 
-  const todaySummaryHtml = (t.opens >= 2 && t.todayTotal > 0)
-    ? `<div class="db-today-done">
-        <div class="db-td-head">
-          <span>⚡ 今日已刷战果</span>
-          <b>${t.todayWords ? t.todayWords + " 词" : ""}${t.todayWords && t.todayQuiz ? " · " : ""}${t.todayQuiz ? t.todayQuiz + " 题" : ""}</b>
-        </div>
-        <div class="db-td-chips">${t.todayByDeck.slice(0, 4).map(d => `<span>${esc(d.label)} ${d.count}${d.unit}</span>`).join("")}</div>
-      </div>`
-    : (t.opens >= 2
-      ? `<div class="db-today-done subtle"><span>⚡ 今日第 ${t.opens} 次开启 · 还没开刷，现在正是绝佳起步时机！</span></div>`
-      : "");
+  const todaySummaryHtml = isWelcome
+    ? `<div class="db-today-done subtle"><span>🎉 新手引导已顺利通关！点击下方「立即开刷」，马上开启你的第一轮高效刷词与刷题之旅</span></div>`
+    : ((t.opens >= 2 && t.todayTotal > 0)
+      ? `<div class="db-today-done">
+          <div class="db-td-head">
+            <span>⚡ 今日已刷战果</span>
+            <b>${t.todayWords ? t.todayWords + " 词" : ""}${t.todayWords && t.todayQuiz ? " · " : ""}${t.todayQuiz ? t.todayQuiz + " 题" : ""}</b>
+          </div>
+          <div class="db-td-chips">${t.todayByDeck.slice(0, 4).map(d => `<span>${esc(d.label)} ${d.count}${d.unit}</span>`).join("")}</div>
+        </div>`
+      : (t.opens >= 2
+        ? `<div class="db-today-done subtle"><span>⚡ 今日第 ${t.opens} 次开启 · 还没开刷，现在正是绝佳起步时机！</span></div>`
+        : ""));
 
   const yestParts = [];
   if (t.yestWords) yestParts.push(`${t.yestWords} 词`);
   if (t.yestQuiz) yestParts.push(`${t.yestQuiz} 题`);
-  const yestMain = yestParts.length
-    ? `昨日完成 <b>${yestParts.join(" + ")}</b>`
-    : `昨日休整充电中，今天轻装上阵！`;
-  const yestSub = t.yestByDeck.length
-    ? t.yestByDeck.slice(0, 3).map(d => `${d.label} ${d.count}${d.unit}`).join(" · ")
-    : "每一轮开刷都会自动沉淀进成就墙与记忆曲线";
+  const yestMain = isWelcome
+    ? `静音护航已就绪 · <b>随时安心开刷</b>`
+    : (yestParts.length
+      ? `昨日完成 <b>${yestParts.join(" + ")}</b>`
+      : `昨日休整充电中，今天轻装上阵！`);
+  const yestSub = isWelcome
+    ? "在教室或图书馆打开也不会突然外放单词，点击下方按钮才开始专注刷词"
+    : (t.yestByDeck.length
+      ? t.yestByDeck.slice(0, 3).map(d => `${d.label} ${d.count}${d.unit}`).join(" · ")
+      : "每一轮开刷都会自动沉淀进成就墙与记忆曲线");
 
   const planSplit = (t.curRev || t.curNew)
     ? `复习 ${t.curRev} + 新学 ${t.curNew}`
@@ -315,14 +338,16 @@ function renderDailyBriefCardHtml(data) {
     ? "点击按钮或按「音量下键」直接开刷并进入专注模式"
     : (window.innerWidth < 960 ? "轻点即可滑走开刷并进入专注模式" : "点击按钮或按 Enter / 空格 直接开刷并进入专注模式");
 
-  return `<div class="db-card" id="dailyBriefCard">
+  return `<div class="db-card${isWelcome ? ' db-welcome-enter' : ''}" id="dailyBriefCard">
     <div class="db-head">
       <div class="db-greet-wrap">
         <div class="db-date-row">
           <span class="db-date-pill">${esc(formatChineseDateLabel(t.today))}</span>
-          ${t.opens >= 2 ? `<span class="db-open-pill">今日第 ${t.opens} 次打开</span>` : `<span class="db-open-pill first">今日首开 · 静音护航</span>`}
+          ${isWelcome
+            ? `<span class="db-open-pill first">🎉 欢迎来到叮卡 · 静音护航</span>`
+            : (t.opens >= 2 ? `<span class="db-open-pill">今日第 ${t.opens} 次打开</span>` : `<span class="db-open-pill first">今日首开 · 静音护航</span>`)}
         </div>
-        <h2 class="db-title">${esc(getGreetingByHour())}</h2>
+        <h2 class="db-title">${esc(isWelcome ? "欢迎使用叮卡 DingDeck" : getGreetingByHour())}</h2>
       </div>
       <button type="button" class="db-mute-pill ${isSilent ? 'muted' : ''}" onclick="toggleDailyBriefQuickMute()" title="开刷前快速静音防社死">
         ${isSilent ? '🔇 已静音' : `🔊 ${Math.round(Number(state.volume ?? 75))}% · 点此静音`}
@@ -333,14 +358,14 @@ function renderDailyBriefCardHtml(data) {
 
     <div class="db-grid">
       <div class="db-panel primary">
-        <div class="db-p-lbl">📌 今日计划 · ${esc(t.curDeckName)}</div>
+        <div class="db-p-lbl">${isWelcome ? '🚀 首日启程计划' : '📌 今日计划'} · ${esc(t.curDeckName)}</div>
         <div class="db-p-big">${t.curLeft > 0 ? `待刷 <b>${t.curLeft}</b> ${t.unit}` : `今日已清零 🎉`}</div>
         <div class="db-p-sub">${esc(t.curTitle)} · ${esc(planSplit)}</div>
         <div class="db-prog-track"><div class="db-prog-fill" style="width:${pct}%"></div></div>
       </div>
 
       <div class="db-panel">
-        <div class="db-p-lbl">🏆 昨日记录${t.streak > 0 ? ` · 连续 ${t.streak} 天 🔥` : ''}</div>
+        <div class="db-p-lbl">${isWelcome ? '🛡️ 贴心静音护航' : `🏆 昨日记录${t.streak > 0 ? ` · 连续 ${t.streak} 天 🔥` : ''}`}</div>
         <div class="db-p-val">${yestMain}</div>
         <div class="db-p-sub">${esc(yestSub)}</div>
       </div>
@@ -367,7 +392,7 @@ function shouldRenderDailyBrief(data) {
   if (!window.dailyBriefOpen || !data) return false;
   if (isVocabSubject()) {
     const mode = state.vocabUI?.[state.subject]?.mode || "card";
-    return mode === "card" || mode === "quiz";
+    return mode === "card" || mode === "quiz" || mode === "mix";
   }
   const view = state.quizUI?.[state.subject]?.view || "plan";
   return view === "plan" || view === "practice" || view === "wrong";
@@ -434,6 +459,7 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
     }
 
     window.dailyBriefOpen = false;
+    window.dailyBriefFirstWelcome = false;
     dailyBriefDismissing = false;
     document.body.classList.remove("daily-brief-active");
 
@@ -441,10 +467,8 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
 
     const durMs = typeof getSlideAnimMs === "function" ? Math.max(260, getSlideAnimMs()) : 420;
     const easing = typeof CARD_PUSH_EASING !== "undefined" ? CARD_PUSH_EASING : "cubic-bezier(0.22, 1, 0.36, 1)";
-    const useWholeStage = (typeof isDesktopZenWholeCard === "function" && isDesktopZenWholeCard());
-    const incomingEl = useWholeStage
-      ? document.getElementById("stage")
-      : (document.getElementById("vocabCardEl") || document.querySelector("#stage > .card, #stage > .done-box"));
+    const stageEl = document.getElementById("stage");
+    const incomingEl = stageEl || document.getElementById("vocabCardEl") || document.querySelector("#stage > .card, #stage > .done-box");
 
     const speakFirstWordIfReady = () => {
       if (isVocabSubject() && state.vocabUI?.[state.subject]?.mode !== "list" && queue.length && state.autoSpeak && Number(state.volume ?? 75) > 0) {
@@ -453,28 +477,49 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
     };
 
     if (ghost && durMs > 0) {
+      // Phase 2: Hide incoming stage completely until Daily Brief has cleanly exited left -> ZERO overlap!
+      const exitDur = Math.max(220, Math.min(340, Math.round(durMs * 0.68)));
+      const enterDelay = Math.max(180, Math.round(exitDur * 0.82));
+      const enterDur = Math.max(260, durMs);
       if (incomingEl) {
         incomingEl.style.transition = "none";
+        incomingEl.style.visibility = "hidden";
+        incomingEl.style.opacity = "0";
         incomingEl.style.transform = `translate3d(${inStartX}px, 0, 0)`;
         void incomingEl.offsetWidth;
       }
       void ghost.offsetWidth;
       requestAnimationFrame(() => {
-        const curve = `transform ${durMs}ms ${easing}`;
-        ghost.style.transition = curve;
+        ghost.style.transition = `transform ${exitDur}ms cubic-bezier(0.36, 0, 0.2, 1), opacity ${exitDur}ms ease`;
         ghost.style.transform = `translate3d(${outX}px, 0, 0)`;
-        if (incomingEl) {
-          incomingEl.style.transition = curve;
-          incomingEl.style.transform = "translate3d(0, 0, 0)";
-        }
-        dailyBriefGhostTimer = setTimeout(() => {
-          cleanupDailyBriefGhost();
-          if (incomingEl) {
-            incomingEl.style.transition = "";
-            incomingEl.style.transform = "";
+        ghost.style.opacity = "0.15";
+
+        // Phase 3: Right after Brief Card finishes sliding left out of view, glide in the first word/question card!
+        dailyBriefSeqTimer = setTimeout(() => {
+          dailyBriefSeqTimer = null;
+          if (dailyBriefGhost) {
+            dailyBriefGhost.remove();
+            dailyBriefGhost = null;
           }
-          speakFirstWordIfReady();
-        }, durMs + 25);
+          if (incomingEl) {
+            incomingEl.style.visibility = "visible";
+            incomingEl.style.opacity = "1";
+            void incomingEl.offsetWidth;
+            incomingEl.style.transition = `transform ${enterDur}ms ${easing}`;
+            incomingEl.style.transform = "translate3d(0, 0, 0)";
+            dailyBriefGhostTimer = setTimeout(() => {
+              cleanupDailyBriefGhost();
+              incomingEl.style.transition = "";
+              incomingEl.style.transform = "";
+              incomingEl.style.visibility = "";
+              incomingEl.style.opacity = "";
+              speakFirstWordIfReady();
+            }, enterDur + 25);
+          } else {
+            cleanupDailyBriefGhost();
+            speakFirstWordIfReady();
+          }
+        }, enterDelay);
       });
     } else {
       speakFirstWordIfReady();
