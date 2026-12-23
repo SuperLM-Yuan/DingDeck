@@ -2,11 +2,45 @@
 // progress and the question bank. Only explicit recognition sends an image.
 const ink = {
   key:'', pending:0, stroke:null, lines:[], undo:[], erase:false, penOnly:false,
-  view:{x:0,y:0,z:1}, move:false, auto:true, cooldown:false, ready:false, db:null, revision:0, busy:false
+  view:{x:0,y:0,z:1}, move:false, auto:true, hand:'right', cooldown:false, ready:false, db:null, revision:0, busy:false
 };
 const inkEl=id=>document.getElementById(id);
 try { ink.auto=localStorage.getItem('dingdeck_auto_pen')!=='off'; } catch {}
-inkEl('autoPen').checked=ink.auto;
+try { ink.hand=localStorage.getItem('dingdeck_ink_hand')==='left'?'left':'right'; } catch {}
+if (inkEl('autoPen')) inkEl('autoPen').checked=ink.auto;
+function applyInkHandClass() {
+  let stateHand = '';
+  try { stateHand = (typeof state !== 'undefined' && state && state.inkHand) ? state.inkHand : ''; } catch {}
+  const side = (stateHand === 'left' || stateHand === 'right') ? stateHand : ink.hand;
+  ink.hand = side === 'left' ? 'left' : 'right';
+  document.body.classList.toggle('ink-left-hand', ink.hand === 'left');
+  const sel = inkEl('inkHandPref');
+  if (sel) sel.value = ink.hand;
+}
+applyInkHandClass();
+function setInkHand(side, silent = false) {
+  const next = side === 'left' ? 'left' : 'right';
+  ink.hand = next;
+  if (typeof state !== 'undefined' && state) {
+    state.inkHand = next;
+    if (typeof saveState === 'function') saveState();
+  }
+  try { localStorage.setItem('dingdeck_ink_hand', next); } catch {}
+  applyInkHandClass();
+  if (!silent && typeof showKeyToast === 'function') {
+    showKeyToast(next === 'left' ? '已切换为左手习惯（右题左写）' : '已切换为右手习惯（左题右写）', 'ok');
+  }
+}
+function toggleInkHandQuick() {
+  setInkHand(ink.hand === 'left' ? 'right' : 'left');
+  if (ink.key) requestAnimationFrame(() => replayInk());
+}
+function toggleInkReviewPeek() {
+  if (!document.body.classList.contains('ink-review-expand')) return;
+  const peeking = document.body.classList.toggle('ink-review-peek');
+  const btn = inkEl('inkExpandToggle');
+  if (btn) btn.textContent = peeking ? '⤡ 缩回草稿' : '⤢ 展开草稿';
+}
 function setAutoPen(enabled) {
   ink.auto=enabled;ink.cooldown=false;
   try {localStorage.setItem('dingdeck_auto_pen',enabled?'on':'off');} catch {}
@@ -216,7 +250,7 @@ function finishInk(cancel=false) {
   persistInk();
 }
 
-async function loadInk(key) {
+async function loadInk(key, fresh=false) {
   finishInk();
   ink.resetGesture?.();
   closeInkPrompt();
@@ -228,9 +262,27 @@ async function loadInk(key) {
   ink.ready=false;ink.lines=[];ink.undo=[];ink.revision++;ink.busy=false;
   inkEl('inkRecognition').hidden=true;
   inkEl('inkAnalyze').disabled=false;
-  inkEl('inkCanvas').parentElement.scrollTop=0;
-  inkEl('inkTitle').textContent=isVocabSubject()?'阅读卷草稿':'第 '+queue[0].qnum+' 题草稿';
+  const paper = inkEl('inkCanvas')?.parentElement;
+  if (paper) {
+    paper.scrollTop=0;
+    if (fresh) {
+      paper.classList.remove('ink-paper-refresh');
+      void paper.offsetWidth;
+      paper.classList.add('ink-paper-refresh');
+    }
+  }
+  const titleEl = inkEl('inkTitle');
+  if (titleEl) {
+    if (isVocabSubject()) titleEl.textContent='阅读卷草稿';
+    else if (window.scanInk?.active) titleEl.textContent=`第 ${window.scanInk.index + 1}/${window.scanInk.items.length} 题 · 草稿纸`;
+    else titleEl.textContent='第 '+queue[0].qnum+' 题草稿';
+  }
   replayInk();
+  if (fresh) {
+    ink.ready=true;
+    inkStatus('新题空白草稿 · 选答后自动识别笔迹');
+    return;
+  }
   inkStatus('读取中…');
   try {
     const db=await inkDatabase();
@@ -334,9 +386,10 @@ function setInkSplit(opening,animate=true,previous=null) {
   const rect=pane.getBoundingClientRect();
   const last=page.getBoundingClientRect();
   const vertical=rect.top>0;
+  const leftSide=!vertical && document.body.classList.contains('ink-left-hand');
   const offset=(x,y)=>'translate3d('+x+'px,'+y+'px,0)';
   const zero=offset(0,0);
-  const outside=vertical?[0,rect.height]:[rect.width,0];
+  const outside=vertical?[0,rect.height]:(leftSide?[-rect.width,0]:[rect.width,0]);
   const start=previous?[previous.left-rect.left,previous.top-rect.top]:(opening?outside:[0,0]);
   const end=opening?[0,0]:outside;
   const duration=opening?420:360;
@@ -366,16 +419,20 @@ function setInkSplit(opening,animate=true,previous=null) {
 }
 window.addEventListener('resize',finishInkMotion);
 
-function openHandwriting(fromPen=false) {
+function openHandwriting(fromPen=false, fresh=false) {
   const key=currentInkKey();
   if (!key || ink.key) return;
+  applyInkHandClass();
   const pane=inkEl('penPane');
   const previous=inkMotion && pane.getBoundingClientRect();
   finishInkMotion();
   ink.penOnly=fromPen;
   ink.cooldown=false;
+  const closeLbl = window.scanInk?.active ? '退出手写' : '收起手写';
   pane.innerHTML=`<div class="ink-top"><b id="inkTitle">草稿纸</b><span id="inkStatus" role="status"></span>
-    <button class="pill-btn" onclick="closeHandwriting()">收起手写</button></div>
+    <button id="inkExpandToggle" class="pill-btn" type="button" onclick="toggleInkReviewPeek()">⤢ 展开草稿</button>
+    <button class="pill-btn" type="button" onclick="toggleInkHandQuick()" title="切换左右手布局">⇄ 换手</button>
+    <button class="pill-btn" type="button" onclick="closeHandwriting()">${closeLbl}</button></div>
     <div class="ink-tools">
       <button id="inkPen" onclick="penTool('pen')">书写</button><button id="inkEraser" onclick="penTool('erase')">橡皮</button>
       <button id="inkMove" onclick="penTool('move')">移动</button>
@@ -390,7 +447,7 @@ function openHandwriting(fromPen=false) {
   setInkSplit(true,true,previous);
   penTool('pen');
   attachInkHandlers(inkEl('inkCanvas'));
-  loadInk(key);
+  loadInk(key, fresh);
 }
 function closeHandwriting(animate=true) {
   if(!ink.key)return;
@@ -402,6 +459,9 @@ function closeHandwriting(animate=true) {
   ink.cooldown=true;
   ink.key='';ink.pending++;ink.ready=false;
   setInkSplit(false,animate);
+  if (typeof exitScanInkMode === 'function' && window.scanInk?.active) {
+    exitScanInkMode(true);
+  }
 }
 
 function refreshHandwriting() {
@@ -416,8 +476,15 @@ function refreshHandwriting() {
     host.append(btn);
   }
   if(ink.key && ink.key!==key) {
-    loadInk(key);
-    document.querySelector('.stage-scroll').scrollTop=0;
+    let wantFresh = false;
+    if (window.scanInk?.active && queue[0]) {
+      const qid = String(queue[0].id);
+      wantFresh = !window.scanInk.visitedInkIds.has(qid);
+      window.scanInk.visitedInkIds.add(qid);
+    }
+    loadInk(key, wantFresh);
+    const sc = document.querySelector('.stage-scroll');
+    if (sc) sc.scrollTop=0;
   }
 }
 

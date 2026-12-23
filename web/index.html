@@ -330,8 +330,15 @@
         <div class="set-row"><span id="scheduleHint" class="set-sub"></span></div>
       </div>
 
-      <div class="set-group-lbl">平板手写</div>
+      <div class="set-group-lbl">手写草稿与扫卷做卷</div>
       <div class="set-group">
+        <label class="set-row"><span class="set-meta"><span class="set-title">手写分屏布局（左/右手习惯）</span>
+            <span class="set-sub" style="display:block">控制扫卷手写与草稿分屏时题目区与手写区的左右位置</span></span>
+          <select id="inkHandPref" onchange="setInkHand(this.value)">
+            <option value="right">右手习惯（左题右写）</option>
+            <option value="left">左手习惯（右题左写）</option>
+          </select>
+        </label>
         <label class="set-row"><span class="set-meta"><span class="set-title">检测到笔时展开草稿纸</span>
             <span class="set-sub" style="display:block">仅在平板尺寸的学科题或英语阅读卷中生效</span></span>
           <input type="checkbox" id="autoPen" onchange="setAutoPen(this.checked)">

@@ -67,8 +67,14 @@ function ensureVocabSrsSchema(sid) {
 
 // Golden 3:1 Flow Cadence: Low-frequency unfamiliar words first (75%), interleaved with
 // high-frequency familiar "叮！秒懂" morale boosters (25%) every 4th card -> [低1,低2,低3,高1,...]
+const _smartVocabCache = new WeakMap();
+const _allUidsCache = new WeakMap();
+const _vocabMapCache = new WeakMap();
+
 function buildSmartLowFirstVocab(list) {
   if (!Array.isArray(list) || list.length <= 4) return (list || []).slice().reverse();
+  const hit = _smartVocabCache.get(list);
+  if (hit && hit.len === list.length) return hit.out;
   const sortedDesc = list.slice().sort((a, b) => (Number(a.r) || 0) - (Number(b.r) || 0));
   const n = sortedDesc.length;
   const highCount = Math.max(1, Math.floor(n * 0.25));
@@ -80,22 +86,33 @@ function buildSmartLowFirstVocab(list) {
     for (let k = 0; k < 3 && li < lowPool.length; k++) out.push(lowPool[li++]);
     if (hi < highPool.length) out.push(highPool[hi++]);
   }
+  _smartVocabCache.set(list, { len: list.length, out });
   return out;
 }
 
 function getAllVocabUids(data) {
   if (!data || !Array.isArray(data.vocab)) return [];
-  return buildSmartLowFirstVocab(data.vocab).map(x => "v_" + x.r);
+  const hit = _allUidsCache.get(data);
+  if (hit && hit.len === data.vocab.length) return hit.uids;
+  const uids = buildSmartLowFirstVocab(data.vocab).map(x => "v_" + x.r);
+  _allUidsCache.set(data, { len: data.vocab.length, uids });
+  return uids;
 }
 
 function getVocabMapByUid(data) {
+  if (!data) return new Map();
+  const vLen = Array.isArray(data.vocab) ? data.vocab.length : 0;
+  const pLen = Array.isArray(data.poly) ? data.poly.length : 0;
+  const hit = _vocabMapCache.get(data);
+  if (hit && hit.vLen === vLen && hit.pLen === pLen) return hit.map;
   const map = new Map();
-  if (data && Array.isArray(data.vocab)) {
+  if (Array.isArray(data.vocab)) {
     data.vocab.forEach(x => map.set("v_" + x.r, x));
   }
-  if (data && Array.isArray(data.poly)) {
+  if (Array.isArray(data.poly)) {
     data.poly.forEach(x => map.set("p_" + x.r, x));
   }
+  _vocabMapCache.set(data, { vLen, pLen, map });
   return map;
 }
 

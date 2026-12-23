@@ -12,6 +12,7 @@ const SUBJECT_LIST = [
 let DATA_CACHE = {};
 let SERVER_MODE = false;
 let ANDROID_MODE = (typeof window.AndroidBridge === "object" && window.AndroidBridge !== null);
+if (ANDROID_MODE && document.body) document.body.classList.add("android-env");
 let LAN_URL = "";
 let saveTimer = null;
 let carouselScrollTimer = null;
@@ -260,7 +261,7 @@ let lastQuizPick = null;
 let quizOptions = [];
 let multiSelected = new Set();
 let listSearch = "";
-let listLimit = 150;
+let listLimit = 60;
 
 function ensureVocabState(id) {
   const s = getAllSubjects().find(x => x.id === id);
@@ -512,12 +513,21 @@ function onVolumeSliderInput(rawVal, showHint) {
   saveState();
 }
 
-function saveState() {
+let localSaveTimer = null;
+function flushSaveStateNow() {
+  if (localSaveTimer) {
+    clearTimeout(localSaveTimer);
+    localSaveTimer = null;
+  }
+  let raw = "";
   let localOk = true;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { localOk = false; }
+  try {
+    raw = JSON.stringify(state);
+    localStorage.setItem(STORAGE_KEY, raw);
+  } catch (e) { localOk = false; }
   if (ANDROID_MODE) {
     try {
-      const ok = window.AndroidBridge.saveProgress(JSON.stringify(state));
+      const ok = window.AndroidBridge.saveProgress(raw || JSON.stringify(state));
       if (ok === false) localOk = false;
     } catch (e) { localOk = false; }
     if (typeof window.setLocalStorageHealth === "function") {
@@ -548,6 +558,14 @@ function saveState() {
   }
   if (typeof window.onLocalStateSaved === "function") window.onLocalStateSaved();
 }
+
+function saveState(immediate = false) {
+  if (immediate) { flushSaveStateNow(); return; }
+  clearTimeout(localSaveTimer);
+  localSaveTimer = setTimeout(flushSaveStateNow, 160);
+}
+window.addEventListener("pagehide", () => { if (localSaveTimer) flushSaveStateNow(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && localSaveTimer) flushSaveStateNow(); });
 
 async function loadSubjectData(id) {
   if (DATA_CACHE[id]) return DATA_CACHE[id];
@@ -657,6 +675,7 @@ function onCarouselCardTap(id) {
 
 let switchingSubjectNow = false;
 async function switchSubject(id, scrollCarousel = true, instant = false) {
+  if (typeof exitScanInkMode === "function" && window.scanInk?.active) exitScanInkMode(false);
   finishInkMotion();
   clearQuizTransitions();
   flushPendingVocabCommit();
@@ -672,7 +691,7 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   if (typeof lpRegenOpen !== "undefined") lpRegenOpen = false;
   state.subject = id;
   listSearch = "";
-  listLimit = 150;
+  listLimit = 60;
   if (isVocabSubject()) ensureVocabState(id);
   else if (!state.quizUI[id]) initializeQuizDeck(state.customDecks.find(d => d.id === id));
   saveState();
@@ -803,9 +822,15 @@ function isDesktopZenWholeCard() {
     && !deskLayoutEditMode;
 }
 
+let activePptPrevTimer = null;
+
 function cleanupPptGhost() {
   clearTimeout(activePptTimer);
   activePptTimer = null;
+  if (activePptPrevTimer) {
+    clearTimeout(activePptPrevTimer);
+    activePptPrevTimer = null;
+  }
   if (activePptGhost && activePptGhost.parentNode) {
     activePptGhost.parentNode.removeChild(activePptGhost);
   }
@@ -815,6 +840,13 @@ function cleanupPptGhost() {
     activePptInEl.style.transition = "";
     activePptInEl.style.transform = "";
     activePptInEl = null;
+  }
+  const prevEl = document.querySelector("#stage > .prev-word-card");
+  if (prevEl && prevEl.dataset.pptHold === "1") {
+    delete prevEl.dataset.pptHold;
+    prevEl.style.transition = "opacity .18s ease";
+    prevEl.style.opacity = "";
+    setTimeout(() => { if (prevEl && prevEl.isConnected && prevEl.dataset.pptHold !== "1") prevEl.style.transition = ""; }, 200);
   }
 }
 
@@ -947,6 +979,12 @@ function animatePptPush(snap) {
   const durMs = getSlideAnimMs();
   if (durMs <= 0) { cleanupPptGhost(); return; }
   const inEl = snap.useWholeStage ? document.getElementById("stage") : document.getElementById("vocabCardEl");
+  const prevEl = !snap.useWholeStage ? document.querySelector("#stage > .prev-word-card") : null;
+  if (prevEl) {
+    prevEl.dataset.pptHold = "1";
+    prevEl.style.transition = "none";
+    prevEl.style.opacity = "0";
+  }
   if (inEl) {
     activePptInEl = inEl;
     inEl.classList.add("ppt-slide-active");
@@ -963,6 +1001,22 @@ function animatePptPush(snap) {
     if (inEl) {
       inEl.style.transition = curve;
       inEl.style.transform = "translate3d(0, 0, 0)";
+    }
+    if (prevEl) {
+      const revealAt = Math.max(80, Math.round(durMs * 0.78));
+      activePptPrevTimer = setTimeout(() => {
+        activePptPrevTimer = null;
+        if (snap.seq !== pptSlideSeq || !prevEl.isConnected) return;
+        delete prevEl.dataset.pptHold;
+        prevEl.style.transition = "opacity .18s ease";
+        prevEl.style.opacity = "1";
+        setTimeout(() => {
+          if (prevEl.isConnected && prevEl.dataset.pptHold !== "1") {
+            prevEl.style.transition = "";
+            prevEl.style.opacity = "";
+          }
+        }, 200);
+      }, revealAt);
     }
     activePptTimer = setTimeout(() => {
       if (snap.seq !== pptSlideSeq) return;
@@ -1152,7 +1206,7 @@ function changeVocabSort(mode) {
   if (ui.sort === "rand") {
     ui.randSeed = ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0) || 1337;
   }
-  listLimit = 150;
+  listLimit = 60;
   playSfx("flip");
   saveState();
   rebuildCurrentQueue(false);
@@ -2460,6 +2514,9 @@ function getQuizFiltered(data) {
     const map = new Map(data.questions.map(q => [String(q.id), q]));
     return interleaveRevAndNew(tab.revIds, tab.newIds).map(id => map.get(id)).filter(Boolean);
   }
+  if (ui.view === "scan" && window.scanInk?.active && window.scanInk.subject === state.subject) {
+    return window.scanInk.items || [];
+  }
   if (ui.view === "cheatsheet" || ui.view === "scan") return [];
   let list = data.questions;
   if (ui.view === "wrong") list = list.filter(q => prog.wrong[q.id]);
@@ -2471,7 +2528,7 @@ function getQuizFiltered(data) {
 }
 
 function toggleQuizType(tid) { state.quizUI[state.subject].types[tid] = !state.quizUI[state.subject].types[tid]; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
-function setQuizView(v) { if (typeof resetLpGraphUiState === "function") resetLpGraphUiState(); state.quizUI[state.subject].view = v==='due'?'plan':v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
+function setQuizView(v) { if (typeof exitScanInkMode === "function" && window.scanInk?.active) exitScanInkMode(false); if (typeof resetLpGraphUiState === "function") resetLpGraphUiState(); state.quizUI[state.subject].view = v==='due'?'plan':v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
 function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; saveState(); rebuildCurrentQueue(false); }
 
 let quizCorrectAutoTimer = null;
@@ -2521,6 +2578,9 @@ function selectQuizOption(key) {
   commitTopicUse(state.subject, q.id, isOk);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
+  if (window.scanInk?.active && typeof setScanInkReviewExpand === "function") {
+    setScanInkReviewExpand(!isOk);
+  }
   renderCurrentSubject(key);
   if (isOk) scheduleQuizCorrectAutoAdvance(q.id);
 }
@@ -2543,6 +2603,9 @@ function submitMultiChoice() {
   commitTopicUse(state.subject, q.id, isOk);
   if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, isOk);
   saveState();
+  if (window.scanInk?.active && typeof setScanInkReviewExpand === "function") {
+    setScanInkReviewExpand(!isOk);
+  }
   renderCurrentSubject(picked);
   if (isOk) scheduleQuizCorrectAutoAdvance(q.id);
 }
@@ -2579,6 +2642,15 @@ function isFillAnswerMatch(userText, ansText) {
   }
   return false;
 }
+function collapseQuizAnswer() {
+  revealed = false;
+  if (window.scanInk?.active && typeof setScanInkReviewExpand === "function") {
+    setScanInkReviewExpand(false);
+  }
+  playSfx("flip");
+  renderCurrentSubject();
+}
+
 function submitFillAnswer() {
   if (quizTrail.live || !queue.length) return;
   const inp = document.getElementById("fillAnswerInput");
@@ -2589,6 +2661,21 @@ function submitFillAnswer() {
   const isMatch = isFillAnswerMatch(fillDraft, q?.answer || "");
   playSfx(isMatch ? "ok" : "flip");
   haptic(isMatch ? "ok" : "flip", "touch");
+  if (window.scanInk?.active) {
+    if (isMatch) {
+      const prog = state.quizProg[state.subject];
+      prog.done[q.id] = 1;
+      commitTopicUse(state.subject, q.id, true);
+      if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, true);
+      saveState();
+      quizAnswered = true;
+      renderCurrentSubject();
+      scheduleQuizCorrectAutoAdvance(q.id);
+      return;
+    } else if (typeof setScanInkReviewExpand === "function") {
+      setScanInkReviewExpand(true);
+    }
+  }
   renderCurrentSubject();
 }
 
@@ -2599,6 +2686,17 @@ function markSubjectiveQ(ok, source = "touch") {
   beginStudyAnswer();
   playSfx(ok ? "ok" : "no");
   haptic(ok ? "ok" : "no", source);
+  if (window.scanInk?.active) {
+    const q = queue[0];
+    const prog = state.quizProg[state.subject];
+    if (ok) { prog.done[q.id] = 1; }
+    else { prog.wrong[q.id] = 1; delete prog.done[q.id]; }
+    commitTopicUse(state.subject, q.id, ok);
+    if (typeof recordQuizSrsOutcome === "function") recordQuizSrsOutcome(state.subject, q.id, ok);
+    saveState();
+    stepScanInk(1);
+    return;
+  }
   rememberQuizFrame(ok);
   const q = queue.shift();
   const prog = state.quizProg[state.subject];
@@ -2615,6 +2713,10 @@ function markSubjectiveQ(ok, source = "touch") {
 
 function nextAfterObjective(wasWrong) {
   clearQuizCorrectAutoTimer();
+  if (window.scanInk?.active) {
+    stepScanInk(1);
+    return;
+  }
   if (checkStudyDate() || quizTrail.live || !queue.length || !quizAnswered) return;
   rememberQuizFrame(!wasWrong);
   const q = queue.shift();
@@ -3278,7 +3380,8 @@ function renderQuizSubject(data, pickedKey) {
 
   const st = document.getElementById("stage");
   st.classList.remove("imm-desk-vocab-stage");
-  if (ui.view === 'scan') {
+  const isScanInkActive = Boolean(window.scanInk?.active && window.scanInk.subject === state.subject);
+  if (ui.view === 'scan' && !isScanInkActive) {
     showScannedPaper(data,ui);
     return;
   }
@@ -3293,7 +3396,7 @@ function renderQuizSubject(data, pickedKey) {
     return;
   }
 
-  document.getElementById("progWrap").style.display = "block";
+  document.getElementById("progWrap").style.display = isScanInkActive ? "none" : "block";
   document.getElementById("progLabel").textContent = `${data.name} · ${(ui.view === 'wrong' ? '错题本' : '已选题型')}`;
   document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
   document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
@@ -3303,7 +3406,7 @@ function renderQuizSubject(data, pickedKey) {
     showPlanProgress(tab, planMeta);
     renderDesktopStatsCard(m.totalDone, m.totalTarget, wrongCnt, quizTrail.live?.queue.length ?? queue.length, planTitle(tab, planMeta), m);
   }
-  if (typeof shouldRenderDailyBrief === "function" && shouldRenderDailyBrief(data)) {
+  if (!isScanInkActive && typeof shouldRenderDailyBrief === "function" && shouldRenderDailyBrief(data)) {
     st.innerHTML = renderDailyBriefCardHtml(data);
     if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "neutral", focused: true });
     return;
@@ -3403,46 +3506,61 @@ function renderQuizSubject(data, pickedKey) {
 
   const qFigsHtml = (q.figures_q && q.figures_q.length) ? `<div class="q-figs">${q.figures_q.map(p => `<img src="${esc(p)}" alt="题图">`).join("")}</div>` : "";
   const aFigsHtml = (q.figures_a && q.figures_a.length) ? `<div class="q-figs">${q.figures_a.map(p => `<img src="${esc(p)}" alt="答案配图">`).join("")}</div>` : "";
+  const graphBtnHtml = (typeof lessonGraphButton === "function") ? lessonGraphButton(q) : "";
+  const hasHintBlock = Boolean(q.hint || graphBtnHtml);
+
+  const scanInkTopHtml = isScanInkActive ? `
+          <span class="badge scan-ink-badge">✍️ 扫卷手写 · ${window.scanInk.index + 1} / ${window.scanInk.items.length}</span>
+          <span class="badge ${q.is_plot?'rev':'new'}">${esc(importTypes[q.kind] || qtObj.label)}</span>
+          <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>` : `
+          <span class="badge ${q.is_plot?'rev':'new'}">${esc(importTypes[q.kind] || qtObj.label)}</span>
+          <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
+          <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${quizTrail.live?.queue.length ?? queue.length} 题</span>`;
 
   st.innerHTML = `
+    <div class="quiz-v-spacer top" aria-hidden="true"></div>
     <div class="card">
       <div>
         <div class="card-top">
-          <span class="badge ${q.is_plot?'rev':'new'}">${esc(importTypes[q.kind] || qtObj.label)}</span>
-          <span class="badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
-          <span class="badge" style="background:var(--bg);color:var(--muted)">剩余 ${quizTrail.live?.queue.length ?? queue.length} 题</span>
+          ${scanInkTopHtml}
         </div>
         <div class="q-stem">${stemHtml}</div>
         ${qFigsHtml}
-        ${fillBoxHtml}
-        ${lessonGraphButton(q)}
         ${solutionPanel(q, prog)}
-        ${q.hint ? `
+        ${hasHintBlock ? `
           <button class="hint-toggle" onclick="hintOpen=!hintOpen;playSfx('flip');renderCurrentSubject(${pickedKey ? `'${pickedKey}'` : ""})">
             ${hintOpen ? "▼ 收起零基础公式与解题提示" : "▶ 点击展开本题关键公式与零基础提示（不剧透答案）"}
           </button>
-          ${hintOpen ? `<div class="hint-box">${renderMd(q.hint)}</div>` : ""}` : ""}
+          ${hintOpen ? `<div class="hint-box">${q.hint ? renderMd(q.hint) : ""}${graphBtnHtml ? `<div class="hint-graph-slot">${graphBtnHtml}</div>` : ""}</div>` : ""}` : ""}
         ${optsHtml}
+        ${isObj && quizAnswered && !revealed ? `
+          <button type="button" class="hint-toggle exp-reopen-btn" onclick="revealed=true;playSfx('flip');renderCurrentSubject(${pickedKey ? `'${pickedKey}'` : ""})">▶ 重新展开标准答案与解析</button>` : ""}
         ${revealed ? `
           <div class="exp-box">
             ${fillCompareHtml}
-            <h4>${isObj ? (isWrongNow ? `答错了（你选 ${esc(pickedKey)}，正确答案：${esc(q.answer)} · 已进错题本）` : `叮！回答正确（标准答案：${esc(q.answer)}）`) : (q.answer ? `标准答案：${renderMd(q.answer).replace(/^<p[^>]*>|<\/p>$/g, "")}` : "标准答案与极致详尽解析")}</h4>
+            <div class="exp-head-row">
+              <h4>${isObj ? (isWrongNow ? `答错了（你选 ${esc(pickedKey)}，正确答案：${esc(q.answer)} · 已进错题本）` : `叮！回答正确（标准答案：${esc(q.answer)}）`) : (q.answer ? `标准答案：${renderMd(q.answer).replace(/^<p[^>]*>|<\/p>$/g, "")}` : "标准答案与极致详尽解析")}</h4>
+              <button type="button" class="exp-close-btn" onclick="collapseQuizAnswer()" title="收起答案与解析" aria-label="收起答案与解析">收起 ✕</button>
+            </div>
             ${aFigsHtml}
             <div>${renderMd(q.explanation)}</div>
             ${typeof questionVisualHtml === "function" ? questionVisualHtml(q, state.subject) : ""}
           </div>` : ""}
+        ${isScanInkActive ? `<div class="scan-ink-swipe-tip">↑ 上滑切下一题 · ↓ 下滑回上一题 · 写完选答即自动识别考点涨 XP</div>` : ""}
       </div>
     </div>
+    ${fillBoxHtml}
     <div class="dock ${isObj ? '' : 'two'}">
       ${isObj ? (quizAnswered ? `
         <button class="act-btn btn-full" onclick="nextAfterObjective(${isWrongNow ? 'true' : 'false'})">
-          ${isWrongNow ? "看懂解析了，4题后回炉重测 →" : "下一题 →"}
-        </button>` : `<button class="act-btn btn-full" style="background:var(--border);color:var(--muted)" disabled>请先点击上方选项作答</button>`)
+          ${isScanInkActive ? (isWrongNow ? "看懂解析了 → 下一题" : "下一题 →") : (isWrongNow ? "看懂解析了，4题后回炉重测 →" : "下一题 →")}
+        </button>` : `<button class="act-btn btn-full" style="background:var(--border);color:var(--muted)" disabled>${isScanInkActive ? "在草稿区演算后点击上方选项作答" : "请先点击上方选项作答"}</button>`)
       : (revealed ? `
-        <button class="act-btn btn-no" onclick="markSubjectiveQ(false)">没掌握 / 记不清<small>进错题本，3题后回炉</small></button>
+        <button class="act-btn btn-no" onclick="markSubjectiveQ(false)">没掌握 / 记不清<small>${isScanInkActive ? "进错题本 → 下一题" : "进错题本，3题后回炉"}</small></button>
         <button class="act-btn btn-ok" onclick="markSubjectiveQ(true)">思路与答案已掌握<small>叮！标记过关 → 下一题</small></button>`
-      : `<button class="act-btn btn-full" onclick="revealed=true;playSfx('flip');renderCurrentSubject()">查看标准答案与零跳步详尽解析</button>`)}
-    </div>`;
+      : `<button class="act-btn btn-full" onclick="revealed=true;if(window.scanInk?.active&&typeof setScanInkReviewExpand==='function')setScanInkReviewExpand(true);playSfx('flip');renderCurrentSubject()">查看标准答案与零跳步详尽解析</button>`)}
+    </div>
+    <div class="quiz-v-spacer bot" aria-hidden="true"></div>`;
   renderKatexIn(st);
   if (typeof activateQuestionVisual === "function") activateQuestionVisual(st);
   if (typeof updateImmersiveBackdrop === "function") {
@@ -3724,6 +3842,7 @@ function changeAccent(v) { state.accent = v; saveState(); }
 
 function openSettings() {
   updateInkReminder();
+  if (typeof applyInkHandClass === "function") applyInkHandClass();
   updateExamSummary();
   showScheduleSettings();
   if (typeof renderDeskKeybindSlots === "function") renderDeskKeybindSlots();
@@ -3877,7 +3996,14 @@ document.addEventListener("keydown", e => {
   // Non-vocab quiz subjects: gaming shortcuts for objective & subjective questions
   if (!isVocabSubject()) {
     const ck = dk.choice;
-    if (nk === ck.prev || (e.key === "ArrowLeft" && ![ck.up, ck.down, ck.next].includes("arrowleft"))) {
+    if (window.scanInk?.active) {
+      if (nk === ck.prev || (e.key === "ArrowLeft" && ![ck.up, ck.down, ck.next].includes("arrowleft"))) {
+        e.preventDefault(); if (!e.repeat) stepScanInk(-1); return;
+      }
+      if (!e.repeat && (nk === ck.next || e.key === "ArrowRight") && (quizAnswered || !["choice", "single", "multi"].includes(queue[0]?.qtype))) {
+        e.preventDefault(); stepScanInk(1); return;
+      }
+    } else if (nk === ck.prev || (e.key === "ArrowLeft" && ![ck.up, ck.down, ck.next].includes("arrowleft"))) {
       e.preventDefault(); if (!e.repeat) moveQuizFrame(-1); return;
     }
     if (quizTrail.live) {
@@ -3885,7 +4011,7 @@ document.addEventListener("keydown", e => {
       return;
     }
     const uiQ = state.quizUI[state.subject];
-    if (!uiQ || uiQ.view === "cheatsheet" || !queue.length) return;
+    if (!uiQ || uiQ.view === "cheatsheet" || (uiQ.view === "scan" && !window.scanInk?.active) || !queue.length) return;
     const q = queue[0];
     const isObj = (q.qtype === "choice" || q.qtype === "single" || q.qtype === "multi");
     if (isObj) {
@@ -3906,7 +4032,7 @@ document.addEventListener("keydown", e => {
     } else if (!e.repeat) {
       const vk = dk.vocab;
       if (!revealed && (e.code === "Space" || nk === vk.hint || e.key === "Enter")) {
-        e.preventDefault(); revealed = true; playSfx("flip"); renderCurrentSubject();
+        e.preventDefault(); revealed = true; if (window.scanInk?.active && typeof setScanInkReviewExpand === "function") setScanInkReviewExpand(true); playSfx("flip"); renderCurrentSubject();
       } else if (revealed) {
         if (nk === vk.no || e.key === "1") { e.preventDefault(); markSubjectiveQ(false); }
         else if (nk === vk.ok || e.key === "3" || e.code === "Space" || e.key === "Enter") { e.preventDefault(); markSubjectiveQ(true); }

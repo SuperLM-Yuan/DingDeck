@@ -424,7 +424,7 @@ function buildGuideSteps() {
         ico: "🎯",
         title: "选择题分组快选",
         desc: "选项自动分上下两组：按 [W:b] / [S:b] 先框选目标组，{g:再按一次即选}！\n选错组时只需 {r:长按退回} 上一级（设置里也可切键位直选）。",
-        actionTip: "👉 按 [S:b] 键或点击选项区，体验分组聚焦框",
+        actionTip: "👉 按 [S:b] 键体验分组聚焦框",
         reactBubble: { main: "🎯 选中下半组啦！", sub: "再按即选 · 长按退回" },
         actions: ["click_target", "key_space"],
         onEnter: () => {
@@ -720,7 +720,7 @@ function buildGuideSteps() {
       ico: "🎯",
       title: "选择题音量键分组快选",
       desc: "选项自动分上下两组：单击 [音量上/下键:b] 先框选目标组，{g:再按一次即选}！\n选错组时只需 {r:长按退回} 上一级。",
-      actionTip: "👉 按 1 下 [音量下键:b] 或轻点选项区体验",
+      actionTip: "👉 按 1 下 [音量下键:b] 体验分组聚焦",
       reactBubble: { main: "🎯 选中下半组啦！", sub: "再按即选 · 长按退回" },
       actions: ["click_target", "vol_down_1"],
       onEnter: () => {
@@ -1063,6 +1063,7 @@ async function startOnboardingGuide(isReplay = false) {
   }
   obActive = true;
   obStepIdx = 0;
+  obLastDesktopMode = isDesktopOnboarding();
   obActionPassed = false;
   obPreviewing = false;
   obMaskHasInit = false;
@@ -1478,14 +1479,45 @@ document.addEventListener("click", e => {
   }
 }, true);
 
-window.addEventListener("resize", () => {
+let obResizeTimer = null;
+let obResizeSettleTimer = null;
+let obLastDesktopMode = null;
+
+function handleOnboardingViewportChange() {
   if (!obActive || obPreviewing) return;
-  requestAnimationFrame(()=>{
+  const prevSteps = getOnboardingSteps();
+  const prevId = (prevSteps[obStepIdx] && prevSteps[obStepIdx].id) || "";
+  clearTimeout(obResizeTimer);
+  clearTimeout(obResizeSettleTimer);
+  obResizeTimer = setTimeout(() => {
     if (!obActive || obPreviewing) return;
-    if (!obActionPassed) renderOnboardingStep(true);
-    else positionSpotlightAndPopover(getOnboardingSteps()[obStepIdx],true);
-  });
-}, { passive: true });
+    const nowDesktop = isDesktopOnboarding();
+    const newSteps = getOnboardingSteps();
+    if (prevId) {
+      const mapped = newSteps.findIndex(s => s.id === prevId);
+      if (mapped >= 0) obStepIdx = mapped;
+      else if (obStepIdx >= newSteps.length) obStepIdx = Math.max(0, newSteps.length - 1);
+    }
+    obMaskHasInit = false;
+    const modeFlipped = (obLastDesktopMode !== null && obLastDesktopMode !== nowDesktop);
+    obLastDesktopMode = nowDesktop;
+    if (modeFlipped || !obActionPassed) {
+      renderOnboardingStep(true);
+    } else {
+      positionSpotlightAndPopover(newSteps[obStepIdx], true);
+    }
+    // Second settle pass for Android WebView orientation reflow
+    obResizeSettleTimer = setTimeout(() => {
+      if (!obActive || obPreviewing) return;
+      obMaskHasInit = false;
+      const cur = getOnboardingSteps()[obStepIdx];
+      if (cur) positionSpotlightAndPopover(cur, true);
+    }, 240);
+  }, 150);
+}
+
+window.addEventListener("resize", handleOnboardingViewportChange, { passive: true });
+window.addEventListener("orientationchange", handleOnboardingViewportChange, { passive: true });
 
 window.handleOnboardingAction = function (kind, count) {
   if (!obActive) return false;
