@@ -100,11 +100,30 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private AudioTrack activeTrack;
     private short[] pcmOk, pcmMid, pcmNo, pcmFlip;
 
-    // 音量下键 & 音量上键 单/双/三击识别状态机（320ms 连击判定窗口，三击立即触发零等待）
+    // 音量下键 & 音量上键 状态机：
+    //   choiceVolMode = 0: 常规刷词/非选择题（320ms 1/2/3击识别）
+    //   choiceVolMode = 1: 选择题方案一（每次按下 0ms 即时转发 JS，由底部蓝条蓄满确认）
+    //   choiceVolMode = 2: 选择题方案二根节点（按下 0ms 即时框选放大分组）
+    //   choiceVolMode = 3: 选择题方案二分组内（短按松手 0ms 即选，长按 380ms 逐级退回）
     private volatile boolean volumeKeyEnabled = true;
+    private volatile int choiceVolMode = 0;
+    private int choiceHoldActiveKey = 0;
+    private boolean choiceHoldTriggered = false;
     private int volDownTapCount = 0;
     private int volUpTapCount = 0;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable choiceHoldBacktrackRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (choiceVolMode == 3 && choiceHoldActiveKey != 0) {
+                choiceHoldTriggered = true;
+                final String holdDir = (choiceHoldActiveKey == KeyEvent.KEYCODE_VOLUME_UP) ? "up" : "down";
+                if (webView != null) {
+                    webView.evaluateJavascript("window.__onChoiceBacktrack && window.__onChoiceBacktrack('vol','" + holdDir + "');", null);
+                }
+            }
+        }
+    };
     private final Runnable volDownCommitRunnable = new Runnable() {
         @Override
         public void run() {
@@ -288,31 +307,71 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (volumeKeyEnabled) {
             int code = event.getKeyCode();
-            if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                    volDownTapCount++;
-                    mainHandler.removeCallbacks(volDownCommitRunnable);
-                    if (volDownTapCount >= 3) {
-                        // 三击立即触发“不认识”，零延迟！
-                        mainHandler.post(volDownCommitRunnable);
-                    } else {
-                        mainHandler.postDelayed(volDownCommitRunnable, 320L);
+            if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) {
+                final String dir = (code == KeyEvent.KEYCODE_VOLUME_UP) ? "up" : "down";
+                final int mode = choiceVolMode;
+
+                // 模式 3：方案二分层框内 —— 短按松手 0ms 即时选定，长按 380ms 退回上一级
+                if (mode == 3 || choiceHoldActiveKey == code) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && mode == 3) {
+                        mainHandler.removeCallbacks(choiceHoldBacktrackRunnable);
+                        choiceHoldActiveKey = code;
+                        choiceHoldTriggered = false;
+                        if (webView != null) {
+                            webView.evaluateJavascript("window.__onChoiceHoldStart && window.__onChoiceHoldStart('" + dir + "', 380);", null);
+                        }
+                        mainHandler.postDelayed(choiceHoldBacktrackRunnable, 380L);
+                    } else if (event.getAction() == KeyEvent.ACTION_UP && choiceHoldActiveKey == code) {
+                        mainHandler.removeCallbacks(choiceHoldBacktrackRunnable);
+                        final boolean wasBacktrack = choiceHoldTriggered;
+                        choiceHoldActiveKey = 0;
+                        choiceHoldTriggered = false;
+                        if (!wasBacktrack && webView != null) {
+                            webView.evaluateJavascript(
+                                    "window.__onChoiceHoldCancel && window.__onChoiceHoldCancel();"
+                                    + "window.__onChoiceVolPress && window.__onChoiceVolPress('" + dir + "');",
+                                    null
+                            );
+                        }
                     }
+                    return true;
                 }
-                return true; // 屏蔽系统音量条弹窗
-            }
-            if (code == KeyEvent.KEYCODE_VOLUME_UP) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                    volUpTapCount++;
-                    mainHandler.removeCallbacks(volUpCommitRunnable);
-                    if (volUpTapCount >= 3) {
-                        // 三击立即触发下翻一词（零延迟！）
-                        mainHandler.post(volUpCommitRunnable);
-                    } else {
-                        mainHandler.postDelayed(volUpCommitRunnable, 300L);
+
+                // 模式 1（方案一蓝条跳选）或 模式 2（方案二根节点）：0ms 即时转发给 JS，绝不与 JS 计时器打架！
+                if (mode == 1 || mode == 2) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        if (webView != null) {
+                            webView.evaluateJavascript("window.__onChoiceVolPress && window.__onChoiceVolPress('" + dir + "');", null);
+                        }
                     }
+                    return true;
                 }
-                return true;
+
+                // 模式 0：常规刷词 / 已作答后翻题（保留经典单/双/三击逻辑）
+                if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        volDownTapCount++;
+                        mainHandler.removeCallbacks(volDownCommitRunnable);
+                        if (volDownTapCount >= 3) {
+                            mainHandler.post(volDownCommitRunnable);
+                        } else {
+                            mainHandler.postDelayed(volDownCommitRunnable, 320L);
+                        }
+                    }
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        volUpTapCount++;
+                        mainHandler.removeCallbacks(volUpCommitRunnable);
+                        if (volUpTapCount >= 3) {
+                            mainHandler.post(volUpCommitRunnable);
+                        } else {
+                            mainHandler.postDelayed(volUpCommitRunnable, 300L);
+                        }
+                    }
+                    return true;
+                }
             }
         }
         return super.dispatchKeyEvent(event);
@@ -628,6 +687,16 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         @JavascriptInterface
         public void setVolumeKeyEnabled(boolean enabled) {
             volumeKeyEnabled = enabled;
+        }
+
+        @JavascriptInterface
+        public void setChoiceVolMode(int mode) {
+            choiceVolMode = (mode >= 0 && mode <= 3) ? mode : 0;
+        }
+
+        @JavascriptInterface
+        public void setChoiceInstantVol(boolean instant) {
+            choiceVolMode = instant ? 2 : 0;
         }
 
         @JavascriptInterface

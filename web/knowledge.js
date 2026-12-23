@@ -98,12 +98,15 @@ function conceptEntry(q, prog) {
   const date = getTodayDateStr(), key = date + '/' + q.id;
   if (!prog.concepts) prog.concepts = {};
   if (!prog.concepts[key]) {
-    prog.concepts[key] = { date, uid:String(q.id), topics:questionTopics(q), used:[], updatedAt:Date.now() };
+    prog.concepts[key] = { date, uid:String(q.id), topics:questionTopics(q), used:[], text:'', updatedAt:Date.now() };
     saveState();
   }
   const entry = prog.concepts[key];
+  const mergedUsed = topicNames([...(entry.typedUsed ?? entry.used ?? []), ...(entry.inkUsed || [])]).join('、');
   if (solutionDraft?.question !== q || solutionDraft?.key !== key) {
-    solutionDraft = { question:q, key, text:'', used:(entry.typedUsed??entry.used).join('、'), open:false };
+    solutionDraft = { question:q, key, text:entry.text || '', used:mergedUsed, open:false, manualDirty:false };
+  } else if (!solutionDraft.manualDirty && mergedUsed && mergedUsed !== solutionDraft.used) {
+    solutionDraft.used = mergedUsed;
   }
   return entry;
 }
@@ -111,16 +114,20 @@ function conceptEntry(q, prog) {
 function solutionPanel(q, prog) {
   const entry = conceptEntry(q, prog), draft = solutionDraft;
   const xp = topicXpAmount(entry);
-  const showXp = !!(quizAnswered || entry.inkUsed?.length);
+  const showXp = !!(quizAnswered || entry.inkUsed?.length || entry.used?.length);
+  const hasSaved = !!(entry.used?.length || (entry.text && entry.text.trim()));
+  const statusText = quizAnswered
+    ? (hasSaved ? '已自动记录思路，修改后自动更新 XP' : '补充思路或知识点后自动更新 XP')
+    : '选答后自动识别计入 XP，回翻可修改；答错也计分';
   return `<details class="solution-panel" ${draft.open ? 'open' : ''} ontoggle="if(this.isConnected && solutionDraft) solutionDraft.open=this.open">
-    <summary><span class="sol-sum-left">${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看知识点' : '可选 · 记录实际用法'}</small></span><span class="sol-xp-pill ${xp > 0 ? 'earned' : ''}" id="topicRewardXp" ${showXp ? '' : 'hidden'}>+${xp} XP</span></summary>
+    <summary><span class="sol-sum-left">${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看 / 修改知识点' : '可选 · 支持打字或语音输入'}</small></span><span class="sol-xp-pill ${xp > 0 ? 'earned' : ''}" id="topicRewardXp" ${showXp ? '' : 'hidden'}>+${xp} XP</span></summary>
     ${revealed ? `<label>题目涉及的知识点<input id="seenTopics" value="${esc(entry.topics.join('、'))}" onchange="correctSeenTopics(this.value)"></label>` : ''}
-    <textarea id="solutionText" rows="3" placeholder="写下推导或思路，如：用洛必达法则，分子分母分别求导…" oninput="editSolution(this.value)">${esc(draft.text)}</textarea>
-    <label>已使用的知识点 · 可修改，用顿号分隔
-      <input id="usedTopics" value="${esc(draft.used)}" placeholder="根据上方文字识别，也可手动填写" oninput="updateUsedTopics(this.value)">
+    <textarea id="solutionText" rows="3" placeholder="写下或语音输入推导思路，如：用洛必达法则，分子分母分别求导…" oninput="editSolution(this.value)">${esc(draft.text)}</textarea>
+    <label>已使用的知识点 · 选答后自动识别，可随时修改（用顿号分隔）
+      <input id="usedTopics" value="${esc(draft.used)}" placeholder="选答后自动提取（联网 AI 时更精准），也可手动填写" oninput="updateUsedTopics(this.value, true)">
     </label>
     <div class="solution-actions"><button class="pill-btn" onclick="analyzeSolution(this)">AI 分析思路</button>
-    <small id="solutionMessage">${quizAnswered ? '修改后自动保存' : '提交作答时记录，答错也可计入'}</small></div>
+    <small id="solutionMessage">${statusText}</small></div>
   </details>`;
 }
 
@@ -132,34 +139,121 @@ function correctSeenTopics(value) {
   saveState();
 }
 
-function updateUsedTopics(value) {
+function updateUsedTopics(value, manual = false) {
+  if (!solutionDraft) return;
   solutionDraft.used = value;
-  if (quizAnswered) { commitTopicUse(state.subject, solutionDraft.question.id); saveState(); }
+  if (manual) solutionDraft.manualDirty = true;
+  if (quizAnswered) {
+    const prog = state.quizProg[state.subject];
+    const entry = prog?.concepts?.[solutionDraft.key];
+    if (entry) {
+      entry.typedUsed = topicNames(value);
+      entry.used = topicNames([...entry.typedUsed, ...(entry.inkUsed || [])]);
+      if (entry.used.length > 0) entry.directCorrect = false;
+      if (manual) entry.manualEditedAt = Date.now();
+      entry.updatedAt = Date.now();
+      refreshTopicReward(entry);
+      saveState();
+      const msg = document.getElementById('solutionMessage');
+      if (msg && manual) msg.textContent = '✓ 已保存并更新 XP';
+    }
+  }
 }
 
 function editSolution(text) {
   const entry = state.quizProg[state.subject].concepts[solutionDraft.key];
   solutionDraft.text = text;
-  const value = solutionTopics(text, entry.topics).join('、');
-  document.getElementById('usedTopics').value = value;
-  updateUsedTopics(value);
+  if (entry) entry.text = text;
+  const localMatched = solutionTopics(text, entry.topics);
+  const value = topicNames([...localMatched, ...(entry.inkUsed || [])]).join('、');
+  const inp = document.getElementById('usedTopics');
+  if (inp) inp.value = value;
+  solutionDraft.manualDirty = false;
+  updateUsedTopics(value, false);
 }
 
 function commitTopicUse(sid, qid, correct) {
-  const draft = solutionDraft;
-  if (!draft || draft.question.id !== qid || draft.key !== getTodayDateStr()+'/'+qid) return;
-  const prog = state.quizProg[sid], entry = prog.concepts?.[draft.key];
+  const prog = state.quizProg[sid];
+  const key = getTodayDateStr() + '/' + qid;
+  const entry = prog?.concepts?.[key];
   if (!entry) return;
-  entry.typedUsed = topicNames(draft.used);
-  entry.used = topicNames([...entry.typedUsed,...(entry.inkUsed||[])]);
+  const draft = (solutionDraft && solutionDraft.question?.id === qid && solutionDraft.key === key) ? solutionDraft : null;
+  const qObj = draft?.question || (typeof queue !== 'undefined' ? queue.find(x => x && x.id === qid) : null);
+  if (draft) {
+    entry.text = draft.text || '';
+    const rawTyped = draft.used && draft.used.trim()
+      ? topicNames(draft.used)
+      : (entry.text.trim() ? solutionTopics(entry.text, entry.topics) : []);
+    entry.typedUsed = rawTyped;
+    entry.used = topicNames([...entry.typedUsed, ...(entry.inkUsed || [])]);
+    if (entry.used.length > 0) entry.directCorrect = false;
+  } else {
+    entry.used = topicNames([...(entry.typedUsed || entry.used || []), ...(entry.inkUsed || [])]);
+  }
+  const hasInkNow = typeof hasActiveInkForQuestion === 'function' && hasActiveInkForQuestion(sid, qid);
   if (typeof correct === 'boolean' && entry.directCorrect === undefined) {
     // A journal row from an earlier version is already an attempt.
-    const prior = prog.journal?.[draft.key];
+    const prior = prog.journal?.[key];
     entry.directCorrect = correct && (!prior || prior.deleted === true) &&
-      !draft.text.trim() && entry.used.length === 0;
+      !String(entry.text || '').trim() && entry.used.length === 0 && !hasInkNow;
   }
   entry.updatedAt = Date.now();
   refreshTopicReward(entry);
+
+  // Seamless background auto-recognition on answer submit (Text/Voice + Handwriting across all devices!)
+  const textToAnalyze = String(entry.text || '').trim();
+  if (textToAnalyze.length >= 2 && qObj && typeof activeModel !== 'undefined' && activeModel) {
+    autoAnalyzeSolutionBg(sid, qObj, key, textToAnalyze);
+  }
+  if (hasInkNow && qObj && typeof autoRecognizeInkOnAnswer === 'function') {
+    autoRecognizeInkOnAnswer(sid, qObj, key);
+  }
+}
+
+async function autoAnalyzeSolutionBg(sid, q, key, text) {
+  const prog = state.quizProg?.[sid], entry = prog?.concepts?.[key];
+  if (!entry || !activeModel || !text) return;
+  if (entry._aiTextDone === text) return;
+  const config = activeModel;
+  const startedAt = Date.now();
+  entry._aiTextDone = text;
+  try {
+    const result = await personalModel(
+      '只提取学习者实际写出或使用的方法。即使算错也保留，不要根据标准答案猜测。有同义词时优先使用候选知识点名称。返回 JSON 对象 {"used":["方法名"]}。',
+      { 题干: q.stem, 解题过程: text, 候选: questionTopics(q) },
+      config
+    );
+    if (!Array.isArray(result?.used)) return;
+    const targetEntry = state.quizProg?.[sid]?.concepts?.[key];
+    if (!targetEntry) return;
+    if (targetEntry.manualEditedAt && targetEntry.manualEditedAt > startedAt) return;
+    const aiUsed = topicNames(result.used);
+    if (!aiUsed.length) return;
+    const prevSet = new Set(targetEntry.used || []);
+    targetEntry.typedUsed = topicNames([...(targetEntry.typedUsed || []), ...aiUsed]);
+    targetEntry.used = topicNames([...targetEntry.typedUsed, ...(targetEntry.inkUsed || [])]);
+    if (targetEntry.used.length > 0) targetEntry.directCorrect = false;
+    targetEntry.updatedAt = Date.now();
+    saveState();
+
+    const added = targetEntry.used.filter(t => !prevSet.has(t));
+    const viewingSame = state.subject === sid && solutionDraft?.key === key && queue?.[0]?.id === q.id;
+    if (viewingSame) {
+      const mergedStr = targetEntry.used.join('、');
+      if (!solutionDraft.manualDirty) {
+        solutionDraft.used = mergedStr;
+        const inp = document.getElementById('usedTopics');
+        if (inp) inp.value = mergedStr;
+      }
+      refreshTopicReward(targetEntry);
+      const msg = document.getElementById('solutionMessage');
+      if (msg) msg.textContent = '✨ AI 已自动识别思路并计入 +' + topicXpAmount(targetEntry) + ' XP，可修改';
+    } else if (added.length && typeof showKeyToast === 'function') {
+      showKeyToast(`✨ 已自动识别上题思路：${added.join('、')} (+${topicXpAmount(targetEntry)} XP)`, 'ok');
+    }
+  } catch (e) {
+    // Silent fallback: local keyword recognition already succeeded offline
+  }
 }
 
 async function analyzeSolution(button) {
@@ -177,8 +271,8 @@ async function analyzeSolution(button) {
     if (!Array.isArray(result.used)) throw new Error('模型需要返回 used 数组');
     const value = topicNames(result.used).join('、');
     document.getElementById('usedTopics').value=value;
-    updateUsedTopics(value);
-    message.textContent = '请核对识别结果';
+    updateUsedTopics(value, true);
+    message.textContent = '✓ 分析完成，已自动计入 XP，可手动修正';
   } catch(e) { message.textContent=e.message; }
   finally { button.disabled=false; }
 }

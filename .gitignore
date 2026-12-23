@@ -75,6 +75,10 @@
 !/assets/showcase/demo_v271_blueprint_graph.gif
 !/assets/showcase/demo_v271_visual_demos.gif
 !/assets/showcase/demo_v271_srs_reading_xp.gif
+!/assets/showcase/demo_v272_dict_deep_mobile.gif
+!/assets/showcase/demo_v272_mixed_split_mobile.gif
+!/assets/showcase/demo_v272_desktop_zen_keys.gif
+!/assets/showcase/demo_v272_onboarding_wall.gif
 !/assets/showcase/showcase_decks_list.png
 !/assets/showcase/showcase_settings_sync.png
 
@@ -82,6 +86,7 @@
 build/
 dist/
 docs/
+docs/private/
 *.spec
 *.exe
 *.apk

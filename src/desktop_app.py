@@ -601,6 +601,7 @@ def main():
         d1_lis = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet6_listening", timeout=5).read().decode("utf-8"))
         d_ky1_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/kaoyan_en1_full", timeout=5).read().decode("utf-8"))
         d_ky2_full = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/kaoyan_en2_full", timeout=5).read().decode("utf-8"))
+        d_cet4_merged = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet4_merged_full", timeout=5).read().decode("utf-8"))
         d_cet4_lis = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/cet4_listening", timeout=5).read().decode("utf-8"))
         d2 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/math1", timeout=5).read().decode("utf-8"))
         d3 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/data/control816", timeout=5).read().decode("utf-8"))
@@ -632,6 +633,7 @@ def main():
             "cet6_listening_vocab": len(d1_lis["vocab"]),
             "kaoyan_en1_full_vocab": len(d_ky1_full["vocab"]),
             "kaoyan_en2_full_vocab": len(d_ky2_full["vocab"]),
+            "cet4_merged_vocab": len(d_cet4_merged["vocab"]),
             "cet4_listening_vocab": len(d_cet4_lis["vocab"]),
             "math1_q": len(d2["questions"]),
             "control816_q": len(d3["questions"]),

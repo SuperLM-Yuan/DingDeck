@@ -65,9 +65,27 @@ function ensureVocabSrsSchema(sid) {
   return prog;
 }
 
+// Golden 3:1 Flow Cadence: Low-frequency unfamiliar words first (75%), interleaved with
+// high-frequency familiar "叮！秒懂" morale boosters (25%) every 4th card -> [低1,低2,低3,高1,...]
+function buildSmartLowFirstVocab(list) {
+  if (!Array.isArray(list) || list.length <= 4) return (list || []).slice().reverse();
+  const sortedDesc = list.slice().sort((a, b) => (Number(a.r) || 0) - (Number(b.r) || 0));
+  const n = sortedDesc.length;
+  const highCount = Math.max(1, Math.floor(n * 0.25));
+  const highPool = sortedDesc.slice(0, highCount);
+  const lowPool = sortedDesc.slice(highCount).reverse();
+  const out = [];
+  let li = 0, hi = 0;
+  while (li < lowPool.length || hi < highPool.length) {
+    for (let k = 0; k < 3 && li < lowPool.length; k++) out.push(lowPool[li++]);
+    if (hi < highPool.length) out.push(highPool[hi++]);
+  }
+  return out;
+}
+
 function getAllVocabUids(data) {
   if (!data || !Array.isArray(data.vocab)) return [];
-  return data.vocab.map(x => "v_" + x.r);
+  return buildSmartLowFirstVocab(data.vocab).map(x => "v_" + x.r);
 }
 
 function getVocabMapByUid(data) {
