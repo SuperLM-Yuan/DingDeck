@@ -389,6 +389,7 @@ function renderDailyBriefCardHtml(data) {
 }
 
 function shouldRenderDailyBrief(data) {
+  if (typeof obActive !== "undefined" && obActive) return false;
   if (!window.dailyBriefOpen || !data) return false;
   if (isVocabSubject()) {
     const mode = state.vocabUI?.[state.subject]?.mode || "card";
@@ -430,6 +431,7 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
     const cardEl = document.getElementById("dailyBriefCard");
     const canSlide = typeof isCardSlideAnimEnabled === "function" && isCardSlideAnimEnabled() && cardEl;
     let ghost = null, outX = 0, inStartX = 0;
+    const stageEl = document.getElementById("stage");
 
     if (canSlide) {
       const r = cardEl.getBoundingClientRect();
@@ -437,6 +439,8 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
         ghost = cardEl.cloneNode(true);
         ghost.removeAttribute("id");
         ghost.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+        // Strip entrance animation class so cloning on first-launch NEVER replays opacity:0 -> 1 flash!
+        ghost.classList.remove("db-welcome-enter");
         ghost.classList.add("db-outgoing-ghost");
         Object.assign(ghost.style, {
           position: "fixed",
@@ -447,14 +451,22 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
           margin: "0",
           zIndex: "45",
           pointerEvents: "none",
+          animation: "none",
           transition: "none",
+          opacity: "1",
           transform: "translate3d(0, 0, 0)",
         });
         document.body.appendChild(ghost);
         dailyBriefGhost = ghost;
         const vw = window.innerWidth || 900;
-        outX = -(Math.ceil(r.right) + 48);
-        inStartX = Math.ceil(vw - r.left) + 48;
+        outX = -(Math.ceil(r.right) + 56);
+        inStartX = Math.ceil(vw - r.left) + 56;
+        // Hide underlying stage BEFORE swapping content so ZERO 1-frame flash can leak behind ghost!
+        if (stageEl) {
+          stageEl.style.transition = "none";
+          stageEl.style.visibility = "hidden";
+          stageEl.style.opacity = "0";
+        }
       }
     }
 
@@ -467,7 +479,6 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
 
     const durMs = typeof getSlideAnimMs === "function" ? Math.max(260, getSlideAnimMs()) : 420;
     const easing = typeof CARD_PUSH_EASING !== "undefined" ? CARD_PUSH_EASING : "cubic-bezier(0.22, 1, 0.36, 1)";
-    const stageEl = document.getElementById("stage");
     const incomingEl = stageEl || document.getElementById("vocabCardEl") || document.querySelector("#stage > .card, #stage > .done-box");
 
     const speakFirstWordIfReady = () => {
@@ -477,9 +488,9 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
     };
 
     if (ghost && durMs > 0) {
-      // Phase 2: Hide incoming stage completely until Daily Brief has cleanly exited left -> ZERO overlap!
-      const exitDur = Math.max(220, Math.min(340, Math.round(durMs * 0.68)));
-      const enterDelay = Math.max(180, Math.round(exitDur * 0.82));
+      // Phase 2: Slide frozen ghost cleanly all the way off the left edge, then glide incoming card from right!
+      const exitDur = Math.max(240, Math.min(360, Math.round(durMs * 0.72)));
+      const enterDelay = Math.max(200, Math.round(exitDur * 0.85));
       const enterDur = Math.max(260, durMs);
       if (incomingEl) {
         incomingEl.style.transition = "none";
@@ -490,17 +501,20 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
       }
       void ghost.offsetWidth;
       requestAnimationFrame(() => {
-        ghost.style.transition = `transform ${exitDur}ms cubic-bezier(0.36, 0, 0.2, 1), opacity ${exitDur}ms ease`;
+        ghost.style.transition = `transform ${exitDur}ms cubic-bezier(0.32, 0, 0.18, 1)`;
         ghost.style.transform = `translate3d(${outX}px, 0, 0)`;
-        ghost.style.opacity = "0.15";
 
-        // Phase 3: Right after Brief Card finishes sliding left out of view, glide in the first word/question card!
-        dailyBriefSeqTimer = setTimeout(() => {
-          dailyBriefSeqTimer = null;
-          if (dailyBriefGhost) {
-            dailyBriefGhost.remove();
+        // Cleanly remove ghost ONLY after it has fully exited viewport
+        setTimeout(() => {
+          if (dailyBriefGhost === ghost) {
+            ghost.remove();
             dailyBriefGhost = null;
           }
+        }, exitDur + 30);
+
+        // Phase 3: Right as Brief Card finishes clearing the viewport, glide in the first word/question card from right!
+        dailyBriefSeqTimer = setTimeout(() => {
+          dailyBriefSeqTimer = null;
           if (incomingEl) {
             incomingEl.style.visibility = "visible";
             incomingEl.style.opacity = "1";
@@ -522,6 +536,11 @@ function dismissDailyBrief(source = "touch", enterZen = true) {
         }, enterDelay);
       });
     } else {
+      if (stageEl) {
+        stageEl.style.transition = "";
+        stageEl.style.visibility = "";
+        stageEl.style.opacity = "";
+      }
       speakFirstWordIfReady();
     }
   };

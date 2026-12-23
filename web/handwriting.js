@@ -467,16 +467,67 @@ function showInkReceipt(text) {
   ink.receiptTimer=setTimeout(()=>{el.hidden=true;},3600);
 }
 
-function applyInkTopics(q, key, names) {
-  const p=state.quizProg[state.subject], entry=p?.concepts?.[key];
-  if(!entry || q!==queue[0] || key!==getTodayDateStr()+'/'+q.id) return false;
+function applyInkTopics(q, key, names, sid = state.subject, allowBackground = false) {
+  const p=state.quizProg[sid], entry=p?.concepts?.[key];
+  if(!entry || key!==getTodayDateStr()+'/'+q.id) return false;
+  if(!allowBackground && (sid!==state.subject || q!==queue[0])) return false;
   entry.typedUsed=entry.typedUsed??entry.used??[];
   entry.inkUsed=topicNames(names);
   entry.used=topicNames([...entry.typedUsed,...entry.inkUsed]);
+  if(entry.used.length>0) entry.directCorrect=false;
   entry.updatedAt=Date.now();
   saveState();
-  refreshTopicReward(entry);
+  if(sid===state.subject && q===queue[0]) {
+    refreshTopicReward(entry);
+    if(solutionDraft && solutionDraft.key===key && !solutionDraft.manualDirty) {
+      const merged=entry.used.join('、');
+      solutionDraft.used=merged;
+      const inp=document.getElementById('usedTopics');
+      if(inp) inp.value=merged;
+    }
+  }
   return true;
+}
+
+function hasActiveInkForQuestion(sid, qid) {
+  return Boolean(ink.key === sid + '/question/' + qid && ink.lines.some(s => !s.erase));
+}
+
+function autoRecognizeInkOnAnswer(sid, q, key) {
+  if (!q || !hasActiveInkForQuestion(sid, q.id)) return;
+  if (ink.busy || (ink.lastAutoKey === ink.key && ink.lastAutoRev === ink.revision)) return;
+  if (typeof activeModel === 'undefined' || !activeModel) return;
+  let img;
+  try { img = inkImage(); } catch { return; }
+  const config = activeModel;
+  const capKey = ink.key, capRev = ink.revision;
+  ink.lastAutoKey = capKey;
+  ink.lastAutoRev = capRev;
+  if (document.body.classList.contains('ink-work')) inkStatus('选答已提交，后台自动识别笔迹中…');
+  const prompt = '转写笔迹，只列手写中实际用过的方法，算错也要保留。看不清则返回空数组，不根据题干猜测。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"]}。';
+  (async () => {
+    try {
+      const content = await personalModel(prompt, { 题干: q.stem, 候选: questionTopics(q) }, config, null, img);
+      const text = String(content?.text || '');
+      let used = Array.isArray(content?.used) ? topicNames(content.used) : [];
+      if (!used.length && text.trim()) used = solutionTopics(text, questionTopics(q));
+      const applied = applyInkTopics(q, key, used, sid, true);
+      if (ink.key === capKey && ink.revision === capRev) {
+        ink.recognition = { text, used, key };
+        persistInk(false);
+        showInkEditor(false, q, key);
+        inkStatus(used.length ? '已自动识别并计入经验' : '未识别到方法，可手动补充');
+      }
+      if (applied && used.length) {
+        const entry = state.quizProg?.[sid]?.concepts?.[key];
+        const xp = entry ? topicXpAmount(entry) : used.length * 5;
+        if (document.body.classList.contains('ink-work')) showInkReceipt(`✨ 笔迹已自动识别：${used.join('、')} (+${xp} XP)`);
+        else if (typeof showKeyToast === 'function') showKeyToast(`✍️ 笔迹已自动识别：${used.join('、')} (+${xp} XP)`, 'ok');
+      }
+    } catch (e) {
+      if (ink.key === capKey && document.body.classList.contains('ink-work')) inkStatus('后台识别未完成，可手动点「识别笔迹」');
+    }
+  })();
 }
 
 function showInkEditor(reading,q,key) {

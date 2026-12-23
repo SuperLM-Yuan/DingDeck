@@ -11,6 +11,7 @@ let mwChainOnboarding = false;
 let obActive = false;
 let obStepIdx = 0;
 let obActionPassed = false;
+let obDemoHiding = false;
 let obPreviewing = false;
 let obAutoNextTimer = null;
 let obPreviewTimer = null;
@@ -24,19 +25,280 @@ function isDesktopOnboarding() {
   return !ANDROID_MODE && window.innerWidth >= 960;
 }
 
+function isTabletOnboarding() {
+  const minDim = Math.min(window.innerWidth, window.innerHeight);
+  const maxDim = Math.max(window.innerWidth, window.innerHeight);
+  if (ANDROID_MODE && minDim >= 560 && maxDim >= 720) return true;
+  if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches && minDim >= 600) return true;
+  return false;
+}
+
+let obPrevSubjForProcess = "";
+let obWallPollTimer = null;
+
+function formatObRichInline(raw) {
+  const safe = esc(String(raw || ""));
+  return safe
+    .replace(/\[([^\]\n:]+?)(?::([rgbop]))?\]/g, (_, lbl, clr) =>
+      `<kbd class="ob-key${clr ? " " + clr : ""}">${lbl}</kbd>`)
+    .replace(/\{([rgbop]):([^\}\n]+?)\}/g, (_, clr, txt) =>
+      `<strong class="ob-hl ${clr}">${txt}</strong>`);
+}
+
+function formatObRich(raw) {
+  return String(raw || "").split("\n")
+    .map(ln => `<span class="ob-line">${formatObRichInline(ln)}</span>`)
+    .join("");
+}
+
+function showObReactBubble(bubble, rect) {
+  const el = document.getElementById("obReactBubble");
+  if (!el || !bubble) return;
+  const stepKey = String(obStepIdx);
+  const alreadyShown = el.classList.contains("show") && el.dataset.obStep === stepKey;
+  if (alreadyShown) return;
+  el.dataset.obStep = stepKey;
+  el.innerHTML = `<span class="ob-react-main">${esc(bubble.main || "✓ 操作成功！")}</span>` +
+    (bubble.sub ? `<span class="ob-react-sub">${esc(bubble.sub)}</span>` : "");
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const cx = rect ? Math.max(120, Math.min(vw - 120, rect.left + rect.width / 2)) : vw / 2;
+  let top = rect ? rect.bottom + 14 : vh * 0.65;
+  if (rect && vh - rect.bottom < 78) {
+    top = Math.max(14, rect.top - 72);
+  }
+  top = Math.max(14, Math.min(vh - 72, top));
+  el.style.left = Math.round(cx) + "px";
+  el.style.top = Math.round(top) + "px";
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+}
+
+function hideObReactBubble() {
+  const el = document.getElementById("obReactBubble");
+  if (el) {
+    el.classList.remove("show");
+    delete el.dataset.obStep;
+  }
+}
+
+function buildProcessInkStep() {
+  const isTab = isTabletOnboarding();
+  return {
+    id: "process_ink",
+    selector: ".solution-panel",
+    asyncTarget: true,
+    accent: "#14B8A6",
+    pad: 6,
+    radius: 14,
+    ico: isTab ? "✍️" : "🎙️",
+    title: isTab ? "手写草稿 / 语音写思路 · 选答涨 XP" : "写下或语音输入思路 · 选答自动涨 XP",
+    desc: isTab
+      ? "做理科/专业课时，平板提笔即开 {b:手写草稿纸}，也可在此 {g:打字或语音输入} 思路。\n选完选项自动识别知识点 {r:+5 XP}（答错也计分），往回翻随时可改！"
+      : "做理科/专业课时，可在此 {b:打字} 或直接 {g:语音输入} 推导思路（右上角也支持 [✎ 手写:b]）。\n选完选项自动识别知识点 {r:+5 XP}（答错也计分），往回翻随时可改！",
+    actions: [],
+    onEnter: () => {
+      obPrevSubjForProcess = state.subject || "cet6_merged_full";
+      const openPanelAndPos = () => {
+        if (!obActive) return;
+        const steps = getOnboardingSteps();
+        if (steps[obStepIdx]?.id !== "process_ink") return;
+        const det = document.querySelector("#stage .solution-panel");
+        if (det) {
+          det.open = true;
+          if (typeof solutionDraft !== "undefined" && solutionDraft) solutionDraft.open = true;
+        }
+        requestAnimationFrame(() => {
+          if (!obActive) return;
+          const curSteps = getOnboardingSteps();
+          if (curSteps[obStepIdx]?.id !== "process_ink") return;
+          positionSpotlightAndPopover(curSteps[obStepIdx], false);
+        });
+      };
+      if (typeof switchSubject === "function") {
+        Promise.resolve(switchSubject("math1", true, true)).then(() => {
+          if (!obActive) return;
+          if (state.quizUI?.math1 && state.quizUI.math1.view !== "plan") {
+            state.quizUI.math1.view = "plan";
+            if (typeof rebuildCurrentQueue === "function") rebuildCurrentQueue(false);
+          } else if (typeof queue !== "undefined" && !queue.length && typeof rebuildCurrentQueue === "function") {
+            rebuildCurrentQueue(true);
+          }
+          openPanelAndPos();
+        });
+      } else {
+        openPanelAndPos();
+      }
+    },
+    onLeave: () => {
+      if (typeof closeHandwriting === "function" && document.body.classList.contains("ink-work")) {
+        closeHandwriting();
+      }
+      if (typeof solutionDraft !== "undefined" && solutionDraft) solutionDraft.open = false;
+      if (obPrevSubjForProcess && state.subject !== obPrevSubjForProcess && typeof switchSubject === "function") {
+        switchSubject(obPrevSubjForProcess, true, true);
+      }
+    },
+  };
+}
+
+function ensureObSettingsOpen(scrollSel) {
+  const modal = document.getElementById("settingsModal");
+  if (modal && !modal.classList.contains("open")) {
+    if (typeof openSettings === "function") openSettings();
+    else modal.classList.add("open");
+  }
+  if (scrollSel) {
+    const el = document.querySelector(scrollSel);
+    if (el) {
+      try { el.scrollIntoView({ block: "center", behavior: "instant" }); } catch (e) {}
+    }
+  }
+}
+
+function closeObSettingsIfOpen() {
+  const modal = document.getElementById("settingsModal");
+  if (modal && modal.classList.contains("open")) {
+    if (typeof closeSettings === "function") closeSettings();
+    else modal.classList.remove("open");
+  }
+}
+
+function openObAchievementWallRanks() {
+  closeObSettingsIfOpen();
+  clearInterval(obWallPollTimer);
+  obWallPollTimer = null;
+  document.body.classList.add("ob-records-active");
+  if (typeof openRecords === "function") openRecords();
+  if (typeof records !== "undefined" && records) {
+    records.sid = "math1";
+    records.wall = true;
+    records.limit = 24;
+    records.focus = -1;
+    records.search = "";
+    if (typeof renderRecords === "function") renderRecords();
+  } else if (typeof changeRecords === "function") {
+    changeRecords("wall", true);
+  }
+  let tries = 0;
+  obWallPollTimer = setInterval(() => {
+    tries++;
+    if (!obActive) {
+      clearInterval(obWallPollTimer);
+      obWallPollTimer = null;
+      return;
+    }
+    const strip = document.querySelector("#recordsModal .rank-strip");
+    if (strip && strip.getBoundingClientRect().height > 20) {
+      clearInterval(obWallPollTimer);
+      obWallPollTimer = null;
+      const rc = document.getElementById("recordsContent");
+      if (rc) rc.scrollTop = 0;
+      const repositionRanks = () => {
+        if (!obActive) return;
+        const steps = getOnboardingSteps();
+        if (steps[obStepIdx]?.id !== "wall_ranks") return;
+        positionSpotlightAndPopover(steps[obStepIdx], false);
+      };
+      setTimeout(repositionRanks, 60);
+      setTimeout(repositionRanks, 200);
+    } else if (tries >= 30) {
+      clearInterval(obWallPollTimer);
+      obWallPollTimer = null;
+    }
+  }, 55);
+}
+
+function openObAchievementWallCurve() {
+  closeObSettingsIfOpen();
+  clearInterval(obWallPollTimer);
+  obWallPollTimer = null;
+  document.body.classList.add("ob-records-active");
+  const modal = document.getElementById("recordsModal");
+  if (!modal || !modal.classList.contains("open")) {
+    if (typeof openRecords === "function") openRecords();
+  }
+  if (typeof records !== "undefined" && records && (!records.wall || records.sid !== "math1")) {
+    records.sid = "math1";
+    records.wall = true;
+    records.limit = 24;
+    records.focus = -1;
+    records.search = "";
+    if (typeof renderRecords === "function") renderRecords();
+  }
+  let tries = 0;
+  obWallPollTimer = setInterval(() => {
+    tries++;
+    if (!obActive) {
+      clearInterval(obWallPollTimer);
+      obWallPollTimer = null;
+      return;
+    }
+    const items = (typeof records !== "undefined" && records?.visible) ? records.visible : [];
+    const grid = document.getElementById("wallGrid");
+    if (items.length > 0 && grid && grid.querySelector(".wall-item")) {
+      clearInterval(obWallPollTimer);
+      obWallPollTimer = null;
+      let idx = items.findIndex(x => x.title === "泰勒展开");
+      if (idx < 0) idx = items.findIndex(x => x.concept && typeof conceptDemoHtml === "function" && conceptDemoHtml(x));
+      if (idx < 0) idx = 0;
+      if (typeof toggleWallItem === "function" && records.focus !== idx) {
+        toggleWallItem(idx);
+      }
+      // Wait for alignWallDemo (380ms) to settle completely, then glide spotlight & popover ONCE (zero drift/bounce!)
+      setTimeout(() => {
+        if (!obActive) return;
+        const steps = getOnboardingSteps();
+        if (steps[obStepIdx]?.id !== "wall_curve") return;
+        positionSpotlightAndPopover(steps[obStepIdx], false);
+      }, 430);
+    } else if (tries >= 30) {
+      clearInterval(obWallPollTimer);
+      obWallPollTimer = null;
+    }
+  }, 60);
+}
+
+function closeObRecordsIfOpen() {
+  clearInterval(obWallPollTimer);
+  obWallPollTimer = null;
+  document.body.classList.remove("ob-records-active");
+  const modal = document.getElementById("recordsModal");
+  if (modal && modal.classList.contains("open")) {
+    if (typeof closeRecords === "function") closeRecords();
+    else modal.classList.remove("open");
+  }
+}
+
 function getOnboardingSteps() {
   const steps = buildGuideSteps();
+  const storeIdx = steps.findIndex(s => s.id === "store");
+  if (storeIdx >= 0) steps.splice(storeIdx, 0, buildProcessInkStep());
   if (!matchMedia('(min-width:960px)').matches) return steps;
   // A landscape Android tablet has physical volume keys and desktop controls.
-  if (innerWidth < 1160 || ANDROID_MODE) {
-    steps[2].selector = innerWidth >= 1160 ? '#deskHistoryCard' : '#vocabCardEl';
-    steps[2].actionTip = ANDROID_MODE ? '双击音量上键或点高亮区域，回看上一词' : '按 A 或点词卡，回看上一词';
-  }
   if (ANDROID_MODE) {
-    Object.assign(steps[3], {selector:'#deskTopRight', desc:'右上角可切换刷卡、四选一、扫词表和阅读卷。扫词表里的排序也会用于刷卡。'});
-    Object.assign(steps[4], {selector:'.sb-vol-wrap', title:'调音量与切换学科', desc:'左下角拖动滑杆调节音量。轻点左侧学科切换词库或题库。'});
-    Object.assign(steps[5], {selector:'.sb-section-row .sb-add-btn', title:'下载中心与资料导入', desc:'轻点左上角的下载中心查看扩展包。旁边的导入按钮可添加试卷、教材或词表。',actionTip:'轻点「下载中心」预览扩展包'});
-    steps[7].selector='#deskBtnSettings';
+    const byId = Object.fromEntries(steps.map(s => [s.id, s]));
+    if (byId.mix) Object.assign(byId.mix, { selector: '#deskTopRight .mix-pair' });
+    if (byId.reading) Object.assign(byId.reading, { selector: '#deskTopRight button[data-mode="reading"]' });
+    if (byId.history) Object.assign(byId.history, {
+      selector: innerWidth >= 1160 ? '#deskHistoryCard' : '#vocabCardEl',
+      actionTip: '👉 双击 [音量上键:b] 或轻点高亮区回看上一词',
+    });
+    if (byId.wall_ranks) Object.assign(byId.wall_ranks, { selector: '#deskSidebar .sb-logo' });
+    if (byId.wall_curve) Object.assign(byId.wall_curve, { selector: '#recordsModal .wall-item.expanded' });
+    if (byId.store) Object.assign(byId.store, {
+      selector: '.sb-section-row',
+      title: '全科题库 · 下载中心与导入',
+      desc: '内置四六级、考研全量词库与数一/自控/政治。\n[下载中心:b] 拓展词库，[+ 导入:g] 支持试卷与 {r:扫描教材制卡}！',
+      actionTip: '👉 点击高亮区，预览下载中心',
+    });
+    if (byId.set_entry) Object.assign(byId.set_entry, { selector: '#deskBtnSettings' });
+  } else if (innerWidth < 1160) {
+    const hist = steps.find(s => s.id === "history");
+    if (hist) {
+      hist.selector = '#vocabCardEl';
+      hist.actionTip = '👉 按键盘 [A:b] 键回看上一词';
+    }
   }
   return steps;
 }
@@ -45,141 +307,125 @@ function buildGuideSteps() {
   if (isDesktopOnboarding()) {
     return [
       {
+        id: "hint",
         selector: "#vocabCardEl",
+        autoAdvance: true,
         accent: "#38BDF8",
         pad: 6,
         radius: 24,
         ico: "🃏",
-        title: "轻点翻面 & 快捷键显隐",
-        desc: "轻点词卡或按【S / 空格】显示或隐藏释义与例句；按【R】读单词、【F】读例句。",
-        actionTip: "👉 点击词卡，或按【S / 空格】试一试",
-        passText: "✓ 已展开释义与例句！正在进入下一步…",
+        title: "两阶渐进提示 & 静默巩固",
+        desc: "按 [S:b] / [空格:b] 或轻点词卡：先看 {b:真题语境提示}，再按展开完整释义。\n看过提示仍选秒懂？后台自动 {r:静默巩固}，考场不翻车！",
+        actionTip: "👉 点击词卡，或按 [S:b] / [空格:b] 查看提示",
+        reactBubble: { main: "💡 已展开语境提示！", sub: "再按可看完整释义 · 后台静默防遗忘" },
         actions: ["click_target", "key_space"],
         runLive: () => {
-          if (typeof cardMode !== "undefined" && cardMode !== "full") {
-            cardMode = "full";
+          if (typeof cardMode !== "undefined") {
+            cardMode = "hint";
             playSfx("flip");
             renderCurrentSubject();
           }
         },
-        holdMs: 1350,
+        onLeave: () => {
+          if (typeof cardMode !== "undefined") {
+            cardMode = "hidden";
+            if (typeof cardMaxRevealStage !== "undefined") cardMaxRevealStage = 0;
+            renderCurrentSubject();
+          }
+        },
+        holdMs: 1850,
       },
       {
+        id: "rate",
         selector: ".btn-ok",
+        autoAdvance: true,
         accent: "#22C55E",
         pad: 6,
         radius: 17,
         ico: "🎮",
-        title: "左手 Q / W / E 电竞盲刷",
-        desc: "左手盲刷（兼容 1/2/3）：【Q】不认识、【W】模糊、【E】秒懂过关；正式开刷自动进入专注模式（Esc 展开）。",
-        actionTip: "👉 点击【秒懂】或按【E / 3】体验真实滑切",
-        passText: "✓ 叮！高光已聚焦词卡，请看释义停留与平滑翻页",
+        title: "三键盲刷 & 专注模式",
+        desc: "[Q:r] {r:不认识}　[W:o] {o:模糊}　[E:g] {g:秒懂}\n开刷自动隐藏侧栏进入 {b:专注模式}，按 [Esc:b] 随时展开。",
+        actionTip: "👉 按 [E:g] 键或点击 [秒懂:g] 体验平滑切词",
+        reactBubble: { main: "✨ 叮！丝滑翻入下一词", sub: "全键盘盲刷手感已就绪" },
         actions: ["click_target", "key_3"],
         afterSelector: "#vocabCardEl",
         afterRadius: 22,
         runLive: () => {
           if (typeof cardMode !== "undefined") cardMode = "hidden";
+          if (typeof cardMaxRevealStage !== "undefined") cardMaxRevealStage = 0;
           if (typeof markVocabCard === "function") markVocabCard("ok", false, false, "touch");
         },
-        holdMs: 1850,
+        holdMs: 1900,
       },
       {
-        selector: "#deskHistoryCard",
-        accent: "#F59E0B",
+        id: "mix",
+        selector: "#deskTopRight .mix-pair",
+        autoAdvance: true,
+        accent: "#6366F1",
         pad: 6,
-        radius: 16,
-        ico: "⏪",
-        title: "A / D 上下翻词 & 回到最新词",
-        desc: "已刷历史跨重启永久保存：【A / ←】上翻回看改选，【D / →】下翻，【G】一键回到最新词，【Z】撤回。",
-        actionTip: "👉 按【A / ←】或点击右侧足迹回看上词",
-        passText: "✓ 已翻回上一词！下方可一键「回到最新词」",
-        actions: ["click_target", "key_left"],
-        afterSelector: "#stage",
-        afterRadius: 22,
+        radius: 12,
+        ico: "🔀",
+        title: "刷卡 · 四选一合体混合刷",
+        desc: "同时点亮 {b:刷卡记忆} 与 {p:四选一} 即可合体穿插练习！\n{o:扫词表排序}（升序/降序/乱序）会同步作用于刷词队列。",
+        actionTip: "👉 点击高亮区，体验双模式合体效果",
+        reactBubble: { main: "🔀 已合体混合刷！", sub: "刷卡与四选一自动交替穿插" },
+        actions: ["click_target"],
         runLive: () => {
-          if (typeof flushPendingVocabCommit === "function") flushPendingVocabCommit();
-          if (typeof goHistoryBack === "function") goHistoryBack("touch");
+          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+            state.vocabUI[state.subject].mode = "mix";
+            if (typeof activeMixUid !== "undefined") { activeMixUid = ""; mixStepSeq = 0; }
+            playSfx("flip");
+            renderCurrentSubject();
+          }
         },
         onLeave: () => {
-          if (typeof historyCursor !== "undefined" && historyCursor >= 0) {
-            historyCursor = -1;
-            cardMode = "hidden";
+          if (typeof state !== "undefined" && state.vocabUI[state.subject] && state.vocabUI[state.subject].mode === "mix") {
+            state.vocabUI[state.subject].mode = "card";
             renderCurrentSubject();
           }
         },
         holdMs: 1850,
       },
       {
-        selector: "#deskTopRight",
+        id: "reading",
+        selector: '#deskTopRight button[data-mode="reading"]',
+        afterSelector: "#stage .done-box, #stage .read-paper, #stage > div",
+        afterRadius: 22,
         accent: "#0EA5E9",
         pad: 6,
         radius: 12,
-        ico: "📋",
-        title: "四模式 & 词表排序同步",
-        desc: "随时切换刷卡、四选一、扫词表与阅读卷；扫词表切换「降序 / 升序 / 乱序」同步生效于刷卡和四选一。",
-        actionTip: "👉 点击高亮区，预览扫词表与排序",
+        ico: "📰",
+        title: "记忆曲线自适应阅读卷",
+        desc: "系统按 {b:艾宾浩斯平衡窗口}，把已刷词汇自动串成 {r:真题风格阅读卷}。\n也可随时点击 {g:「直接生成阅读卷」}，立刻在语境里实战检验！",
+        actionTip: "👉 点击高亮的 [阅读卷:b] 看一看",
+        passText: "✓ 已打开阅读卷！可按曲线窗口或随时一键出卷",
         actions: ["click_target"],
-        preview: {
-          banner: "✨ 扫词表：降序 / 升序 / 乱序全同步",
-          durationMs: 2600,
-          open: () => {
-            if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
-              state.vocabUI[state.subject].mode = "list";
-              renderCurrentSubject();
-            }
-          },
-          close: () => {
-            if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
-              state.vocabUI[state.subject].mode = "card";
-              renderCurrentSubject();
-            }
-          },
+        runLive: () => {
+          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+            state.vocabUI[state.subject].mode = "reading";
+            playSfx("flip");
+            renderCurrentSubject();
+          }
+        },
+        onLeave: () => {
+          if (typeof state !== "undefined" && state.vocabUI[state.subject] && state.vocabUI[state.subject].mode === "reading") {
+            state.vocabUI[state.subject].mode = "card";
+            renderCurrentSubject();
+          }
         },
       },
       {
-        selector: ".sb-section-row",
-        accent: "#38BDF8",
-        pad: 6,
-        radius: 12,
-        ico: "⬇️",
-        title: "官方下载中心 & AI 录词",
-        desc: "点「下载中心」获取一词一图词库与视觉包，点「导入」用 AI 指令一键导入自定义词表。",
-        actionTip: "👉 点击高亮区，预览下载中心",
-        actions: ["click_target"],
-        preview: {
-          banner: "✨ 官方下载中心：一词一图词库与视觉包",
-          durationMs: 2800,
-          open: () => { if (typeof openAllDecksModal === "function") openAllDecksModal("store"); },
-          close: () => { if (typeof closeAllDecksModal === "function") closeAllDecksModal(); },
-        },
-      },
-      {
-        selector: "#deskBtnLan",
-        accent: "#818CF8",
-        pad: 6,
-        radius: 12,
-        ico: "☁️",
-        title: "云账号 & 局域网免网页直连",
-        desc: "支持同 Wi-Fi 自动发现手机免网页直连，或登录云账号跨网实时同步，断网静默保底本地存档。",
-        actionTip: "👉 点击高亮区，预览多端同步",
-        actions: ["click_target"],
-        preview: {
-          banner: "✨ 多端同步中心：云账号 & 局域网直连",
-          durationMs: 2500,
-          open: () => { if (typeof openSyncModal === "function") openSyncModal(); },
-          close: () => { if (typeof closeSyncModal === "function") closeSyncModal(); },
-        },
-      },
-      {
+        id: "choice",
         selector: ".quiz-opts",
+        autoAdvance: true,
         accent: "#2563EB",
-        pad: 8,
-        radius: 18,
+        pad: 14,
+        radius: 20,
         ico: "🎯",
-        title: "选择题分组单击（默认方案二）",
-        desc: "选择题自动分为上下两组：按【W / S】先框选放大上半组或下半组，再单击一次即刻选中；选错组时只需长按 W 或 S 即可退回上一级（设置中可切方案一或电脑专属方案三自定义改键）。",
-        actionTip: "👉 按【S】或点击高亮选项区，体验分组聚焦框",
-        passText: "✓ 已框选放大下半组 {C | D}！单击 W/S 即刻选定，长按退回",
+        title: "选择题分组快选",
+        desc: "选项自动分上下两组：按 [W:b] / [S:b] 先框选目标组，{g:再按一次即选}！\n选错组时只需 {r:长按退回} 上一级（设置里也可切键位直选）。",
+        actionTip: "👉 按 [S:b] 键或点击选项区，体验分组聚焦框",
+        reactBubble: { main: "🎯 选中下半组啦！", sub: "再按即选 · 长按退回" },
         actions: ["click_target", "key_space"],
         onEnter: () => {
           if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
@@ -204,165 +450,279 @@ function buildGuideSteps() {
             renderCurrentSubject();
           }
         },
-        holdMs: 2200,
+        holdMs: 2050,
       },
       {
+        id: "history",
+        selector: "#deskHistoryCard",
+        autoAdvance: true,
+        accent: "#F59E0B",
+        pad: 6,
+        radius: 16,
+        ico: "⏪",
+        title: "历史回翻 & 一键回到最新",
+        desc: "[A:b] {b:上翻改选}　[D:b] {b:下翻}　[G:g] {g:回到最新词}　[Z:o] {o:撤回}\n刷词足迹跨重启永久保存，随时可回看修改选项。",
+        actionTip: "👉 按键盘 [A:b] 键，体验翻回上一词",
+        reactBubble: { main: "⏪ 已翻回上一词！", sub: "按 G 或点下方按钮一键回到最新词" },
+        actions: ["key_left"],
+        afterSelector: "#stage",
+        afterRadius: 22,
+        runLive: () => {
+          if (typeof flushPendingVocabCommit === "function") flushPendingVocabCommit();
+          if (typeof goHistoryBack === "function") goHistoryBack("touch");
+        },
+        onLeave: () => {
+          if (typeof historyCursor !== "undefined" && historyCursor >= 0) {
+            historyCursor = -1;
+            cardMode = "hidden";
+            renderCurrentSubject();
+          }
+        },
+        holdMs: 1900,
+      },
+      {
+        id: "wall_ranks",
+        selector: "#deskSidebar .sb-logo",
+        afterSelector: "#recordsModal .rank-strip",
+        afterRadius: 14,
+        inRecords: true,
+        accent: "#F59E0B",
+        pad: 6,
+        radius: 16,
+        ico: "🏆",
+        title: "点左上角头像 · 六阶成就墙",
+        desc: "点左上角 {o:「叮卡」头像} 随时打开战绩与成就墙：\n单词与考点按 XP 从 {p:初识 → 星耀} 六阶晋升！\n{g:遇见 +3 XP} · {b:直答 +2 XP} · {r:写出方法 +5 XP}，还能看遗忘曲线与使用天数。",
+        actionTip: "👉 点击左上角 [叮卡头像:o]，查看六阶成就徽章",
+        passText: "✓ 已打开成就墙！初识 → 星耀六阶熟练度实时成长",
+        actions: ["click_target"],
+        runLive: () => {
+          openObAchievementWallRanks();
+          playSfx("flip");
+        },
+      },
+      {
+        id: "wall_curve",
+        selector: "#recordsModal .wall-item.expanded",
+        asyncTarget: true,
+        inRecords: true,
+        allowInteract: true,
+        accent: "#3B82F6",
+        pad: 6,
+        radius: 16,
+        ico: "📈",
+        title: "成就墙 · 交互式数学动态图解",
+        desc: "点开任意数理/自控考点，内置 {b:可拖动交互曲线} 与 {o:动态演示}！\n现在就可以直接拖动 {r:「展开阶数 n」} 滑块或点 [播放:b] 亲自体验～",
+        actions: [],
+        onEnter: () => openObAchievementWallCurve(),
+        onLeave: () => closeObRecordsIfOpen(),
+      },
+      {
+        id: "store",
+        selector: ".sb-section-row",
+        accent: "#0EA5E9",
+        pad: 6,
+        radius: 12,
+        ico: "⬇️",
+        title: "全科题库 · 下载中心与导入",
+        desc: "内置四六级、考研全量词库及数一/自控/政治（含填空、交互图解与 {p:AI 学习路径图谱}）。\n[下载中心:b] 拓展词库，[+ 导入:g] 支持试卷与 {r:扫描教材拍照制卡}！",
+        actionTip: "👉 点击高亮区，预览官方下载中心",
+        actions: ["click_target"],
+        preview: {
+          banner: "✨ 官方下载中心：扩展词库与一词一图视觉包",
+          durationMs: 2500,
+          open: () => { if (typeof openAllDecksModal === "function") openAllDecksModal("store"); },
+          close: () => { if (typeof closeAllDecksModal === "function") closeAllDecksModal(); },
+        },
+      },
+      {
+        id: "set_entry",
         selector: "#deskBtnSettings",
-        accent: "#FB923C",
+        autoAdvance: true,
+        accent: "#818CF8",
         pad: 6,
         radius: 12,
         ico: "⚙️",
-        title: "设置中心 · 沉浸与动效定制",
-        desc: "切换电影沉浸风、拖拽专注区位置大小、选择整卡/文字滑切、调节停留与滑速、按需开关防卡顿动效。",
-        actionTip: "👉 点击「设置」，预览个性化面板",
+        title: "进入设置中心",
+        desc: "点击左下角 [设置:p]，接下来带你快速了解 {p:AI 接口}、{g:分库计划} 与 {o:游戏式改键}。",
+        actionTip: "👉 点击左下角 [设置:p] 打开配置面板",
+        passText: "✓ 已打开设置中心，带你依次查看核心选项…",
         actions: ["click_target"],
-        preview: {
-          banner: "✨ 设置中心：沉浸 · 专注区 · 动效定制",
-          durationMs: 2600,
-          open: () => { if (typeof openSettings === "function") openSettings(); },
-          close: () => { if (typeof closeSettings === "function") closeSettings(); },
+        runLive: () => {
+          ensureObSettingsOpen("#settingsModal .ai-entry");
+          playSfx("flip");
         },
+        holdMs: 550,
+      },
+      {
+        id: "set_ai",
+        selector: "#settingsModal .ai-entry",
+        inSettings: true,
+        accent: "#818CF8",
+        pad: 6,
+        radius: 14,
+        ico: "🤖",
+        title: "设置 · 绑定 AI 接口",
+        desc: "填入自有 {p:API Key}（支持 {b:一键拉取模型} 与 {g:测试连接}）：\n解锁 {r:思路/笔迹自动识别}、学习路径图谱、扫描教材制卡与智能录词。",
+        actions: [],
+        onEnter: () => ensureObSettingsOpen("#settingsModal .ai-entry"),
+      },
+      {
+        id: "set_plan",
+        selector: "#scheduleForm",
+        inSettings: true,
+        accent: "#10B981",
+        pad: 6,
+        radius: 14,
+        ico: "📅",
+        title: "设置 · 分库独立计划",
+        desc: "每个词库与题库都可单独设置 {g:自由记忆} 或 {o:严格顺延} 模式与每日目标。\n加入计划后，Day 卡片将按每日真实完成度 {r:红 / 黄 / 绿} 动态变色提醒！",
+        actions: [],
+        onEnter: () => ensureObSettingsOpen("#scheduleForm"),
+      },
+      {
+        id: "set_keys",
+        selector: "#rowDeskKeybinds",
+        inSettings: true,
+        accent: "#FB923C",
+        pad: 6,
+        radius: 14,
+        ico: "⌨️",
+        title: "设置 · 游戏式改键与同步",
+        desc: "支持为 {b:背词} 与 {p:选择题} 分别改键（内置 [QWE:g]、[方向键:b]、[WASD:o] 预设）。\n还可微调释义停留时长、防卡顿动效开关与 {g:多端云同步}。",
+        actions: [],
+        onEnter: () => ensureObSettingsOpen("#rowDeskKeybinds"),
       },
     ];
   }
 
-  // Mobile / Android concise 7-step tour (hides popover during live card demos so the phone screen stays 100% clear!)
+  // Mobile / Android rich interactive tour
   return [
     {
+      id: "hint",
       selector: "#vocabCardEl",
+      autoAdvance: true,
       accent: "#38BDF8",
       pad: 5,
       radius: 20,
       ico: "👆",
-      title: "轻点翻面 & 音量上键控制",
-      desc: "轻点词卡或单击【音量上键】，即可显示或隐藏中文释义与例句。",
-      actionTip: "👉 轻点词卡，或按 1 下【音量上键】",
+      title: "两阶渐进提示 & 静默巩固",
+      desc: "轻点词卡或单击 [音量上键:b]：先看 {b:真题语境提示}，再按展开完整释义。\n看过提示仍选秒懂？后台自动 {r:静默巩固}！",
+      actionTip: "👉 轻点词卡，或按 1 下 [音量上键:b]",
+      reactBubble: { main: "💡 已展开语境提示！", sub: "点右下角可看完整释义" },
       actions: ["click_target", "vol_up_1"],
-      hidePopOnDemo: true,
-      demoToast: "✓ 已展开释义与例句",
       runLive: (src) => {
-        if (typeof cardMode !== "undefined" && cardMode !== "full") {
-          cardMode = "full";
+        if (typeof cardMode !== "undefined") {
+          cardMode = "hint";
           playSfx("flip");
           haptic("flip", src || "touch");
           renderCurrentSubject();
         }
       },
-      holdMs: 1450,
-    },
-    {
-      selector: ".btn-ok",
-      accent: "#22C55E",
-      pad: 6,
-      radius: 16,
-      ico: "🔊",
-      title: "音量下键盲刷 & 分级震动",
-      desc: "按【音量下键】盲刷：1 击秒懂、2 击模糊、3 击不认识，附带分级震动并自动进入专注模式。",
-      actionTip: "👉 按 1 下【音量下键】或点【秒懂】",
-      actions: ["click_target", "vol_down_1"],
-      afterSelector: "#vocabCardEl",
-      afterRadius: 20,
-      hidePopOnDemo: true,
-      demoToast: "✓ 叮！请看释义停留与平滑滑切",
-      runLive: (src) => {
-        if (typeof cardMode !== "undefined") cardMode = "hidden";
-        if (typeof markVocabCard === "function") markVocabCard("ok", false, false, src || "touch");
-      },
-      holdMs: 1850,
-    },
-    {
-      selector: "#prevCardDragEl",
-      accent: "#F59E0B",
-      pad: 5,
-      radius: 16,
-      ico: "⏪",
-      title: "历史回翻 & 回到最新词",
-      desc: "双击【音量上键】或右滑词卡回翻已刷词（重启不丢），三击【音量上键】下翻，下方可一键回到最新词。",
-      actionTip: "👉 双击【音量上键】或点「上一词」",
-      actions: ["click_target", "vol_up_2"],
-      afterSelector: "#vocabCardEl",
-      afterRadius: 20,
-      hidePopOnDemo: true,
-      demoToast: "✓ 已翻回上一词 · 下方可一键回到最新词",
-      runLive: (src) => {
-        if (typeof flushPendingVocabCommit === "function") flushPendingVocabCommit();
-        if (typeof goHistoryBack === "function") goHistoryBack(src || "touch");
-      },
       onLeave: () => {
-        if (typeof historyCursor !== "undefined" && historyCursor >= 0) {
-          historyCursor = -1;
+        if (typeof cardMode !== "undefined") {
           cardMode = "hidden";
+          if (typeof cardMaxRevealStage !== "undefined") cardMaxRevealStage = 0;
           renderCurrentSubject();
         }
       },
       holdMs: 1850,
     },
     {
-      selector: "#subToolbar",
+      id: "rate",
+      selector: ".btn-ok",
+      autoAdvance: true,
+      accent: "#22C55E",
+      pad: 6,
+      radius: 16,
+      ico: "🔊",
+      title: "音量下键盲刷 & 专注模式",
+      desc: "按 [音量下键:g] 单手盲刷：[1击:g] {g:秒懂} · [2击:o] {o:模糊} · [3击:r] {r:不认识}\n附带 {b:分级手感震动}，开刷自动进入专注模式！",
+      actionTip: "👉 按 1 下 [音量下键:g] 或轻点 [秒懂:g]",
+      reactBubble: { main: "✨ 叮！丝滑翻入下一词", sub: "单手盲刷手感已就绪" },
+      actions: ["click_target", "vol_down_1"],
+      afterSelector: "#vocabCardEl",
+      afterRadius: 20,
+      runLive: (src) => {
+        if (typeof cardMode !== "undefined") cardMode = "hidden";
+        if (typeof cardMaxRevealStage !== "undefined") cardMaxRevealStage = 0;
+        if (typeof markVocabCard === "function") markVocabCard("ok", false, false, src || "touch");
+      },
+      holdMs: 1900,
+    },
+    {
+      id: "mix",
+      selector: "#subToolbar .mix-pair",
+      autoAdvance: true,
+      accent: "#6366F1",
+      pad: 5,
+      radius: 12,
+      ico: "🔀",
+      title: "刷卡 · 四选一合体混合刷",
+      desc: "同时选中 {b:刷卡} 与 {p:四选一} 即可合体穿插刷词！\n{o:扫词表排序} 会同步作用于刷词队列。",
+      actionTip: "👉 轻点高亮区，体验混合模式合体",
+      reactBubble: { main: "🔀 已合体混合刷！", sub: "刷卡与四选一自动交替穿插" },
+      actions: ["click_target"],
+      runLive: (src) => {
+        if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+          state.vocabUI[state.subject].mode = "mix";
+          if (typeof activeMixUid !== "undefined") { activeMixUid = ""; mixStepSeq = 0; }
+          playSfx("flip");
+          haptic("flip", src || "touch");
+          renderCurrentSubject();
+        }
+      },
+      onLeave: () => {
+        if (typeof state !== "undefined" && state.vocabUI[state.subject] && state.vocabUI[state.subject].mode === "mix") {
+          state.vocabUI[state.subject].mode = "card";
+          renderCurrentSubject();
+        }
+      },
+      holdMs: 1850,
+    },
+    {
+      id: "reading",
+      selector: '#subToolbar button[data-mode="reading"]',
+      afterSelector: "#stage .done-box, #stage .read-paper, #stage > div",
+      afterRadius: 20,
       accent: "#0EA5E9",
       pad: 5,
-      radius: 13,
-      ico: "📋",
-      title: "模式切换 & 词表排序同步",
-      desc: "切换计划、四选一、扫词表与阅读卷；扫词表切换「降序 / 升序 / 乱序」自动同步到刷卡和四选一。",
-      actionTip: "👉 轻点高亮栏，预览扫词表与排序",
+      radius: 12,
+      ico: "📰",
+      title: "记忆曲线自适应阅读卷",
+      desc: "按 {b:艾宾浩斯平衡窗口} 把已刷词汇自动串成 {r:真题阅读卷}。\n也可随时点 {g:「直接生成阅读卷」} 立刻实战！",
+      actionTip: "👉 轻点高亮的 [阅读卷:b] 看一看",
+      passText: "✓ 已打开阅读卷！可按曲线窗口或随时一键出卷",
       actions: ["click_target"],
-      preview: {
-        banner: "✨ 扫词表：降序 / 升序 / 乱序全同步",
-        durationMs: 2600,
-        open: () => {
-          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
-            state.vocabUI[state.subject].mode = "list";
-            renderCurrentSubject();
-          }
-        },
-        close: () => {
-          if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
-            state.vocabUI[state.subject].mode = "card";
-            renderCurrentSubject();
-          }
-        },
-      },
-    },
-    {
-      selector: "#mobileVolStrip",
-      accent: "#38BDF8",
-      pad: 6,
-      radius: 10,
-      ico: "🎚️",
-      title: "底部音量与学科切换",
-      desc: "拖动细线随时调音量（专注模式贴底保留）；左右滑动底部卡片切换六级、考研、数一、自控与政治。",
-      actions: [],
-    },
-    {
-      selector: ".all-decks-btn",
-      accent: "#A78BFA",
-      pad: 6,
-      radius: 14,
-      ico: "⬇️",
-      title: "全部词库 & 官方下载中心",
-      desc: "点「全部」查看学科、下载一词一图扩展包，或用 AI 一键导入自定义词表。",
-      actionTip: "👉 轻点「全部」，预览下载中心",
-      actions: ["click_target"],
-      preview: {
-        banner: "✨ 官方下载中心：一词一图词库与视觉包",
-        durationMs: 2800,
-        open: () => { if (typeof openAllDecksModal === "function") openAllDecksModal("store"); },
-        close: () => { if (typeof closeAllDecksModal === "function") closeAllDecksModal(); },
-      },
-    },
-    {
-      selector: ".quiz-opts",
-      accent: "#2563EB",
-      pad: 6,
-      radius: 18,
-      ico: "🎯",
-      title: "选择题音量键分组单击（默认方案二）",
-      desc: "选择题自动分为上下两组：单击【音量上/下键】先框选放大对应组，再单击一次即刻选中；选错组时只需长按音量键即可退回上一级（设置中可切换方案一）。",
-      actionTip: "👉 按 1 下【音量下键】或点选项区，体验分组聚焦框",
-      actions: ["click_target", "vol_down_1"],
       hidePopOnDemo: true,
-      demoToast: "✓ 已框选放大下半组 {C | D} · 单击即选 / 长按退回",
+      demoToast: "✓ 已打开记忆曲线阅读卷 · 随时可一键直接生成",
+      runLive: (src) => {
+        if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
+          state.vocabUI[state.subject].mode = "reading";
+          playSfx("flip");
+          haptic("flip", src || "touch");
+          renderCurrentSubject();
+        }
+      },
+      onLeave: () => {
+        if (typeof state !== "undefined" && state.vocabUI[state.subject] && state.vocabUI[state.subject].mode === "reading") {
+          state.vocabUI[state.subject].mode = "card";
+          renderCurrentSubject();
+        }
+      },
+    },
+    {
+      id: "choice",
+      selector: ".quiz-opts",
+      autoAdvance: true,
+      accent: "#2563EB",
+      pad: 12,
+      radius: 20,
+      ico: "🎯",
+      title: "选择题音量键分组快选",
+      desc: "选项自动分上下两组：单击 [音量上/下键:b] 先框选目标组，{g:再按一次即选}！\n选错组时只需 {r:长按退回} 上一级。",
+      actionTip: "👉 按 1 下 [音量下键:b] 或轻点选项区体验",
+      reactBubble: { main: "🎯 选中下半组啦！", sub: "再按即选 · 长按退回" },
+      actions: ["click_target", "vol_down_1"],
       onEnter: () => {
         if (typeof state !== "undefined" && state.vocabUI[state.subject]) {
           state.vocabUI[state.subject].mode = "quiz";
@@ -387,24 +747,149 @@ function buildGuideSteps() {
           renderCurrentSubject();
         }
       },
-      holdMs: 2200,
+      holdMs: 2050,
     },
     {
-      selector: "#mobBtnSettings",
-      accent: "#FB923C",
+      id: "history",
+      selector: "#prevCardDragEl",
+      autoAdvance: true,
+      accent: "#F59E0B",
+      pad: 5,
+      radius: 16,
+      ico: "⏪",
+      title: "历史回翻 & 回到最新词",
+      desc: "双击 [音量上键:b] 或 {b:右滑词卡} 回看上一词，三击下翻。\n回看时随时可一键 {g:「回到最新词」}！",
+      actionTip: "👉 双击 [音量上键:b] 或轻点「上一词」",
+      reactBubble: { main: "⏪ 已翻回上一词！", sub: "下方可一键回到最新词" },
+      actions: ["click_target", "vol_up_2"],
+      afterSelector: "#vocabCardEl",
+      afterRadius: 20,
+      runLive: (src) => {
+        if (typeof flushPendingVocabCommit === "function") flushPendingVocabCommit();
+        if (typeof goHistoryBack === "function") goHistoryBack(src || "touch");
+      },
+      onLeave: () => {
+        if (typeof historyCursor !== "undefined" && historyCursor >= 0) {
+          historyCursor = -1;
+          cardMode = "hidden";
+          renderCurrentSubject();
+        }
+      },
+      holdMs: 1900,
+    },
+    {
+      id: "wall_ranks",
+      selector: ".header .brand-logo",
+      afterSelector: "#recordsModal .rank-strip",
+      afterRadius: 14,
+      inRecords: true,
+      accent: "#F59E0B",
+      pad: 5,
+      radius: 14,
+      ico: "🏆",
+      title: "点左上角头像 · 六阶成就墙",
+      desc: "轻点左上角 {o:「叮卡」头像} 打开战绩与成就墙：\n按 XP 从 {p:初识 → 星耀} 六阶晋升（{g:遇见+3} · {b:直答+2} · {r:写方法+5}），还能看遗忘曲线与使用天数！",
+      actionTip: "👉 轻点左上角 [叮卡头像:o]，查看六阶成就徽章",
+      passText: "✓ 已打开成就墙！初识 → 星耀六阶熟练度实时成长",
+      actions: ["click_target"],
+      runLive: (src) => {
+        openObAchievementWallRanks();
+        playSfx("flip");
+        haptic("flip", src || "touch");
+      },
+    },
+    {
+      id: "wall_curve",
+      selector: "#recordsModal .wall-item.expanded .concept-demo",
+      asyncTarget: true,
+      inRecords: true,
+      allowInteract: true,
+      accent: "#3B82F6",
       pad: 6,
-      radius: 12,
-      ico: "⚙️",
-      title: "设置中心 · 沉浸与动效定制",
-      desc: "可设沉浸暗玻、独立双震动、整卡/文字滑切、停留与滑速滑块、低配机防卡顿动效开关及多端同步。",
-      actionTip: "👉 轻点「设置」，预览个性化面板",
+      radius: 14,
+      ico: "📈",
+      title: "成就墙 · 交互式数学动态图解",
+      desc: "点开任意数理/自控考点，内置 {b:可拖动交互曲线} 与 {o:动态演示}！\n现在就能拖动 {r:「展开阶数 n」} 滑块或点 [播放:b] 体验～",
+      actions: [],
+      onEnter: () => openObAchievementWallCurve(),
+      onLeave: () => closeObRecordsIfOpen(),
+    },
+    {
+      id: "store",
+      selector: ".all-decks-btn",
+      accent: "#0EA5E9",
+      pad: 6,
+      radius: 14,
+      ico: "⬇️",
+      title: "全科题库 & 下载中心",
+      desc: "左右滑底部切换全科（含填空、交互图解与 {p:学习路径图谱}）。\n点 [全部:b] 进下载中心拓展词库，或导入试卷与 {r:扫描教材制卡}！",
+      actionTip: "👉 轻点 [全部:b]，预览官方下载中心",
       actions: ["click_target"],
       preview: {
-        banner: "✨ 设置中心：沉浸 · 震动 · 动效 · 同步",
-        durationMs: 2600,
-        open: () => { if (typeof openSettings === "function") openSettings(); },
-        close: () => { if (typeof closeSettings === "function") closeSettings(); },
+        banner: "✨ 官方下载中心：扩展词库与一词一图视觉包",
+        durationMs: 2500,
+        open: () => { if (typeof openAllDecksModal === "function") openAllDecksModal("store"); },
+        close: () => { if (typeof closeAllDecksModal === "function") closeAllDecksModal(); },
       },
+    },
+    {
+      id: "set_entry",
+      selector: "#mobBtnSettings",
+      autoAdvance: true,
+      accent: "#818CF8",
+      pad: 5,
+      radius: 12,
+      ico: "⚙️",
+      title: "进入设置中心",
+      desc: "轻点右上角 [设置:p]，快速了解 {p:AI 接口}、{g:分库计划} 与 {o:手感定制}。",
+      actionTip: "👉 轻点 [设置:p] 打开配置面板",
+      passText: "✓ 已打开设置中心，带你依次查看核心选项…",
+      actions: ["click_target"],
+      runLive: (src) => {
+        ensureObSettingsOpen("#settingsModal .ai-entry");
+        playSfx("flip");
+        haptic("flip", src || "touch");
+      },
+      holdMs: 550,
+    },
+    {
+      id: "set_ai",
+      selector: "#settingsModal .ai-entry",
+      inSettings: true,
+      accent: "#818CF8",
+      pad: 6,
+      radius: 14,
+      ico: "🤖",
+      title: "设置 · 绑定 AI 接口",
+      desc: "填入自有 {p:API Key}（支持 {b:一键拉取模型} 与 {g:测试连接}）：\n解锁 {r:思路/笔迹自动识别}、学习路径图谱与扫描教材制卡。",
+      actions: [],
+      onEnter: () => ensureObSettingsOpen("#settingsModal .ai-entry"),
+    },
+    {
+      id: "set_plan",
+      selector: "#scheduleForm",
+      inSettings: true,
+      accent: "#10B981",
+      pad: 6,
+      radius: 14,
+      ico: "📅",
+      title: "设置 · 分库独立计划",
+      desc: "每个词库与题库均可单独设置 {g:自由记忆} 或 {o:严格顺延} 模式与每日目标。\n加入计划后，Day 卡片按每日完成度 {r:红 / 黄 / 绿} 自动变色提醒！",
+      actions: [],
+      onEnter: () => ensureObSettingsOpen("#scheduleForm"),
+    },
+    {
+      id: "set_tune",
+      selector: "#rowChoiceKeyMode",
+      inSettings: true,
+      accent: "#FB923C",
+      pad: 6,
+      radius: 14,
+      ico: "⚙️",
+      title: "设置 · 选答方案与手感定制",
+      desc: "可切换 {b:选择题选答方案}、独立开关 {g:触屏/音量键震动}。\n还支持调节翻页滑速、沉浸风格、防卡顿动效与 {p:多端云同步}。",
+      actions: [],
+      onEnter: () => ensureObSettingsOpen("#rowChoiceKeyMode"),
     },
   ];
 }
@@ -568,6 +1053,7 @@ let obIsReplayRun = false;
 async function startOnboardingGuide(isReplay = false) {
   obIsReplayRun = !!isReplay;
   closeSettings();
+  closeObRecordsIfOpen();
   if (typeof exitDesktopZen === "function") exitDesktopZen();
   if (!isVocabSubject()) {
     await switchSubject("cet6_merged_full", true, true);
@@ -581,6 +1067,7 @@ async function startOnboardingGuide(isReplay = false) {
   obPreviewing = false;
   obMaskHasInit = false;
   clearTimeout(obAutoNextTimer);
+  hideObReactBubble();
   hideOnboardingPreviewBanner();
 
   const ov = document.getElementById("onboardingOverlay");
@@ -606,6 +1093,9 @@ function finishOnboardingGuide() {
   if (steps[obStepIdx] && typeof steps[obStepIdx].onLeave === "function") {
     try { steps[obStepIdx].onLeave(); } catch (e) {}
   }
+  closeObSettingsIfOpen();
+  closeObRecordsIfOpen();
+  hideObReactBubble();
   hideOnboardingPreviewBanner();
   cancelAnimationFrame(obMaskAnimRaf);
   obActive = false;
@@ -639,6 +1129,7 @@ function finishOnboardingGuide() {
 
 function nextOnboardingStep() {
   clearTimeout(obAutoNextTimer);
+  hideObReactBubble();
   hideOnboardingPreviewBanner();
   const steps = getOnboardingSteps();
   if (steps[obStepIdx] && typeof steps[obStepIdx].onLeave === "function") {
@@ -650,6 +1141,9 @@ function nextOnboardingStep() {
   }
   obStepIdx++;
   obActionPassed = false;
+  obDemoHiding = false;
+  if (!steps[obStepIdx]?.inSettings) closeObSettingsIfOpen();
+  if (!steps[obStepIdx]?.inRecords) closeObRecordsIfOpen();
   if (steps[obStepIdx] && typeof steps[obStepIdx].onEnter === "function") {
     try { steps[obStepIdx].onEnter(); } catch (e) {}
   }
@@ -661,6 +1155,7 @@ function nextOnboardingStep() {
 
 function prevOnboardingStep() {
   clearTimeout(obAutoNextTimer);
+  hideObReactBubble();
   hideOnboardingPreviewBanner();
   const steps = getOnboardingSteps();
   if (steps[obStepIdx] && typeof steps[obStepIdx].onLeave === "function") {
@@ -669,6 +1164,9 @@ function prevOnboardingStep() {
   if (obStepIdx > 0) {
     obStepIdx--;
     obActionPassed = false;
+    obDemoHiding = false;
+    if (!steps[obStepIdx]?.inSettings) closeObSettingsIfOpen();
+  if (!steps[obStepIdx]?.inRecords) closeObRecordsIfOpen();
     if (steps[obStepIdx] && typeof steps[obStepIdx].onEnter === "function") {
       try { steps[obStepIdx].onEnter(); } catch (e) {}
     }
@@ -695,16 +1193,54 @@ function positionSpotlightAndPopover(step, instant = false) {
   pop.style.setProperty("--ob-accent", accent);
 
   const activeSel = (obActionPassed && step.afterSelector) ? step.afterSelector : step.selector;
-  const el = activeSel ? document.querySelector(activeSel) : null;
+  let el = activeSel ? document.querySelector(activeSel) : null;
+  if (!el && step.inRecords && step.id !== "wall_curve" && (obActionPassed || !step.actions?.length)) {
+    el = document.querySelector("#recordsModal .wall-item.expanded") || document.querySelector("#recordsModal .rank-strip");
+  }
+  if (!el && step.asyncTarget) {
+    // Target is still mounting asynchronously (e.g. switching to math1 or expanding Taylor card) — hold steady instead of flashing to screen center!
+    return;
+  }
   if (el && !obActionPassed) {
-    const b=el.getBoundingClientRect();
-    if (b.height && (b.bottom>vh-4 || b.top<4)) el.scrollIntoView({block:'nearest',behavior:'instant'});
+    if (step.inSettings) {
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+    } else {
+      const b = el.getBoundingClientRect();
+      if (b.height && (b.bottom > vh - 4 || b.top < 4)) el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
   }
   obCurrentTargetEl = el;
 
   let rect = null;
   if (el) {
     let r = el.getBoundingClientRect();
+    // Union with any scaled .opt-focus-group inside .quiz-opts so the green spotlight NEVER clips the zoomed box!
+    if (el.classList && el.classList.contains("quiz-opts")) {
+      let minL = r.left, minT = r.top, maxR = r.right, maxB = r.bottom;
+      el.querySelectorAll(".opt-focus-group").forEach(fg => {
+        const fr = fg.getBoundingClientRect();
+        if (fr.width > 4 && fr.height > 4) {
+          minL = Math.min(minL, fr.left);
+          minT = Math.min(minT, fr.top);
+          maxR = Math.max(maxR, fr.right);
+          maxB = Math.max(maxB, fr.bottom);
+        }
+      });
+      r = { left: minL, top: minT, width: maxR - minL, height: maxB - minT };
+    }
+    if (step.inSettings || (step.inRecords && (obActionPassed || !step.actions?.length))) {
+      const sb = step.inSettings
+        ? document.querySelector("#settingsModal .set-sheet-body")
+        : document.querySelector("#recordsContent");
+      if (sb) {
+        const sbr = sb.getBoundingClientRect();
+        const cTop = Math.max(r.top, sbr.top + 4);
+        const cBot = Math.min(r.bottom, sbr.bottom - 4);
+        if (cBot > cTop + 16) {
+          r = { top: cTop, left: r.left, width: r.width, height: cBot - cTop };
+        }
+      }
+    }
     if (el.id === "vocabCardEl" && el.classList.contains("ppt-slide-active")) {
       const stEl = document.getElementById("stage");
       if (stEl) {
@@ -742,8 +1278,16 @@ function positionSpotlightAndPopover(step, instant = false) {
     if (sLeft) Object.assign(sLeft.style, { display: "block", top: Math.round(rect.top) + "px", left: "0px", width: Math.max(0, Math.round(rect.left)) + "px", height: Math.max(0, Math.round(rect.bottom) - Math.round(rect.top)) + "px" });
     if (sRight) Object.assign(sRight.style, { display: "block", top: Math.round(rect.top) + "px", left: Math.round(rect.right) + "px", width: Math.max(0, Math.round(vw - rect.right)) + "px", height: Math.max(0, Math.round(rect.bottom) - Math.round(rect.top)) + "px" });
 
-    // On Mobile, hide popover cleanly during live card demos (or whenever it would cover the highlighted element!)
-    const shouldHideForDemo = !!(obActionPassed && step.hidePopOnDemo && vw < 960);
+    // If a live action step shows a celebratory Floating Reaction Bubble, hide the heavy popover & anchor bubble right below the spotlight!
+    if (obActionPassed && step.reactBubble) {
+      pop.classList.add("hide-for-demo");
+      showObReactBubble(step.reactBubble, rect);
+      return;
+    }
+    hideObReactBubble();
+
+    // On Mobile, briefly hide popover during live card motion so the phone screen stays clear, then bring it back for manual Next!
+    const shouldHideForDemo = !!(obActionPassed && obDemoHiding && step.hidePopOnDemo && vw < 960);
     pop.classList.toggle("hide-for-demo", shouldHideForDemo);
     if (shouldHideForDemo) return;
 
@@ -813,7 +1357,7 @@ function renderOnboardingStep(instant = false) {
 
   const actionHtml = s.actionTip ? `
     <div class="ob-action-pill ${obActionPassed ? 'passed' : ''}">
-      <span>${esc(obActionPassed ? (s.passText || "✓ 操作成功！") : s.actionTip)}</span>
+      <span>${formatObRichInline(obActionPassed ? (s.passText || "✓ 操作成功！") : s.actionTip)}</span>
     </div>` : "";
 
   pop.innerHTML = `
@@ -825,7 +1369,7 @@ function renderOnboardingStep(instant = false) {
       <div class="ob-ico-sm">${s.ico}</div>
       <h3 class="ob-title">${esc(s.title)}</h3>
     </div>
-    <p class="ob-desc">${esc(s.desc)}</p>
+    <div class="ob-desc">${formatObRich(s.desc)}</div>
     ${actionHtml}
     <div class="ob-foot">
       <button class="pill-btn" style="padding:6px 12px;font-size:12px;visibility:${obStepIdx > 0 ? 'visible' : 'hidden'}" onclick="prevOnboardingStep()">上一步</button>
@@ -836,8 +1380,13 @@ function renderOnboardingStep(instant = false) {
 
   if (instant) {
     positionSpotlightAndPopover(s, true);
-  } else {
-    requestAnimationFrame(() => positionSpotlightAndPopover(s, false));
+  } else if (!s.asyncTarget) {
+    requestAnimationFrame(() => {
+      positionSpotlightAndPopover(s, false);
+      if (s.inSettings || (s.inRecords && s.id !== "wall_curve")) {
+        setTimeout(() => { if (obActive) positionSpotlightAndPopover(s, false); }, 100);
+      }
+    });
   }
 }
 
@@ -848,7 +1397,7 @@ function completeCurrentOnboardingAction(source = "touch") {
   if (!cur) return;
   obActionPassed = true;
 
-  // Live Preview Modal / View Step (Word List, Official Download Center, Sync Center, Settings):
+  // Live Preview Modal / View Step (Official Download Center, etc.): stay open until user clicks 「继续下一步 →」!
   if (cur.preview) {
     obPreviewing = true;
     playSfx("flip");
@@ -862,29 +1411,54 @@ function completeCurrentOnboardingAction(source = "touch") {
     obPreviewCleanup = cur.preview.close || null;
     try { cur.preview.open && cur.preview.open(); } catch (e) {}
     clearTimeout(obPreviewTimer);
-    obPreviewTimer = setTimeout(() => {
-      if (obActive && obPreviewing) finishOnboardingPreviewNow();
-    }, cur.preview.durationMs || 2600);
     return;
   }
 
-  // Real Live Action Step (Card Flip, Known rating with SFX/haptic/PPT-slide, History Back):
+  // Real Live Action Step: perform live demo, then WAIT for user to click 「下一步 →」 (no forced auto-skip!)
   if (typeof cur.runLive === "function") {
     try { cur.runLive(source); } catch (e) {}
   } else {
     playSfx((cur && cur.sfx) || "ok");
     haptic("ok", source);
   }
-  if (cur.hidePopOnDemo && window.innerWidth < 960) {
+  const shouldBriefHideMob = !!(cur.hidePopOnDemo && window.innerWidth < 960);
+  obDemoHiding = shouldBriefHideMob;
+  if (shouldBriefHideMob) {
     const pop = document.getElementById("onboardingCard");
     if (pop) pop.classList.add("hide-for-demo");
     if (cur.demoToast) showKeyToast(cur.demoToast, "ok");
   }
-  renderOnboardingStep();
+  // If a step uses a Floating Reaction Bubble with an animated target (e.g. scaled choice group or sliding card),
+  // wait 90ms for the target rect to settle before showing the bubble ONCE so it NEVER drifts or double-pops!
+  if (cur.reactBubble && (cur.id === "choice" || cur.afterSelector)) {
+    const pop = document.getElementById("onboardingCard");
+    if (pop) pop.classList.add("hide-for-demo");
+    setTimeout(() => {
+      if (obActive) positionSpotlightAndPopover(getOnboardingSteps()[obStepIdx], false);
+    }, 100);
+  } else {
+    renderOnboardingStep();
+    if (cur && (cur.id === "choice" || cur.afterSelector)) {
+      setTimeout(() => {
+        if (obActive) positionSpotlightAndPopover(getOnboardingSteps()[obStepIdx], false);
+      }, 90);
+    }
+  }
   clearTimeout(obAutoNextTimer);
-  obAutoNextTimer = setTimeout(() => {
-    if (obActive) nextOnboardingStep();
-  }, cur.holdMs || 1400);
+  if (cur.autoAdvance) {
+    obAutoNextTimer = setTimeout(() => {
+      if (obActive) nextOnboardingStep();
+    }, cur.holdMs || 550);
+  } else if (shouldBriefHideMob) {
+    // Re-reveal popover after brief animation beat so mobile user can read & tap 「下一步 →」 at their own pace!
+    obAutoNextTimer = setTimeout(() => {
+      if (!obActive) return;
+      obDemoHiding = false;
+      const pop = document.getElementById("onboardingCard");
+      if (pop) pop.classList.remove("hide-for-demo");
+      positionSpotlightAndPopover(getOnboardingSteps()[obStepIdx], false);
+    }, 1150);
+  }
 }
 
 // Intercept clicks inside the highlighted spotlight cutout
@@ -895,12 +1469,11 @@ document.addEventListener("click", e => {
   const steps = getOnboardingSteps();
   const cur = steps[obStepIdx];
   if (obCurrentTargetEl && obCurrentTargetEl.contains(e.target)) {
+    if (cur && (cur.allowInteract || (obActionPassed && cur.allowInteractAfterPass))) return;
     e.preventDefault();
     e.stopPropagation();
-    if (cur && cur.actions && cur.actions.includes("click_target")) {
+    if (!obActionPassed && cur && cur.actions && cur.actions.includes("click_target")) {
       completeCurrentOnboardingAction("touch");
-    } else {
-      nextOnboardingStep();
     }
   }
 }, true);

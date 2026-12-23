@@ -1138,7 +1138,6 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
     grid-template-columns: 252px minmax(0, 1fr);
     height: 100vh; width: 100vw; overflow: hidden;
     background: var(--bg);
-    transition: grid-template-columns .42s cubic-bezier(.22, 1, .36, 1);
   }
 
   /* Left Navigation Sidebar */
@@ -1147,7 +1146,9 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
     height: 100vh; overflow: hidden;
     background: var(--card);
     border-right: 1px solid var(--border);
-    transition: opacity .34s ease, transform .42s cubic-bezier(.22, 1, .36, 1), border-color .34s ease;
+    contain: layout style paint;
+    will-change: transform, opacity;
+    transition: opacity .28s ease, transform .36s cubic-bezier(.22, 1, .36, 1);
   }
   body.dark .desk-sidebar { background: #131D31; }
 
@@ -1284,7 +1285,9 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
     display: flex; align-items: center; justify-content: space-between; gap: 14px;
     height: 58px; padding: 0 28px; flex-shrink: 0;
     background: var(--card); border-bottom: 1px solid var(--border);
-    transition: height .38s cubic-bezier(.22, 1, .36, 1), opacity .3s ease, transform .38s cubic-bezier(.22, 1, .36, 1), border-color .3s ease;
+    contain: layout style paint;
+    will-change: transform, opacity;
+    transition: opacity .26s ease, transform .34s cubic-bezier(.22, 1, .36, 1);
   }
   .dtb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .dtb-crumb { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size: 15.5px; font-weight: 800; color: var(--text); white-space: nowrap; }
@@ -1364,7 +1367,9 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
     display: flex; flex-direction: column; gap: 12px;
     height: 100vh; overflow: hidden; padding: 14px;
     background: var(--card); border-left: 1px solid var(--border);
-    transition: opacity .34s ease, transform .42s cubic-bezier(.22, 1, .36, 1), padding .42s cubic-bezier(.22, 1, .36, 1), border-color .34s ease;
+    contain: layout style paint;
+    will-change: transform, opacity;
+    transition: opacity .28s ease, transform .36s cubic-bezier(.22, 1, .36, 1);
   }
   body.dark .desk-inspector { background: #131D31; }
 
@@ -1943,14 +1948,73 @@ body.dark .ob-dot, body.immersive .ob-dot { background: rgba(255,255,255,0.22); 
   background: var(--primary-soft); color: var(--primary);
   display: flex; align-items: center; justify-content: center; font-size: 16px;
 }
-.ob-title { font-size: 15.5px; font-weight: 900; margin: 0; line-height: 1.3; }
-.ob-desc { font-size: 12.8px; color: var(--muted); line-height: 1.58; margin: 0 0 10px; }
+.ob-title { font-size: 16px; font-weight: 900; margin: 0; line-height: 1.3; letter-spacing: -0.01em; }
+.ob-desc {
+  display: flex; flex-direction: column; gap: 6px;
+  font-size: 13px; color: #334155; line-height: 1.62; margin: 0 0 11px;
+}
+body.dark .ob-desc, body.immersive .ob-desc { color: #CBD5E1; }
+.ob-line { display: block; }
+.ob-key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; padding: 1px 7px; margin: 0 2px;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 13.5px; font-weight: 900; line-height: 1.38;
+  border-radius: 7px; vertical-align: baseline;
+  background: #EFF6FF; color: #1D4ED8; border: 1.5px solid #60A5FA;
+  box-shadow: 0 2px 0 rgba(37, 99, 235, 0.25);
+}
+.ob-key.r { background: #FEF2F2; color: #DC2626; border-color: #F87171; box-shadow: 0 2px 0 rgba(239, 68, 68, 0.26); }
+.ob-key.o { background: #FFFBEB; color: #B45309; border-color: #FBBF24; box-shadow: 0 2px 0 rgba(245, 158, 11, 0.28); }
+.ob-key.g { background: #ECFDF5; color: #047857; border-color: #34D399; box-shadow: 0 2px 0 rgba(16, 185, 129, 0.26); }
+.ob-key.p { background: #F5F3FF; color: #6D28D9; border-color: #A78BFA; box-shadow: 0 2px 0 rgba(139, 92, 246, 0.26); }
+body.dark .ob-key, body.immersive .ob-key { background: rgba(59, 130, 246, 0.22); color: #93C5FD; border-color: #60A5FA; }
+body.dark .ob-key.r, body.immersive .ob-key.r { background: rgba(239, 68, 68, 0.24); color: #FCA5A5; border-color: #F87171; }
+body.dark .ob-key.o, body.immersive .ob-key.o { background: rgba(245, 158, 11, 0.24); color: #FCD34D; border-color: #FBBF24; }
+body.dark .ob-key.g, body.immersive .ob-key.g { background: rgba(16, 185, 129, 0.24); color: #6EE7B7; border-color: #34D399; }
+body.dark .ob-key.p, body.immersive .ob-key.p { background: rgba(139, 92, 246, 0.24); color: #C4B5FD; border-color: #A78BFA; }
+
+.ob-hl { font-size: 13.8px; font-weight: 850; letter-spacing: -0.01em; }
+.ob-hl.r { color: #DC2626; }
+.ob-hl.g { color: #059669; }
+.ob-hl.b { color: #2563EB; }
+.ob-hl.o { color: #D97706; }
+.ob-hl.p { color: #7C3AED; }
+body.dark .ob-hl.r, body.immersive .ob-hl.r { color: #FCA5A5; }
+body.dark .ob-hl.g, body.immersive .ob-hl.g { color: #6EE7B7; }
+body.dark .ob-hl.b, body.immersive .ob-hl.b { color: #93C5FD; }
+body.dark .ob-hl.o, body.immersive .ob-hl.o { color: #FCD34D; }
+body.dark .ob-hl.p, body.immersive .ob-hl.p { color: #C4B5FD; }
+
+/* Celebratory Floating Reaction Bubble anchored right below/above the green spotlight frame */
+.ob-react-bubble {
+  position: fixed; z-index: 252; pointer-events: none;
+  display: none; flex-direction: column; align-items: center; text-align: center;
+  max-width: min(360px, calc(100vw - 28px));
+  padding: 11px 22px; border-radius: 999px;
+  background: linear-gradient(135deg, #10B981, #059669);
+  color: #FFFFFF;
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 14px 36px rgba(5, 150, 105, 0.45), 0 0 0 4px rgba(16, 185, 129, 0.22);
+  transform: translateX(-50%);
+}
+.ob-react-bubble.show {
+  display: inline-flex;
+  animation: obBubblePop .32s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+.ob-react-main { font-size: 16.5px; font-weight: 900; line-height: 1.25; letter-spacing: 0.01em; white-space: nowrap; }
+.ob-react-sub { font-size: 12px; font-weight: 700; opacity: 0.92; margin-top: 2px; line-height: 1.25; }
+@keyframes obBubblePop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.84) translateY(8px); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1) translateY(0); }
+}
+
 .ob-action-pill {
   display: flex; align-items: center; gap: 7px;
   background: rgba(34, 197, 94, 0.11);
   border: 1.5px dashed var(--ob-accent, #22C55E);
   border-radius: 11px; padding: 9px 11px; margin-bottom: 10px;
-  font-size: 12.4px; font-weight: 700; color: var(--text); line-height: 1.45;
+  font-size: 12.8px; font-weight: 750; color: var(--text); line-height: 1.5;
 }
 .ob-action-pill.passed {
   border-style: solid; border-color: #22C55E;
@@ -2196,32 +2260,26 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
 
   /* Smooth typography & dock morph transitions during Desktop Zen enter/exit */
   .stage > .card {
-    transition: padding .46s cubic-bezier(0.22, 1, 0.36, 1), min-height .46s cubic-bezier(0.22, 1, 0.36, 1), background-color .38s ease, border-color .34s ease, box-shadow .42s ease;
+    transition: padding .42s cubic-bezier(0.22, 1, 0.36, 1), background-color .34s ease, border-color .3s ease, box-shadow .38s ease;
   }
   .word-text, .meaning, .brief-mean, .ex-en, .ex-cn, .pos-pill, .speak-btn, .reveal-hint, .act-btn, .act-btn small, .dock {
-    transition: font-size .46s cubic-bezier(0.22, 1, 0.36, 1), padding .46s cubic-bezier(0.22, 1, 0.36, 1), gap .44s cubic-bezier(0.22, 1, 0.36, 1), margin .44s cubic-bezier(0.22, 1, 0.36, 1), border-radius .42s ease, transform .14s ease, box-shadow .18s ease, background .18s ease, border-color .18s ease;
+    transition: font-size .42s cubic-bezier(0.22, 1, 0.36, 1), padding .42s cubic-bezier(0.22, 1, 0.36, 1), gap .4s cubic-bezier(0.22, 1, 0.36, 1), margin .4s cubic-bezier(0.22, 1, 0.36, 1), border-radius .38s ease, transform .14s ease, box-shadow .18s ease, background .18s ease, border-color .18s ease;
   }
 
-  /* Surrounding rails collapse in lockstep with stage FLIP expansion */
-  body.desk-zen:not(.desk-zen-pre) .workspace-shell,
-  body.desk-zen-exiting-start .workspace-shell {
-    grid-template-columns: 0px minmax(0, 1fr) !important;
-  }
+  /* Pure GPU-composited rail slide-out (ZERO grid-template-columns / height / padding reflow!) */
   body.desk-zen:not(.desk-zen-pre) .desk-sidebar,
   body.desk-zen-exiting-start .desk-sidebar {
-    opacity: 0; transform: translateX(-34px);
-    border-right-color: transparent !important;
+    opacity: 0; transform: translate3d(-48px, 0, 0);
     pointer-events: none;
   }
   body.desk-zen:not(.desk-zen-pre) .desk-topbar,
   body.desk-zen-exiting-start .desk-topbar {
-    height: 0 !important; opacity: 0; overflow: hidden;
-    transform: translateY(-16px);
-    border-bottom-color: transparent !important;
+    opacity: 0;
+    transform: translate3d(0, -24px, 0);
     pointer-events: none;
   }
 
-  /* Viewport-proportional customizable Desktop Zen Stage (FLIP-morphed smoothly on BOTH enter and exit!) */
+  /* Viewport-proportional customizable Desktop Zen Stage (Distortion-free FLIP geometry morph + zero-reflow GPU rails!) */
   body.desk-zen .stage,
   body.desk-zen-exiting .stage {
     position: fixed !important;
@@ -2233,18 +2291,17 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
     margin: 0 !important;
     z-index: 25;
     display: flex; flex-direction: column; justify-content: space-between;
-    overflow-y: auto;
-    scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.35) transparent;
+    overflow: hidden;
     transition:
-      left .46s cubic-bezier(0.22, 1, 0.36, 1),
-      top .46s cubic-bezier(0.22, 1, 0.36, 1),
-      width .46s cubic-bezier(0.22, 1, 0.36, 1),
-      height .46s cubic-bezier(0.22, 1, 0.36, 1),
-      padding .46s cubic-bezier(0.22, 1, 0.36, 1),
-      border-radius .42s cubic-bezier(0.22, 1, 0.36, 1),
-      background-color .38s ease,
-      border-color .38s ease,
-      box-shadow .42s ease;
+      left .42s cubic-bezier(0.22, 1, 0.36, 1),
+      top .42s cubic-bezier(0.22, 1, 0.36, 1),
+      width .42s cubic-bezier(0.22, 1, 0.36, 1),
+      height .42s cubic-bezier(0.22, 1, 0.36, 1),
+      padding .42s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius .38s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color .34s ease,
+      border-color .34s ease,
+      box-shadow .38s ease;
     will-change: left, top, width, height;
   }
   body.desk-zen-pre .stage,
@@ -2257,19 +2314,36 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
     overflow: visible !important;
   }
   body.desk-zen:not(.desk-zen-pre) .stage > .card,
-  body.desk-zen-exiting-start .stage > .card {
-    flex: 1 1 auto; min-height: 0;
-    padding: clamp(14px, calc(2.4vh * var(--zen-scale, 1)), 38px) clamp(16px, calc(2.8vw * var(--zen-scale, 1)), 48px);
+  body.desk-zen-exiting .stage > .card {
+    flex: 1 1 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.35) transparent;
     display: flex; flex-direction: column; justify-content: space-between;
   }
-  /* Classic (Non-Immersive) Zen Stage adopts the EXACT unified outer frame + inset reveal card + centered-lower optical gravity of Immersive Mode! */
+  body.desk-zen:not(.desk-zen-pre) .stage > .card,
+  body.desk-zen-exiting-start .stage > .card {
+    min-height: 0;
+    padding: clamp(14px, calc(2.4vh * var(--zen-scale, 1)), 38px) clamp(16px, calc(2.8vw * var(--zen-scale, 1)), 48px);
+  }
+  body.desk-zen-exiting:not(.desk-zen-exiting-start) .stage > .card {
+    overflow: hidden;
+  }
+  /* Classic (Non-Immersive) Zen Stage: NO !important on padding/background/border so exit smoothly interpolates padding 36px->0px in lockstep with width (ZERO outward pop!) */
   body:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
   body:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage {
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 26px;
-    padding: clamp(16px, calc(2.4vh * var(--zen-scale, 1)), 36px) clamp(18px, calc(2.6vw * var(--zen-scale, 1)), 44px) !important;
+    padding: clamp(16px, calc(2.4vh * var(--zen-scale, 1)), 36px) clamp(18px, calc(2.6vw * var(--zen-scale, 1)), 44px);
     box-shadow: 0 22px 58px rgba(15, 35, 65, 0.09);
+  }
+  body:not(.immersive).desk-zen-exiting:not(.desk-zen-exiting-start) .stage.imm-desk-vocab-stage {
+    background: transparent;
+    border: 0 solid transparent;
+    border-radius: 22px;
+    padding: 0;
+    box-shadow: none;
   }
   body.dark:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
   body.dark:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage {
@@ -2277,36 +2351,43 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
   }
   body:not(.immersive).desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card,
   body:not(.immersive).desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
-    background: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    min-height: 0 !important;
-    padding: 4px 4px 6px !important;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    min-height: 0;
+    padding: 4px 4px 6px;
   }
-  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
-  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage {
-    padding: clamp(14px, calc(2.4vh * var(--zen-scale, 1)), 36px) clamp(16px, calc(2.6vw * var(--zen-scale, 1)), 44px) !important;
+  body.immersive.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage,
+  body.immersive.desk-zen-exiting-start .stage.imm-desk-vocab-stage {
+    padding: clamp(14px, calc(2.4vh * var(--zen-scale, 1)), 36px) clamp(16px, calc(2.6vw * var(--zen-scale, 1)), 44px);
   }
-  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card,
-  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
-    min-height: 0 !important;
-    padding: 4px 4px 6px !important;
+  body.immersive.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card,
+  body.immersive.desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card {
+    min-height: 0;
+    padding: 4px 4px 6px;
   }
-  /* Optical vertical centering (shifted slightly lower) for BOTH Classic & Immersive Zen Mode! */
-  body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage > .card.imm-vocab-card > div:first-child,
-  body.desk-zen-exiting-start .stage.imm-desk-vocab-stage > .card.imm-vocab-card > div:first-child {
+  /* Unified vertical centering across BOTH Normal & Zen modes so margin:auto NEVER snaps during enter/exit! */
+  .stage.imm-desk-vocab-stage > .card.imm-vocab-card > div:first-child {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
   }
+  .stage.imm-desk-vocab-stage .word-area {
+    margin: auto 0 0;
+  }
+  .stage.imm-desk-vocab-stage .reveal-hint {
+    margin: 10px auto auto;
+  }
+  body.no-zen-trans, body.no-zen-trans * {
+    transition: none !important;
+  }
   body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .word-area,
   body.desk-zen-exiting-start .stage.imm-desk-vocab-stage .word-area {
-    margin: auto 0 0;
     padding: clamp(20px, calc(3.6vh * var(--zen-scale, 1)), 48px) 4px clamp(4px, calc(0.9vh * var(--zen-scale, 1)), 12px);
   }
   body.desk-zen:not(.desk-zen-pre) .stage.imm-desk-vocab-stage .reveal-hint,
   body.desk-zen-exiting-start .stage.imm-desk-vocab-stage .reveal-hint {
-    margin: clamp(10px, calc(1.8vh * var(--zen-scale, 1)), 22px) auto auto;
+    margin-top: clamp(10px, calc(1.8vh * var(--zen-scale, 1)), 22px);
     width: 88%; max-width: 1080px;
   }
   /* Inset framed Reveal / Brief Box with generous left-right margins (matching Immersive Mode's exact visual proportions!) */
@@ -2408,15 +2489,9 @@ body.desk-layout-editing .zen-exit-pill { display: none !important; }
   }
 }
 @media (min-width: 1160px) {
-  body.desk-zen:not(.desk-zen-pre) .workspace-shell,
-  body.desk-zen-exiting-start .workspace-shell {
-    grid-template-columns: 0px minmax(0, 1fr) 0px !important;
-  }
   body.desk-zen:not(.desk-zen-pre) .desk-inspector,
   body.desk-zen-exiting-start .desk-inspector {
-    opacity: 0; transform: translateX(34px);
-    padding: 0 !important;
-    border-left-color: transparent !important;
+    opacity: 0; transform: translate3d(48px, 0, 0);
     pointer-events: none;
   }
 }

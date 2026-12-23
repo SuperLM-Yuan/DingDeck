@@ -1345,6 +1345,13 @@ function expandVocabFullMeaning(source = "touch") {
   renderCurrentSubject();
 }
 
+function collapseVocabCard(source = "touch") {
+  cardMode = "hidden";
+  playSfx("flip");
+  haptic("flip", source);
+  renderCurrentSubject();
+}
+
 function onVocabCardTap() {
   if (cardSwipeDidMove) { cardSwipeDidMove = false; return; }
   // 如果正处在秒懂简明释义停留期，点击卡片立刻暂停切词并展开例句详情方便核对！
@@ -1358,7 +1365,334 @@ function onVocabCardTap() {
     renderCurrentSubject();
     return;
   }
-  stepVocabCardReveal("touch");
+  if (historyCursor >= 0) {
+    cardMode = (cardMode === "full") ? "brief" : "full";
+    playSfx("flip");
+    haptic("flip", "touch");
+    renderCurrentSubject();
+    return;
+  }
+  // 轻点卡片仅在「隐藏 ↔ 1阶语境提示」间切换；完整释义必须点击「展开完整释义 ↓」按钮（防误触剧透）
+  if (cardMode === "hidden") {
+    cardMode = "hint";
+    cardMaxRevealStage = Math.max(cardMaxRevealStage, 1);
+  } else {
+    cardMode = "hidden";
+  }
+  playSfx("flip");
+  haptic("flip", "touch");
+  renderCurrentSubject();
+}
+
+const VOCAB_TAG_LABELS = {
+  cet4: "四级", cet6: "六级", ky: "考研",
+  ielts: "雅思", toefl: "托福", gre: "GRE", gk: "高考"
+};
+const VOCAB_EXG_LABELS = {
+  s: "复数", d: "过去式", p: "过去分词", i: "现在分词", "3": "三单", r: "比较级", t: "最高级"
+};
+const MORPHEME_PREFIXES = [
+  ["anti", "反/抗"], ["auto", "自动/自我"], ["bio", "生命"], ["circum", "环绕"], ["co", "共同"],
+  ["con", "共同/加强"], ["com", "共同"], ["contra", "反对"], ["counter", "对抗"], ["de", "向下/去除"],
+  ["dis", "否定/分离"], ["eco", "生态"], ["ex", "向外/前任"], ["extra", "超出"], ["fore", "预先"],
+  ["geo", "地球/地理"], ["hydro", "水"], ["hyper", "过度"], ["il", "否定"], ["im", "否定/向内"],
+  ["in", "否定/向内"], ["inter", "相互/之间"], ["ir", "否定"], ["macro", "宏观"], ["mal", "坏/不良"],
+  ["micro", "微小"], ["mid", "中间"], ["mis", "错误"], ["mono", "单一"], ["multi", "多"],
+  ["neo", "新"], ["non", "非"], ["out", "超出"], ["over", "过度"], ["para", "旁边/类似"],
+  ["photo", "光"], ["poly", "多"], ["post", "在…之后"], ["pre", "预先"], ["pro", "向前/支持"],
+  ["pseudo", "伪/假"], ["psych", "心理"], ["re", "再次/回"], ["semi", "半"], ["sub", "在下/次级"],
+  ["super", "超越"], ["sym", "共同"], ["syn", "共同"], ["tele", "远距离"], ["thermo", "热"],
+  ["trans", "跨越/转换"], ["tri", "三"], ["ultra", "极端"], ["un", "否定/相反"], ["under", "不足/在下"],
+  ["uni", "单一"], ["zoo", "动物"]
+];
+const MORPHEME_SUFFIXES = [
+  ["ology", "…学/学科"], ["logy", "…学/学科"], ["graph", "写/图"], ["scope", "观察/镜"],
+  ["meter", "测量/仪"], ["phobia", "恐惧症"], ["cide", "杀"], ["cracy", "统治/体制"],
+  ["ation", "名词·行为/结果"], ["ition", "名词·状态"], ["tion", "名词·行为/状态"], ["sion", "名词·状态"],
+  ["ment", "名词·行为/结果"], ["ness", "名词·性质"], ["ship", "名词·关系/身份"], ["ity", "名词·性质"],
+  ["ance", "名词·状态"], ["ence", "名词·状态"], ["ist", "…家/从业者"], ["ism", "…主义/学说"],
+  ["er", "…人/物"], ["or", "…人/物"], ["able", "可…的"], ["ible", "可…的"],
+  ["ious", "充满…的"], ["ous", "充满…的"], ["ful", "充满…的"], ["less", "无…的"],
+  ["ive", "具有…性质的"], ["al", "…的(形容词)"], ["ic", "…的(形容词)"], ["ical", "…的(形容词)"],
+  ["ize", "使…化(动词)"], ["ise", "使…化(动词)"], ["ify", "使…化(动词)"], ["ate", "使…(动词)"],
+  ["ly", "…地(副词)"]
+];
+
+function analyzeWordMorphemes(rawWord) {
+  const w = String(rawWord || "").toLowerCase().trim();
+  if (!/^[a-z]{5,24}$/.test(w)) return null;
+  let pre = null, suf = null;
+  for (const [p, m] of MORPHEME_PREFIXES) {
+    if (w.startsWith(p) && w.length - p.length >= 3) {
+      if (!pre || p.length > pre[0].length) pre = [p, m];
+    }
+  }
+  const afterPre = pre ? w.slice(pre[0].length) : w;
+  for (const [s, m] of MORPHEME_SUFFIXES) {
+    if (w.endsWith(s) && w.length - s.length >= 3 && afterPre.length >= s.length) {
+      if (!suf || s.length > suf[0].length) suf = [s, m];
+    }
+  }
+  if (!pre && !suf) return null;
+  if (pre && suf && pre[0].length + suf[0].length > w.length) suf = null;
+  const parts = [];
+  if (pre) parts.push(`${pre[0]}- (${pre[1]})`);
+  const midStart = pre ? pre[0].length : 0;
+  const midEnd = suf ? w.length - suf[0].length : w.length;
+  const mid = w.slice(midStart, midEnd);
+  if (mid.length >= 2) parts.push(mid);
+  if (suf) parts.push(`-${suf[0]} (${suf[1]})`);
+  return parts.length >= 2 ? parts.join(" + ") : null;
+}
+
+const deckFamilyCache = new WeakMap();
+function findDeckFamilyWords(item, data) {
+  if (!item?.w || !data?.vocab?.length) return [];
+  let cache = deckFamilyCache.get(data);
+  if (!cache) { cache = new Map(); deckFamilyCache.set(data, cache); }
+  const lw = String(item.w).toLowerCase().trim();
+  if (cache.has(lw)) return cache.get(lw);
+  if (!/^[a-z]{3,}$/.test(lw)) { cache.set(lw, []); return []; }
+  const stem = lw.replace(/(ologies|ology|ical|ically|tion|sion|ment|ness|able|ible|ious|eous|ally|ist|ism|ing|ers|ies|ed|es|er|ly|al|ic|s|e|y)$/i, "");
+  const root = stem.length >= 4 ? stem : (lw.length >= 5 ? lw.slice(0, Math.min(5, lw.length - 1)) : lw);
+  if (root.length < 3) { cache.set(lw, []); return []; }
+  const res = [];
+  for (const x of data.vocab) {
+    if (!x.w) continue;
+    const xw = x.w.toLowerCase();
+    if (xw === lw) continue;
+    if (xw.startsWith(root) || (lw.startsWith(xw) && xw.length >= 3)) {
+      res.push({ w: x.w, p: formatPos(x), m: String(x.m || "").split(/[；;，,]/)[0].trim() });
+      if (res.length >= 4) break;
+    }
+  }
+  cache.set(lw, res);
+  return res;
+}
+
+const VOCAB_DEEP_STORE_KEY = "dingdeck_vocab_deep_v1";
+const vocabAiDeepCache = new Map();
+const vocabAiDeepLoading = new Set();
+let vocabDeepPrefetchBusy = false;
+
+(function loadVocabDeepCacheFromDisk() {
+  try {
+    const raw = localStorage.getItem(VOCAB_DEEP_STORE_KEY);
+    if (!raw) return;
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === "object") {
+      for (const [k, v] of Object.entries(obj)) {
+        if (v && typeof v === "object") vocabAiDeepCache.set(k.toLowerCase(), v);
+      }
+    }
+  } catch (e) {}
+})();
+
+function saveVocabDeepCacheToDisk() {
+  try {
+    const entries = Array.from(vocabAiDeepCache.entries()).slice(-1200);
+    const obj = {};
+    for (const [k, v] of entries) obj[k] = v;
+    localStorage.setItem(VOCAB_DEEP_STORE_KEY, JSON.stringify(obj));
+  } catch (e) {}
+}
+
+function getVocabDeepInfo(item) {
+  if (!item) return null;
+  if (item.deep && typeof item.deep === "object") return item.deep;
+  return vocabAiDeepCache.get(String(item.w || "").toLowerCase().trim()) || null;
+}
+
+function schedulePrefetchUpcomingVocabDeep() {
+  if (vocabDeepPrefetchBusy) return;
+  if (typeof activeModel === "undefined" || !activeModel) return;
+  if (!isVocabSubject() || !queue || !queue.length) return;
+  if (typeof obActive !== "undefined" && obActive) return;
+  const targets = [];
+  for (let i = 0; i < Math.min(4, queue.length); i++) {
+    const it = queue[i];
+    if (!it || !it.w) continue;
+    const lk = String(it.w).toLowerCase().trim();
+    if (getVocabDeepInfo(it) || vocabAiDeepLoading.has(lk)) continue;
+    targets.push({ w: it.w, p: formatPos(it), m: it.m, ex: it.ex || "" });
+    vocabAiDeepLoading.add(lk);
+  }
+  if (!targets.length) return;
+  vocabDeepPrefetchBusy = true;
+  const config = activeModel;
+  (async () => {
+    try {
+      const res = await personalModel(
+        '你是考研/四六级英语名师。请为列表中每个单词生成极简高价值考场精讲，返回 JSON 对象 {"items":{"单词小写":{"ex_cn":"例句地道中文精译(无例句则空)","mnemonic":"一句话词根/联想助记","collocs":["搭配1 中文","搭配2 中文"],"synonyms":"1-2个近义/形近词极简辨析"}}}。务必精炼准确。',
+        { words: targets },
+        config
+      );
+      const map = res?.items || res;
+      let added = 0;
+      if (map && typeof map === "object") {
+        for (const t of targets) {
+          const lk = String(t.w).toLowerCase().trim();
+          const entry = map[lk] || map[t.w];
+          if (entry && typeof entry === "object" && (entry.mnemonic || entry.ex_cn || entry.collocs || entry.synonyms)) {
+            vocabAiDeepCache.set(lk, entry);
+            added++;
+          }
+        }
+      }
+      if (added > 0) {
+        saveVocabDeepCacheToDisk();
+        if (isVocabSubject() && cardMode === "full") renderCurrentSubject();
+      }
+    } catch (e) {
+      // Silent prefetch: ignore background errors
+    } finally {
+      for (const t of targets) vocabAiDeepLoading.delete(String(t.w).toLowerCase().trim());
+      vocabDeepPrefetchBusy = false;
+    }
+  })();
+}
+
+async function fetchVocabAiDeepDive(word) {
+  const key = String(word || "").trim();
+  const lk = key.toLowerCase();
+  if (!key || vocabAiDeepLoading.has(lk)) return;
+  if (typeof activeModel === "undefined" || !activeModel) {
+    if (typeof showKeyToast === "function") showKeyToast("请先连接 AI 模型以解锁一键词根精讲", "");
+    if (typeof openAISetup === "function") openAISetup();
+    return;
+  }
+  const curItem = historyCursor >= 0 ? vocabHistory[historyCursor]?.item : queue[0];
+  if (!curItem) return;
+  vocabAiDeepLoading.add(lk);
+  renderCurrentSubject();
+  try {
+    const res = await personalModel(
+      '你是考研/四六级英语名师。请为该词给出精炼高价值的考场记忆精讲，返回 JSON：{"ex_cn":"例句地道中文精译(若无例句则留空)","mnemonic":"一句话词根/联想助记","collocs":["高频搭配1 中文","高频搭配2 中文"],"synonyms":"1-2个近义/形近词极简辨析"}。内容务必简练准确。',
+      { 单词: curItem.w, 词性: formatPos(curItem), 释义: curItem.m, 真题例句: curItem.ex || "" },
+      activeModel
+    );
+    if (res && typeof res === "object") {
+      vocabAiDeepCache.set(lk, res);
+      saveVocabDeepCacheToDisk();
+    }
+  } catch (e) {
+    if (typeof showKeyToast === "function") showKeyToast("AI 精讲请求失败：" + (e.message || "请检查网络"), "no");
+  } finally {
+    vocabAiDeepLoading.delete(lk);
+    renderCurrentSubject();
+  }
+}
+
+function renderRichVocabFullBox(item, posTag, data) {
+  // 1. Syllabus & Collins/Oxford badges
+  const tagChips = [];
+  if (item.tg) {
+    for (const tok of String(item.tg).split(/\s+/)) {
+      if (/^c[1-5]$/.test(tok)) {
+        const stars = Number(tok[1]);
+        tagChips.push(`<span class="dict-badge star">${"★".repeat(stars)} 柯林斯${stars}星</span>`);
+      } else if (tok === "ox") {
+        tagChips.push(`<span class="dict-badge ox">牛津3000</span>`);
+      } else if (VOCAB_TAG_LABELS[tok]) {
+        tagChips.push(`<span class="dict-badge exam">${VOCAB_TAG_LABELS[tok]}</span>`);
+      }
+    }
+  }
+  const tagRowHtml = tagChips.length ? `<div class="dict-tag-row">${tagChips.join("")}</div>` : "";
+
+  // 2. Layered Chinese senses (multi-POS if available in item.tr, otherwise item.m)
+  const rawSenses = item.tr
+    ? String(item.tr).split("\n").map(s => s.trim()).filter(Boolean)
+    : [String(item.m || "").trim()].filter(Boolean);
+  const sensesHtml = rawSenses.map((ln, idx) => {
+    const mPos = ln.match(/^([a-z]{1,5}\.|\[[\u4e00-\u9fa5]{1,4}\])\s*(.+)$/i);
+    if (mPos) {
+      return `<div class="dict-sense-row${idx === 0 ? " main" : ""}"><span class="pos-pill sm">${esc(mPos[1])}</span><span class="dict-sense-txt">${esc(mPos[2])}</span></div>`;
+    }
+    return `<div class="dict-sense-row${idx === 0 ? " main" : ""}">${idx === 0 ? `<span class="pos-pill sm">${esc(posTag)}</span>` : ""}<span class="dict-sense-txt">${esc(ln)}</span></div>`;
+  }).join("");
+
+  // 3. Authoritative English-to-English definition
+  const enLines = item.en ? String(item.en).split("\n").map(s => s.trim()).filter(Boolean) : [];
+  const enDefHtml = enLines.length ? `
+    <div class="dict-en-def">
+      <span class="dict-sec-tag">英英</span>
+      <div class="dict-en-lines">${enLines.map(l => `<div>${esc(l)}</div>`).join("")}</div>
+    </div>` : "";
+
+  // 4. Word forms (exchange) + Real-exam variants from item.c
+  const formPills = [];
+  if (item.exg) {
+    for (const seg of String(item.exg).split("/")) {
+      const [k, v] = seg.split(":");
+      if (k && v && VOCAB_EXG_LABELS[k]) {
+        formPills.push(`<span class="dict-form-chip"><em>${VOCAB_EXG_LABELS[k]}</em><b>${esc(v)}</b></span>`);
+      }
+    }
+  }
+  let cleanColloc = String(item.c || "");
+  const varMatch = cleanColloc.match(/变体[：:]\s*(.+)$/);
+  if (varMatch) {
+    formPills.push(`<span class="dict-form-chip var"><em>真题变体</em><b>${esc(varMatch[1].trim())}</b></span>`);
+    cleanColloc = cleanColloc.replace(/\s*·?\s*变体[：:].+$/, "").trim();
+  }
+  const formsHtml = formPills.length ? `<div class="dict-forms">${formPills.join("")}</div>` : "";
+
+  // 5. Morpheme breakdown + same-family deck words
+  const morph = analyzeWordMorphemes(item.w);
+  const famWords = findDeckFamilyWords(item, data);
+  const familyHtml = (morph || famWords.length) ? `
+    <div class="dict-family">
+      ${morph ? `<div class="dict-morph-row"><span class="dict-sec-tag morph">构词</span><span>${esc(morph)}</span></div>` : ""}
+      ${famWords.length ? `<div class="dict-fam-row"><span class="dict-sec-tag fam">同族</span><div class="dict-fam-list">${famWords.map(fw =>
+        `<button type="button" class="dict-fam-chip" onclick="event.stopPropagation();speakWord('${esc(fw.w).replace(/'/g, "\\'")}')"><b>${esc(fw.w)}</b><small>${esc(fw.m)}</small></button>`
+      ).join("")}</div></div>` : ""}
+    </div>` : "";
+
+  // 6. Example sentence + pre-embedded / cached AI translation
+  const aiDeep = getVocabDeepInfo(item);
+  const aiBusy = vocabAiDeepLoading.has(String(item.w || "").toLowerCase().trim());
+  const exCnShow = item.ex_cn || aiDeep?.ex_cn || "";
+  const exBlock = item.ex ? `
+    <div class="example-box dict-example">
+      <div class="ex-en">
+        <span>${highlightWordInEx(item.ex, item.w)}</span>
+        <button class="ex-speak" onclick="event.stopPropagation();speakWord('${esc(item.ex).replace(/'/g, "\\'")}')">读例句</button>
+      </div>
+      ${exCnShow ? `<div class="ex-cn">${esc(exCnShow)}</div>` : ""}
+    </div>` : "";
+
+  // 7. AI Deep Dive result card (if fetched)
+  const aiBoxHtml = aiDeep ? `
+    <div class="dict-ai-box">
+      <div class="dict-ai-hd">✨ AI 深度精讲</div>
+      ${aiDeep.mnemonic ? `<div class="dict-ai-row"><b>助记：</b>${esc(aiDeep.mnemonic)}</div>` : ""}
+      ${Array.isArray(aiDeep.collocs) && aiDeep.collocs.length ? `<div class="dict-ai-row"><b>搭配：</b>${aiDeep.collocs.map(c => `<span class="dict-ai-chip">${esc(c)}</span>`).join("")}</div>` : ""}
+      ${aiDeep.synonyms ? `<div class="dict-ai-row"><b>辨析：</b>${esc(aiDeep.synonyms)}</div>` : ""}
+    </div>` : "";
+
+  // 8. Footer row: Exam frequency/colloc + AI Deep Dive + Collapse button
+  const aiBtnHtml = aiDeep ? "" : `
+    <button type="button" class="dict-ai-btn" ${aiBusy ? "disabled" : ""} onclick="event.stopPropagation();fetchVocabAiDeepDive('${esc(item.w).replace(/'/g, "\\'")}')">
+      ${aiBusy ? "✨ 精讲生成中…" : "✨ AI 精讲"}
+    </button>`;
+
+  return `<div class="reveal-box dict-rich-box" onclick="event.stopPropagation()">
+    ${tagRowHtml}
+    <div class="dict-senses">${sensesHtml}</div>
+    ${enDefHtml}
+    ${formsHtml}
+    ${familyHtml}
+    ${exBlock}
+    ${aiBoxHtml}
+    <div class="dict-foot-row">
+      <div class="colloc">${esc(cleanColloc || (item.f ? `考频 ${item.f}` : ""))}</div>
+      <div class="dict-foot-acts">
+        ${aiBtnHtml}
+        ${!waitingNext ? `<button type="button" class="dict-collapse-btn" onclick="event.stopPropagation();collapseVocabCard('touch')">收起释义 ↑</button>` : ""}
+      </div>
+    </div>
+  </div>`;
 }
 
 function persistVocabHistory(doneKey) {
@@ -1573,7 +1907,7 @@ function renderDesktopVocabChrome(data, ctx) {
           <button class="${ui.mode==='quiz'||ui.mode==='mix'?'active':''}" onclick="toggleVocabStudyMode('quiz')">四选一</button>
         </span>
         <button class="${ui.mode==='list'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;cardMode='hidden';state.vocabUI[state.subject].mode='list';saveState();renderCurrentSubject()">扫词表</button>
-        <button class="${ui.mode==='reading'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;startGroupReadingExam(false)">阅读卷</button>
+        <button data-mode="reading" class="${ui.mode==='reading'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;startGroupReadingExam(false)">阅读卷</button>
       </div>`;
   }
 
@@ -2035,6 +2369,9 @@ function commitVocabCardNow(level, silent, source = "touch", stamp, backendLevel
   if (ui.mode !== "list" && queue.length && canAutoSpeakNow()) {
     setTimeout(() => { if (canAutoSpeakNow() && queue.length) speakWord(queue[0].w); }, 120);
   }
+  if (typeof schedulePrefetchUpcomingVocabDeep === "function") {
+    setTimeout(schedulePrefetchUpcomingVocabDeep, 260);
+  }
 }
 
 function undoLastVocab() {
@@ -2371,6 +2708,9 @@ function rebuildCurrentQueue(resetDone, resume = null) {
     prepareVocabQuizOpts(data);
     renderCurrentSubject();
     if (ui.mode !== "list" && queue.length && canAutoSpeakNow()) speakWord(queue[0].w);
+    if (ui.mode !== "list" && queue.length && typeof schedulePrefetchUpcomingVocabDeep === "function") {
+      setTimeout(schedulePrefetchUpcomingVocabDeep, 450);
+    }
   } else {
     resetQuizTrail();
     const ui = state.quizUI[state.subject];
@@ -2527,7 +2867,7 @@ function renderVocabToolbar(data) {
           <button class="${ui.mode==='quiz'||ui.mode==='mix'?'active':''}" onclick="toggleVocabStudyMode('quiz')">四选一</button>
         </span>
         <button class="${ui.mode==='list'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;cardMode='hidden';state.vocabUI[state.subject].mode='list';saveState();renderCurrentSubject()">扫词表</button>
-        <button class="${ui.mode==='reading'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;startGroupReadingExam(false)">阅读卷</button>
+        <button data-mode="reading" class="${ui.mode==='reading'?'active':''}" onclick="flushPendingVocabCommit();waitingNext=null;historyCursor=-1;startGroupReadingExam(false)">阅读卷</button>
       </div>
       ${!inStudyPlan(state.subject) ? '<button class="quick-plan-pill" onclick="quickJoinCurrentPlan()">＋ 加入计划</button>' : ''}
     </div>
@@ -2732,11 +3072,7 @@ function renderVocabSubject(data) {
 
     let bodyHtml = "";
     if (cardMode === "full") {
-      bodyHtml = `<div class="reveal-box">
-        <div class="meaning"><span class="pos-pill sm">${esc(posTag)}</span>${esc(item.m)}</div>
-        ${exBlock}
-        ${item.c ? `<div class="colloc">${esc(item.c)}</div>` : ""}
-      </div>`;
+      bodyHtml = renderRichVocabFullBox(item, posTag, data);
     } else if (cardMode === "hint") {
       const hintBody = item.ex
         ? `<div class="example-box" style="margin-bottom:0">
@@ -2763,7 +3099,7 @@ function renderVocabSubject(data) {
         <div class="brief-tip">${inHistory ? "单击卡片展开例句详情 · 点击下方按钮可修改选项" : ""}</div>
       </div>`;
     } else {
-      bodyHtml = `<div class="reveal-hint">轻点卡片展开提示 · 再次展开完整释义${vocabHistory.length ? " · 右滑回看上一词" : ""}</div>`;
+      bodyHtml = `<div class="reveal-hint">轻点卡片展开语境提示 · 点右下角按钮看完整释义${vocabHistory.length ? " · 右滑回看上一词" : ""}</div>`;
     }
 
     const chosenLv = inHistory ? histRec.level : "";
@@ -2837,7 +3173,7 @@ function renderVocabSubject(data) {
           <div class="card-top">${kindBadge}${ui.mode === "mix" ? '<span class="mix-mode-pill">混合 · 刷卡</span>' : ''}<span class="imm-scene-tag" id="immSceneCaption">SCENE</span>${rankBadge}</div>
           <div class="word-area">
             <div class="word-text">${esc(item.w)}</div>
-            <div class="word-sub"><span class="pos-pill">${esc(posTag)}</span><button class="speak-btn" onclick="event.stopPropagation();speakWord('${esc(item.w).replace(/'/g,"\\'")}')">朗读发音</button></div>
+            <div class="word-sub"><span class="pos-pill">${esc(posTag)}</span>${item.ph ? `<span class="word-phonetic">/${esc(item.ph)}/</span>` : ""}<button class="speak-btn" onclick="event.stopPropagation();speakWord('${esc(item.w).replace(/'/g,"\\'")}')">朗读发音</button></div>
           </div>
           ${bodyHtml}
         </div>
@@ -2889,7 +3225,7 @@ function renderVocabSubject(data) {
           <div class="card-top">${kindBadge}${ui.mode === "mix" ? '<span class="mix-mode-pill">混合 · 四选一</span>' : ''}${rankBadge}</div>
           <div class="word-area" style="padding:10px 4px 4px">
             <div class="word-text" style="font-size:30px">${esc(item.w)}</div>
-            <div class="word-sub"><span class="pos-pill">${esc(posTag)}</span><button class="speak-btn" onclick="speakWord('${esc(item.w).replace(/'/g,"\\'")}')">朗读发音</button></div>
+            <div class="word-sub"><span class="pos-pill">${esc(posTag)}</span>${item.ph ? `<span class="word-phonetic">/${esc(item.ph)}/</span>` : ""}<button class="speak-btn" onclick="speakWord('${esc(item.w).replace(/'/g,"\\'")}')">朗读发音</button></div>
           </div>
           ${vocabOptsHtml}
           <div id="quizFeedback" style="display:none"></div>
@@ -3157,6 +3493,7 @@ function clearZenStageInline() {
   const st = document.getElementById("stage");
   if (st) {
     st.style.transition = "";
+    st.style.transform = "";
     st.style.left = "";
     st.style.top = "";
     st.style.width = "";
@@ -3219,7 +3556,7 @@ function triggerDesktopZenIfEnabled() {
     return;
   }
 
-  // Desktop (>= 960px): True FLIP Geometry Morph so stage smoothly expands from exact pre-Zen box in lockstep with rail collapse!
+  // Desktop (>= 960px): Distortion-free FLIP Geometry Morph + zero-reflow GPU rail slide!
   const st = document.getElementById("stage");
   if (!st) {
     document.body.classList.add("desk-zen");
@@ -3238,7 +3575,7 @@ function triggerDesktopZenIfEnabled() {
   st.style.width = first.width + "px";
   st.style.height = first.height + "px";
 
-  // Frame 2 (after any synchronous renderCurrentSubject): release inline box & pre-class together for 460ms synchronized morph!
+  // Frame 2: release inline box & pre-class together for synchronized 420ms morph (zero grid reflow!)
   requestAnimationFrame(() => {
     if (mySeq !== zenAnimSeq) return;
     void st.offsetWidth;
@@ -3253,7 +3590,7 @@ function triggerDesktopZenIfEnabled() {
       zenAnimTimer = setTimeout(() => {
         if (mySeq !== zenAnimSeq) return;
         document.body.classList.remove("desk-zen-animating");
-      }, 480);
+      }, 450);
     });
   });
 }
@@ -3309,13 +3646,14 @@ function exitDesktopZen() {
   const mySeq = ++zenAnimSeq;
   clearTimeout(zenAnimTimer);
 
-  // 1) Measure exact live Zen rect (even if mid-animation)
+  // 1) Measure exact live Zen rect
   const fromRect = st.getBoundingClientRect();
 
-  // 2) Synchronously measure exact resting normal-flow rect without painting a flash
+  // 2) Synchronously measure exact normal-flow resting rect without painting a flash
   document.body.classList.add("no-zen-trans");
-  document.body.classList.remove("desk-zen", "desk-zen-pre", "desk-zen-exiting", "desk-zen-exiting-start");
+  document.body.classList.remove("desk-zen", "desk-zen-pre", "desk-zen-animating", "desk-zen-exiting", "desk-zen-exiting-start");
   st.style.transition = "";
+  st.style.transform = "";
   st.style.left = "";
   st.style.top = "";
   st.style.width = "";
@@ -3333,7 +3671,7 @@ function exitDesktopZen() {
   document.body.classList.remove("no-zen-trans");
   void st.offsetWidth;
 
-  // 4) Animate rails sliding back in + stage smoothly gliding/shrinking into exact normal-flow toRect!
+  // 4) Animate rails gliding in (pure GPU!) + stage smoothly morphing into exact resting toRect!
   requestAnimationFrame(() => {
     if (mySeq !== zenAnimSeq) return;
     document.body.classList.remove("desk-zen-exiting-start");
@@ -3346,7 +3684,7 @@ function exitDesktopZen() {
     zenAnimTimer = setTimeout(() => {
       if (mySeq !== zenAnimSeq) return;
       clearZenStageInline();
-    }, 480);
+    }, 450);
   });
 }
 function toggleAutoFocus() {
