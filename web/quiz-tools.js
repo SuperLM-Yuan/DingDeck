@@ -14,17 +14,28 @@ window.scanInk = {
   index: 0,
   savedQueue: [],
   visitedInkIds: new Set(),
+  answeredIds: new Set(),
 };
 
-function setScanInkReviewExpand(expanded) {
+function setScanInkReviewExpand(expanded, animate = true) {
   if (!window.scanInk?.active) {
     document.body.classList.remove('ink-review-expand', 'ink-review-peek');
     return;
   }
-  document.body.classList.toggle('ink-review-expand', !!expanded);
-  document.body.classList.remove('ink-review-peek');
-  const btn = document.getElementById('inkExpandToggle');
-  if (btn) btn.textContent = '⤢ 展开草稿';
+  const want = !!expanded;
+  const already = document.body.classList.contains('ink-review-expand') && !document.body.classList.contains('ink-review-peek');
+  if (want === already) return;
+  const apply = () => {
+    document.body.classList.toggle('ink-review-expand', want);
+    document.body.classList.remove('ink-review-peek');
+    const btn = document.getElementById('inkExpandToggle');
+    if (btn) btn.textContent = '⤢ 展开草稿';
+  };
+  if (animate && typeof animateInkSplitRatio === 'function') {
+    animateInkSplitRatio(apply);
+  } else {
+    apply();
+  }
 }
 
 function enterScanInkMode(startIdx = 0) {
@@ -45,6 +56,7 @@ function enterScanInkMode(startIdx = 0) {
     index: idx,
     savedQueue: Array.isArray(queue) ? queue.slice() : [],
     visitedInkIds: new Set([String(items[idx].id)]),
+    answeredIds: new Set(),
   };
   queue = [items[idx]];
   revealed = false;
@@ -72,6 +84,7 @@ function exitScanInkMode(fromCloseHandwriting = false) {
   window.scanInk.items = [];
   window.scanInk.index = 0;
   window.scanInk.visitedInkIds = new Set();
+  window.scanInk.answeredIds = new Set();
   document.body.classList.remove('scan-ink-mode', 'ink-review-expand', 'ink-review-peek');
   queue = saved;
   revealed = false;
@@ -846,7 +859,7 @@ function renderLearningPathView(data, prog) {
       <div class="lp-gate-card">
         <div class="lp-gate-ico" aria-hidden="true">🧭</div>
         <h2>AI 智能学习路径与题库总览</h2>
-        <p class="lp-gate-desc">绑定你的个人 AI API Key 后，系统将通读「<b>${esc(data.name)}</b>」（共 ${data.questions.length} 题 · ${sets.length} 个章节/套卷），自动生成**可视化知识关联图谱**、分阶段学习路径与核心公式速查。</p>
+        <p class="lp-gate-desc">绑定你的个人 AI API Key 后，系统将通读「<b>${esc(data.name)}</b>」（共 ${data.questions.length} 题 · ${sets.length} 个章节/套卷），自动生成<b>可视化知识关联图谱</b>、分阶段学习路径与核心公式速查。</p>
         <div class="lp-feat-chips">
           <span>🕸️ 可交互关联图谱</span>
           <span>🗺️ 分阶段学习路径</span>
@@ -867,7 +880,7 @@ function renderLearningPathView(data, prog) {
       <div class="lp-gate-card">
         <div class="lp-ai-pill">✓ 已连接 ${esc(activeModel.name)} · ${esc(activeModel.model)}</div>
         <h2>为「${esc(data.name)}」生成可视化学习路径</h2>
-        <p class="lp-gate-desc">AI 将梳理本题库全部 ${data.questions.length} 道题的底层关联，生成**可点击交互的章节关联图谱**、精炼分阶段路径与高频公式避坑卡，生成后永久离线保存。</p>
+        <p class="lp-gate-desc">AI 将梳理本题库全部 ${data.questions.length} 道题的底层关联，生成<b>可点击交互的章节关联图谱</b>、精炼分阶段路径与高频公式避坑卡，生成后永久离线保存。</p>
         <div class="lp-goal-box">
           <label for="lpGoalInput">学习目标或个性化要求（可选）</label>
           <input id="lpGoalInput" type="text" placeholder="留空默认生成通用图谱与学习路径；也可填如「考前7天冲刺」「零基础先拿基础分」">

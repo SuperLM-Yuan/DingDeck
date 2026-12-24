@@ -59,7 +59,10 @@
 .scan-ink-swipe-tip { font-size:11px; color:var(--muted); text-align:center; margin:8px 0 0; user-select:none }
 .scan-ink-badge { background:linear-gradient(135deg, #1F4E79, #0EA5E9)!important; color:#fff!important }
 
-.ink-launch { font-size:12px; padding:5px 9px; color:var(--primary); white-space:nowrap }
+.ink-launch { font-size:12px; padding:5px 9px; color:var(--primary); white-space:nowrap; flex-shrink:0 }
+@media (max-width: 600px) {
+  .ink-launch { font-size:11px; padding:3.5px 8px }
+}
 #penPane[hidden],#inkRecognition[hidden],body.ink-work .ink-launch { display:none!important }
 body.ink-work, #penPane { --ink-test-width:38vw; --ink-test-height:100vh }
 body.ink-work.scan-ink-mode, body.ink-work.scan-ink-mode #penPane { --ink-test-width:45vw }
@@ -73,15 +76,17 @@ body.ink-work:not(.ink-shifting) :is(#deskSidebar,#deskInspector,#zenExitPill),
 body.ink-work:not(.ink-shifting) #mainApp>:not(.stage-scroll) { visibility:hidden!important }
 body.ink-work #mainApp .stage-scroll {
   position:fixed; top:0; left:0; right:auto; z-index:30; width:var(--ink-test-width); height:var(--ink-test-height);
-  overflow-y:auto!important; overscroll-behavior:contain; padding:12px!important;
-  min-height:0; max-width:none; display:block; background:var(--bg);
+  overflow-y:auto!important; overscroll-behavior:contain; padding:16px 20px!important;
+  min-height:0; max-width:none; display:flex; flex-direction:column; background:var(--bg);
   transition:width .42s cubic-bezier(.22,1,.36,1), height .42s cubic-bezier(.22,1,.36,1);
 }
 body.ink-work #stage {
-  position:relative!important; inset:auto; height:auto; margin:0; width:100%; min-width:0;
-  max-width:none; padding:0; overflow:visible; display:flex; flex-direction:column; transition:none; will-change:auto
+  position:relative!important; inset:auto; height:auto; min-height:0; margin:auto!important; width:100%; min-width:0;
+  max-width:680px; padding:0; overflow:visible; display:flex; flex-direction:column; transition:none; will-change:auto
 }
-body.ink-shifting :is(#stage,#stage>.card,#stage .act-btn,#stage .dock,#stage .q-opt,.stage-scroll,#penPane) { transition:none!important }
+body.ink-work #stage .quiz-v-spacer { display:none }
+body.ink-shifting :is(#stage,#stage>.card,#stage .act-btn,#stage .dock,#stage .q-opt,.stage-scroll,#penPane),
+body.ink-split-anim :is(.stage-scroll,#penPane) { transition:none!important }
 body.ink-shifting.ink-work :is(#deskSidebar,#deskInspector,#zenExitPill),
 body.ink-shifting.ink-work #mainApp>:not(.stage-scroll), #penPane[aria-hidden="true"] { pointer-events:none!important }
 body.ink-work #stage>.card,body.ink-work #stage>.cet-paper {
@@ -124,7 +129,10 @@ body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .in
 #inkCanvas { position:absolute; inset:0; display:block; width:100%; height:100%; cursor:crosshair; user-select:none; -webkit-user-select:none }
 #inkRecognition { padding:8px; border-radius:8px; background:var(--bg); font-size:13px; overflow-wrap:anywhere; max-height:40%; overflow:auto }
 #inkRecognition input,#inkRecognition textarea { width:100%; color:var(--text); background:var(--card); padding:6px; border-radius:8px; border:1px solid var(--border); user-select:text; display:block; margin:4px 0 }
-@media (orientation:portrait), (max-width:760px) {
+@media (orientation:portrait), (max-width:600px) {
+  body.ink-work #mainApp .stage-scroll { padding:10px 12px!important }
+  body.ink-work #stage { min-height:0; margin:0 auto!important }
+  body.ink-work #stage .quiz-v-spacer { display:none }
   body.ink-work, #penPane { --ink-test-height:39vh; --ink-test-width:100% }
   body.ink-work.scan-ink-mode, body.ink-work.scan-ink-mode #penPane { --ink-test-height:44vh; --ink-test-width:100% }
   body.ink-work.scan-ink-mode.ink-review-expand,
@@ -133,7 +141,14 @@ body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .in
   body.ink-work.scan-ink-mode.ink-review-expand.ink-review-peek #penPane { --ink-test-height:44vh; --ink-test-width:100% }
   body.ink-work.ink-left-hand #mainApp .stage-scroll { left:0; right:0 }
   #penPane, body.ink-work.ink-left-hand #penPane { inset:var(--ink-test-height) 0 0; border:0; border-top:1px solid var(--border) }
+  .ink-hand-btn { display:none!important }
   .ink-tools button { font-size:12px; padding:6px 8px }
+}
+@media (orientation:landscape) and (max-height:480px) {
+  #penPane { padding:6px; gap:5px }
+  .ink-tools { gap:4px }
+  .ink-tools button { padding:4px 7px; font-size:11.5px }
+  .ink-guide { display:none }
 }
 @media(max-width:470px) {
   #penPane { padding:6px; gap:5px }

@@ -62,43 +62,280 @@ function solutionTopics(text, known) {
   return topicNames([...matchTopics(evidence), ...known.filter(name=>evidence.includes(name))]);
 }
 
-const conceptXP = { seen:3, direct:2, used:5 };
+const conceptXP = { seen:2, directRight:3, directWrong:2, used:5, usedWrong:3, offlineWork:1 };
 
-function knowledgeXP(item) {
-  return item.s * conceptXP.seen + item.f * conceptXP.used + (item.direct || 0) * conceptXP.direct;
+// Memorization / humanities / vocab subjects award +2 XP on encounter;
+// STEM / calculation subjects (Math, Physics, Control, CS, etc.) require actual answering/derivation (0 seen XP).
+const STEM_DECK_RE = /数学|高数|线代|线性代数|概率论|微积分|物理|力学|电磁|光学|电路|模电|数电|信号与系统|自控|自动控制|控制原理|控制工程|数据结构|算法|计组|计算机组成|操作系统|计网|408|编程|代码|化学|有机化学|无机化学|物理化学|材料力学|理论力学|流体力学|工程热力学|机械|通信原理|编译原理|离散数学|运筹学|统计学|计量经济|数一|数二|数三/i;
+const HUMANITIES_DECK_RE = /政治|马原|毛中特|毛概|史纲|思修|肖秀荣|腿姐|历史|近代史|世界史|地理|语文|文学|哲学|法学|法考|民法|刑法|宪法|行政法|医学|中医|解剖|药理|病理|生理|护理|教育学|心理学|管理学|经济学|市场营销|新闻|传播|公考|申论|常识|英语|日语|德语|法语|俄语|韩语|词|背诵|简答|概念/i;
+
+function deckAwardsSeenXp(deckMeta, deckData) {
+  if (deckMeta?.type === 'vocab' || deckMeta?.quiz === false) return true;
+  const id = String(deckMeta?.id || deckData?.id || '').toLowerCase();
+  const rawId = String(deckMeta?.id || deckData?.id || '');
+  if (typeof state !== 'undefined' && state?.deckSeenXpMap && typeof state.deckSeenXpMap[rawId] === 'boolean') {
+    return state.deckSeenXpMap[rawId];
+  }
+  if (typeof deckData?.seenXp === 'boolean') return deckData.seenXp;
+  if (id === 'politics') return true;
+  if (id === 'math1' || id === 'control816') return false;
+  const title = String(deckMeta?.label || deckData?.name || '');
+  if (STEM_DECK_RE.test(title)) return false;
+  if (HUMANITIES_DECK_RE.test(title)) return true;
+  const qs = Array.isArray(deckData?.questions) ? deckData.questions : [];
+  if (qs.length) {
+    const mathLike = qs.filter(q => /\$[^$]+\$|\\(?:frac|int|lim|sum|sqrt|partial|matrix)/i.test(String(q.stem || '') + String(q.explanation || ''))).length;
+    if (mathLike / qs.length >= 0.25) return false;
+  }
+  return true;
 }
 
-// The first submission decides direct credit. A later explanation can
-// replace a small bonus with full method credit, never stack both.
+function refreshDeckSeenXpSetting() {
+  const row = document.getElementById('rowDeckSeenXp');
+  const sel = document.getElementById('selDeckSeenXp');
+  const hint = document.getElementById('lblDeckSeenXpHint');
+  if (!row || !sel) return;
+  const vocab = typeof isVocabSubject === 'function' && isVocabSubject();
+  row.style.display = vocab ? 'none' : '';
+  if (vocab) return;
+  const sid = state.subject;
+  const data = typeof DATA_CACHE !== 'undefined' ? DATA_CACHE[sid] : null;
+  const meta = typeof getAllSubjects === 'function' ? getAllSubjects().find(x => x.id === sid) : { id: sid, quiz: true };
+  const isMem = deckAwardsSeenXp(meta, data);
+  sel.value = isMem ? 'memorize' : 'stem';
+  if (hint) {
+    const src = (state?.deckSeenXpMap && typeof state.deckSeenXpMap[sid] === 'boolean')
+      ? '已手动设定'
+      : (typeof data?.seenXp === 'boolean' ? '导入时已设定' : '系统自动判定');
+    hint.textContent = `${src} · ${isMem ? '遇见 +2 XP' : '仅作答计分'}`;
+  }
+}
+
+function changeDeckSeenXp(mode) {
+  const sid = state.subject;
+  const isMem = mode === 'memorize';
+  if (!state.deckSeenXpMap || typeof state.deckSeenXpMap !== 'object') state.deckSeenXpMap = {};
+  state.deckSeenXpMap[sid] = isMem;
+  const custom = Array.isArray(state.customDecks) ? state.customDecks.find(d => d.id === sid) : null;
+  if (custom) custom.seenXp = isMem;
+  if (typeof DATA_CACHE !== 'undefined' && DATA_CACHE[sid]) DATA_CACHE[sid].seenXp = isMem;
+  saveState();
+  refreshDeckSeenXpSetting();
+  if (typeof renderWall === 'function' && document.getElementById('recordsModal')?.classList.contains('open') && typeof records !== 'undefined' && records?.wall) {
+    renderRecords();
+  }
+  if (typeof showKeyToast === 'function') {
+    showKeyToast(isMem ? '已设为「文科 / 背诵类」（遇见 +2 XP）' : '已设为「理工 / 实练类」（仅作答计分）', 'ok');
+  }
+}
+
+function knowledgeXP(item) {
+  const sXp = typeof item.seenXp === 'number' ? item.seenXp : (item.s * conceptXP.seen);
+  return sXp
+    + item.f * conceptXP.used
+    + (item.fWrong || 0) * conceptXP.usedWrong
+    + (item.directRight || 0) * conceptXP.directRight
+    + (item.directWrong || 0) * conceptXP.directWrong
+    + (item.offWork || 0) * conceptXP.offlineWork;
+}
+
+// High-rank mastery gates:
+// First 3 tiers (初识/拾光/进阶) are pure XP for smooth early momentum.
+// Top 3 tiers (精通/卓越/星耀) require XP + cross-day retention + AI-verified complete application (+ recent accuracy).
+const CONCEPT_HIGH_GATES = {
+  3: { xp: 56,  days: 2, complete: 1, acc: 0    }, // 精通
+  4: { xp: 112, days: 4, complete: 2, acc: 0.75 }, // 卓越
+  5: { xp: 200, days: 7, complete: 3, acc: 0.85 }, // 星耀
+};
+const VOCAB_HIGH_GATES = {
+  3: { xp: 56,  days: 2, stage: 2 }, // 精通
+  4: { xp: 112, days: 4, stage: 3 }, // 卓越
+  5: { xp: 200, days: 7, stage: 4 }, // 星耀
+};
+
+function evaluateMasteryRank(item, ranks) {
+  const xp = Number(item.xp) || 0;
+  let level = 0;
+  // Ranks 0, 1, 2: pure XP
+  for (let i = 1; i <= 2 && i < ranks.length; i++) {
+    if (xp >= ranks[i][0]) level = i;
+  }
+  const buildChecks = (targetLv) => {
+    const reqXp = ranks[targetLv][0];
+    if (item.concept) {
+      const g = CONCEPT_HIGH_GATES[targetLv];
+      const days = item.daysCount || 0;
+      const comp = item.complete || 0;
+      const graded = item.recentGraded || 0;
+      const acc = item.recentAcc || 0;
+      const checks = [
+        { ok: xp >= reqXp, text: `经验 ${xp}/${reqXp} XP` },
+        { ok: days >= g.days, text: `跨天练习 ${days}/${g.days} 天` },
+        { ok: comp >= g.complete, text: `完整充分运用 ${comp}/${g.complete} 次` },
+      ];
+      if (g.acc > 0) {
+        const pct = Math.round(g.acc * 100);
+        const curPct = graded ? Math.round(acc * 100) : 0;
+        checks.push({ ok: graded > 0 && acc >= g.acc, text: `近5次正确率 ${graded ? curPct + '%' : '待作答'}/${pct}%` });
+      }
+      return checks;
+    } else {
+      const g = VOCAB_HIGH_GATES[targetLv];
+      const days = item.daysCount || 0;
+      const stg = item.rec?.stage || 0;
+      const checks = [
+        { ok: xp >= reqXp, text: `经验 ${xp}/${reqXp} XP` },
+        { ok: days >= g.days, text: `跨天遇见 ${days}/${g.days} 天` },
+      ];
+      if (targetLv === 3) {
+        checks[1] = { ok: days >= g.days || stg >= g.stage, text: `跨天 ≥${g.days} 天或记忆 Lv.${g.stage}` };
+      } else {
+        checks.push({ ok: stg >= g.stage, text: `记忆稳固 Lv.${stg}/Lv.${g.stage}` });
+      }
+      return checks;
+    }
+  };
+
+  if (level === 2) {
+    for (let lv = 3; lv < ranks.length; lv++) {
+      const checks = buildChecks(lv);
+      if (checks.every(c => c.ok)) level = lv;
+      else break;
+    }
+  }
+  const nextLv = level + 1 < ranks.length ? level + 1 : -1;
+  const gateChecks = (nextLv >= 3) ? buildChecks(nextLv) : [];
+  const xpMetWaitingGate = nextLv >= 3 && xp >= ranks[nextLv][0] && gateChecks.some(c => !c.ok);
+  return { level, nextLv, gateChecks, xpMetWaitingGate };
+}
+
+// Direct answering gives the exact same XP regardless of AI (+3 right / +2 wrong).
+// Offline thought (>=8 chars) or whiteboard writing adds +1; AI mode upgrades to +5/+3 method credit + completeUsed.
 function scoreTopicEntry(entry) {
-  const seen=topicNames(entry.topics);
-  const used=topicNames(entry.used);
-  const direct=entry.directCorrect ? seen.filter(t=>!used.includes(t)) : [];
-  return {seen, used, direct};
+  const seen = topicNames(entry.topics);
+  const used = topicNames(entry.used);
+  const targets = seen.length ? seen : used;
+  const isRight = entry.correct === true || (entry.correct === undefined && entry.directCorrect === true);
+  const isWrong = entry.correct === false;
+  if (entry.offlineMode) {
+    return {
+      seen, used,
+      directRight: isRight ? targets : [],
+      directWrong: isWrong ? targets : [],
+      offWork: entry.offlineWork ? targets : [],
+      aiUsed: [], complete: [], offlineMode: true
+    };
+  }
+  const hasAiUsed = used.length > 0;
+  const directRight = (!hasAiUsed && isRight) ? seen : [];
+  const directWrong = (!hasAiUsed && isWrong) ? seen : [];
+  const complete = topicNames([
+    ...(entry.completeUsed || []),
+    ...(entry.typedComplete || []),
+    ...(entry.inkComplete || []),
+  ]).filter(t => used.includes(t));
+  return {
+    seen, used,
+    directRight, directWrong, offWork: [],
+    aiUsed: hasAiUsed ? used : [],
+    complete, offlineMode: false
+  };
 }
 
 function topicXpAmount(entry) {
   if (!entry) return 0;
-  const { used, direct } = scoreTopicEntry(entry);
-  return direct.length * conceptXP.direct + used.length * conceptXP.used;
+  const s = scoreTopicEntry(entry);
+  if (s.offlineMode) {
+    return s.directRight.length * conceptXP.directRight
+      + s.directWrong.length * conceptXP.directWrong
+      + s.offWork.length * conceptXP.offlineWork;
+  }
+  const perUsed = entry.correct === false ? conceptXP.usedWrong : conceptXP.used;
+  return s.directRight.length * conceptXP.directRight
+    + s.directWrong.length * conceptXP.directWrong
+    + s.aiUsed.length * perUsed;
+}
+
+function topicRewardLabel(entry) {
+  const xp = topicXpAmount(entry);
+  if (!entry) return '+' + xp + ' 经验';
+  const s = scoreTopicEntry(entry);
+  const count = s.offlineMode
+    ? (s.directRight.length || s.directWrong.length || s.offWork.length || s.seen.length || s.used.length)
+    : (s.aiUsed.length || s.directRight.length || s.directWrong.length || s.seen.length);
+  return count > 0 ? `${count}个知识点 · +${xp} 经验` : `+${xp} 经验`;
+}
+
+function shouldShowTopicXp(entry) {
+  if (!entry) return false;
+  if (typeof quizAnswered !== 'undefined' && quizAnswered) return true;
+  if (window.scanInk?.active && window.scanInk.answeredIds?.has(String(entry.uid))) return true;
+  return false;
 }
 
 function refreshTopicReward(entry) {
   const pill = document.getElementById('topicRewardXp');
   const xp = topicXpAmount(entry);
   if (pill) {
-    pill.textContent = '+' + xp + ' XP';
+    pill.textContent = topicRewardLabel(entry);
     pill.classList.toggle('earned', xp > 0);
-    pill.hidden = !(quizAnswered || entry.inkUsed?.length);
+    pill.hidden = !shouldShowTopicXp(entry);
   }
 }
 
 let solutionDraft;
-function conceptEntry(q, prog) {
-  const date = getTodayDateStr(), key = date + '/' + q.id;
+
+function resolveConceptAttemptKey(q, prog) {
+  const date = getTodayDateStr(), base = date + '/' + q.id;
   if (!prog.concepts) prog.concepts = {};
+  // Keep the exact bound key when re-rendering the active attempt OR reviewing an earlier attempt via quizTrail
+  if (solutionDraft && solutionDraft.question === q && solutionDraft.key && prog.concepts[solutionDraft.key]) {
+    return solutionDraft.key;
+  }
+  // In scanInk paper review, swiping back to a question already answered in THIS paper session shows that completed attempt
+  if (window.scanInk?.active && window.scanInk.answeredIds?.has(String(q.id))) {
+    let lastCompleted = '';
+    for (let k = 1; k < 1000; k++) {
+      const cand = k === 1 ? base : (base + '#' + k);
+      const ex = prog.concepts[cand];
+      if (!ex) break;
+      if (typeof ex.correct === 'boolean') lastCompleted = cand;
+    }
+    if (lastCompleted) return lastCompleted;
+  }
+  // Fresh attempt / retry (回炉重刷): find the first unanswered slot, or allocate #2/#3... if prior attempts are already answered
+  for (let k = 1; k < 1000; k++) {
+    const cand = k === 1 ? base : (base + '#' + k);
+    const existing = prog.concepts[cand];
+    if (!existing) return cand;
+    if (typeof existing.correct !== 'boolean') return cand;
+  }
+  return base + '#' + Date.now();
+}
+
+function findActiveConceptKey(prog, qid) {
+  const date = getTodayDateStr(), base = date + '/' + qid;
+  if (!prog?.concepts) return base;
+  let lastKey = base;
+  for (let k = 1; k < 1000; k++) {
+    const cand = k === 1 ? base : (base + '#' + k);
+    if (!prog.concepts[cand]) break;
+    lastKey = cand;
+    if (typeof prog.concepts[cand].correct !== 'boolean') return cand;
+  }
+  return lastKey;
+}
+
+function conceptEntry(q, prog) {
+  const date = getTodayDateStr();
+  if (!prog.concepts) prog.concepts = {};
+  const key = resolveConceptAttemptKey(q, prog);
   if (!prog.concepts[key]) {
-    prog.concepts[key] = { date, uid:String(q.id), topics:questionTopics(q), used:[], text:'', updatedAt:Date.now() };
+    const m = /#(\d+)$/.exec(key);
+    prog.concepts[key] = {
+      date, uid:String(q.id), attempt: m ? Number(m[1]) : 1,
+      topics:questionTopics(q), used:[], text:'', updatedAt:Date.now()
+    };
     saveState();
   }
   const entry = prog.concepts[key];
@@ -114,13 +351,18 @@ function conceptEntry(q, prog) {
 function solutionPanel(q, prog) {
   const entry = conceptEntry(q, prog), draft = solutionDraft;
   const xp = topicXpAmount(entry);
-  const showXp = !!(quizAnswered || entry.inkUsed?.length || entry.used?.length);
+  const showXp = shouldShowTopicXp(entry);
+  const hasAI = typeof activeModel !== 'undefined' && !!activeModel;
   const hasSaved = !!(entry.used?.length || (entry.text && entry.text.trim()));
-  const statusText = quizAnswered
-    ? (hasSaved ? '已自动记录思路，修改后自动更新 XP' : '补充思路或知识点后自动更新 XP')
-    : '选答后自动识别计入 XP，回翻可修改；答错也计分';
+  const statusText = hasAI
+    ? (quizAnswered
+        ? (hasSaved ? '已自动记录思路，修改后自动更新 XP' : '补充思路或知识点后自动更新 XP')
+        : '已连接 AI：选答后自动精准评审思路与完整运用，答错也计分')
+    : (quizAnswered
+        ? '离线模式：直答对 +3 / 错 +2，写思路(≥8字)或手写再 +1（连 AI 更精准）'
+        : '离线模式：直答对 +3 / 错 +2，写思路(≥8字)或手写再 +1');
   return `<details class="solution-panel" ${draft.open ? 'open' : ''} ontoggle="if(this.isConnected && solutionDraft) solutionDraft.open=this.open">
-    <summary><span class="sol-sum-left">${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看 / 修改知识点' : '可选 · 支持打字或语音输入'}</small></span><span class="sol-xp-pill ${xp > 0 ? 'earned' : ''}" id="topicRewardXp" ${showXp ? '' : 'hidden'}>+${xp} XP</span></summary>
+    <summary><span class="sol-sum-left">${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看 / 修改知识点' : '可选 · 支持打字或语音输入'}</small></span><span class="sol-xp-pill ${xp > 0 ? 'earned' : ''}" id="topicRewardXp" ${showXp ? '' : 'hidden'}>${topicRewardLabel(entry)}</span></summary>
     ${revealed ? `<label>题目涉及的知识点<input id="seenTopics" value="${esc(entry.topics.join('、'))}" onchange="correctSeenTopics(this.value)"></label>` : ''}
     <textarea id="solutionText" rows="3" placeholder="写下或语音输入推导思路，如：用洛必达法则，分子分母分别求导…" oninput="editSolution(this.value)">${esc(draft.text)}</textarea>
     <label>已使用的知识点 · 选答后自动识别，可随时修改（用顿号分隔）
@@ -163,7 +405,15 @@ function updateUsedTopics(value, manual = false) {
 function editSolution(text) {
   const entry = state.quizProg[state.subject].concepts[solutionDraft.key];
   solutionDraft.text = text;
-  if (entry) entry.text = text;
+  if (entry) {
+    entry.text = text;
+    if (entry.offlineMode) {
+      const hasInkNow = typeof hasActiveInkForQuestion === 'function' && hasActiveInkForQuestion(state.subject, solutionDraft.question?.id);
+      entry.offlineWork = text.trim().length >= 8 || hasInkNow;
+      refreshTopicReward(entry);
+      saveState();
+    }
+  }
   const localMatched = solutionTopics(text, entry.topics);
   const value = topicNames([...localMatched, ...(entry.inkUsed || [])]).join('、');
   const inp = document.getElementById('usedTopics');
@@ -174,7 +424,9 @@ function editSolution(text) {
 
 function commitTopicUse(sid, qid, correct) {
   const prog = state.quizProg[sid];
-  const key = getTodayDateStr() + '/' + qid;
+  const key = (solutionDraft && solutionDraft.question?.id === qid && solutionDraft.key && prog?.concepts?.[solutionDraft.key])
+    ? solutionDraft.key
+    : findActiveConceptKey(prog, qid);
   const entry = prog?.concepts?.[key];
   if (!entry) return;
   const draft = (solutionDraft && solutionDraft.question?.id === qid && solutionDraft.key === key) ? solutionDraft : null;
@@ -191,19 +443,41 @@ function commitTopicUse(sid, qid, correct) {
     entry.used = topicNames([...(entry.typedUsed || entry.used || []), ...(entry.inkUsed || [])]);
   }
   const hasInkNow = typeof hasActiveInkForQuestion === 'function' && hasActiveInkForQuestion(sid, qid);
-  if (typeof correct === 'boolean' && entry.directCorrect === undefined) {
-    // A journal row from an earlier version is already an attempt.
-    const prior = prog.journal?.[key];
-    entry.directCorrect = correct && (!prior || prior.deleted === true) &&
-      !String(entry.text || '').trim() && entry.used.length === 0 && !hasInkNow;
+  const hasAI = typeof activeModel !== 'undefined' && !!activeModel;
+  const textToAnalyze = String(entry.text || '').trim();
+  if (typeof correct === 'boolean') {
+    entry.correct = correct;
+    if (window.scanInk?.active && window.scanInk.answeredIds) window.scanInk.answeredIds.add(String(qid));
+    if (hasAI) {
+      entry.offlineMode = false;
+      if (entry.directCorrect === undefined) {
+        const prior = prog.journal?.[key];
+        entry.directCorrect = correct && (!prior || prior.deleted === true) &&
+          !textToAnalyze && entry.used.length === 0 && !hasInkNow;
+      }
+    } else {
+      // Offline basic scoring: right +2, wrong +1, plus +1 if typed >=8 chars OR wrote on whiteboard
+      entry.offlineMode = true;
+      entry.offlineWork = textToAnalyze.length >= 8 || hasInkNow;
+    }
+  } else if (!hasAI && entry.offlineMode) {
+    entry.offlineWork = textToAnalyze.length >= 8 || hasInkNow;
   }
   entry.updatedAt = Date.now();
   refreshTopicReward(entry);
 
-  // Seamless background auto-recognition on answer submit (Text/Voice + Handwriting across all devices!)
-  const textToAnalyze = String(entry.text || '').trim();
-  if (textToAnalyze.length >= 2 && qObj && typeof activeModel !== 'undefined' && activeModel) {
-    autoAnalyzeSolutionBg(sid, qObj, key, textToAnalyze);
+  // Automatic derivation & completeUsed evaluation strictly requires a bound AI API.
+  if (textToAnalyze.length >= 2 && qObj) {
+    if (hasAI) {
+      autoAnalyzeSolutionBg(sid, qObj, key, textToAnalyze);
+    } else {
+      const msg = document.getElementById('solutionMessage');
+      if (msg) {
+        msg.textContent = textToAnalyze.length >= 8
+          ? '离线模式：思路已达 8 字（+1 XP 书写加成已生效），连 AI 识别更精准'
+          : '离线模式：输入满 8 字可享书写 +1 XP，连接 AI 识别更精准';
+      }
+    }
   }
   if (hasInkNow && qObj && typeof autoRecognizeInkOnAnswer === 'function') {
     autoRecognizeInkOnAnswer(sid, qObj, key);
@@ -219,7 +493,7 @@ async function autoAnalyzeSolutionBg(sid, q, key, text) {
   entry._aiTextDone = text;
   try {
     const result = await personalModel(
-      '只提取学习者实际写出或使用的方法。即使算错也保留，不要根据标准答案猜测。有同义词时优先使用候选知识点名称。返回 JSON 对象 {"used":["方法名"]}。',
+      '提取学习者实际写出或使用的方法（即使算错也保留，不要根据标准答案猜测），并严格判断哪些知识点在推导中得到了「完整且充分的运用」（不只是顺口提名字，而是真正写出了关键步骤或公式应用）。有同义词时优先使用候选知识点名称。返回 JSON 对象 {"used":["方法名"],"completeUsed":["完整充分运用的方法名"]}。',
       { 题干: q.stem, 解题过程: text, 候选: questionTopics(q) },
       config
     );
@@ -229,15 +503,24 @@ async function autoAnalyzeSolutionBg(sid, q, key, text) {
     if (targetEntry.manualEditedAt && targetEntry.manualEditedAt > startedAt) return;
     const aiUsed = topicNames(result.used);
     if (!aiUsed.length) return;
+    const aiComplete = Array.isArray(result?.completeUsed)
+      ? topicNames(result.completeUsed).filter(t => aiUsed.includes(t))
+      : [];
     const prevSet = new Set(targetEntry.used || []);
+    targetEntry.offlineMode = false;
     targetEntry.typedUsed = topicNames([...(targetEntry.typedUsed || []), ...aiUsed]);
     targetEntry.used = topicNames([...targetEntry.typedUsed, ...(targetEntry.inkUsed || [])]);
+    if (aiComplete.length) {
+      targetEntry.typedComplete = topicNames([...(targetEntry.typedComplete || []), ...aiComplete]);
+      targetEntry.completeUsed = topicNames([...targetEntry.typedComplete, ...(targetEntry.inkComplete || [])]);
+    }
     if (targetEntry.used.length > 0) targetEntry.directCorrect = false;
     targetEntry.updatedAt = Date.now();
     saveState();
 
     const added = targetEntry.used.filter(t => !prevSet.has(t));
     const viewingSame = state.subject === sid && solutionDraft?.key === key && queue?.[0]?.id === q.id;
+    const compTag = aiComplete.length ? ` · 完整运用 ${aiComplete.length} 项` : '';
     if (viewingSame) {
       const mergedStr = targetEntry.used.join('、');
       if (!solutionDraft.manualDirty) {
@@ -247,9 +530,9 @@ async function autoAnalyzeSolutionBg(sid, q, key, text) {
       }
       refreshTopicReward(targetEntry);
       const msg = document.getElementById('solutionMessage');
-      if (msg) msg.textContent = '✨ AI 已自动识别思路并计入 +' + topicXpAmount(targetEntry) + ' XP，可修改';
+      if (msg) msg.textContent = `✨ AI 已自动识别思路 (+${topicXpAmount(targetEntry)} XP${compTag})，可修改`;
     } else if (added.length && typeof showKeyToast === 'function') {
-      showKeyToast(`✨ 已自动识别上题思路：${added.join('、')} (+${topicXpAmount(targetEntry)} XP)`, 'ok');
+      showKeyToast(`✨ 已识别上题思路：${added.join('、')} (+${topicXpAmount(targetEntry)} XP${compTag})`, 'ok');
     }
   } catch (e) {
     // Silent fallback: local keyword recognition already succeeded offline
@@ -266,18 +549,242 @@ async function analyzeSolution(button) {
     const config = await requireAI();
     if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
     confirmModel(config,'这道题的题干、候选知识点与解题过程');
-    const result = await personalModel('只提取学习者实际写出或使用的方法。即使算错也保留，不要根据标准答案猜测。返回 JSON 对象 {"used":["方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)},config);
+    const result = await personalModel('提取学习者实际写出或使用的方法（即使算错也保留，不要根据标准答案猜测），并严格判断哪些知识点在推导中得到了「完整且充分的运用」（不只是顺口提名字，而是真正写出了关键步骤或公式应用）。返回 JSON 对象 {"used":["方法名"],"completeUsed":["完整充分运用的方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)},config);
     if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
     if (!Array.isArray(result.used)) throw new Error('模型需要返回 used 数组');
-    const value = topicNames(result.used).join('、');
+    const usedList = topicNames(result.used);
+    const compList = Array.isArray(result.completeUsed) ? topicNames(result.completeUsed).filter(t => usedList.includes(t)) : [];
+    const entry = state.quizProg?.[state.subject]?.concepts?.[draft.key];
+    if (entry) {
+      entry.offlineMode = false;
+      if (compList.length) {
+        entry.typedComplete = topicNames([...(entry.typedComplete || []), ...compList]);
+        entry.completeUsed = topicNames([...entry.typedComplete, ...(entry.inkComplete || [])]);
+      }
+    }
+    const value = usedList.join('、');
     document.getElementById('usedTopics').value=value;
     updateUsedTopics(value, true);
-    message.textContent = '✓ 分析完成，已自动计入 XP，可手动修正';
+    message.textContent = compList.length ? `✓ 分析完成（完整运用：${compList.join('、')}），已计入 XP` : '✓ 分析完成，已自动计入 XP，可手动修正';
   } catch(e) { message.textContent=e.message; }
   finally { button.disabled=false; }
 }
 
-// Combine by topic across questions and, for the all-decks wall, across papers.
+function ensureConceptVaultEntry(name) {
+  const title = String(name || '').trim();
+  if (!title || typeof state === 'undefined') return null;
+  if (!state.conceptVault || typeof state.conceptVault !== 'object') state.conceptVault = {};
+  if (!state.conceptVault[title] || typeof state.conceptVault[title] !== 'object') {
+    state.conceptVault[title] = {
+      title,
+      decks: [],
+      archivedByDeck: {},
+      customCard: null,
+      updatedAt: Date.now()
+    };
+  }
+  const v = state.conceptVault[title];
+  if (!Array.isArray(v.decks)) v.decks = [];
+  if (!v.archivedByDeck || typeof v.archivedByDeck !== 'object') v.archivedByDeck = {};
+  return v;
+}
+
+function registerDeckConceptsToVault(deck) {
+  if (!deck || !Array.isArray(deck.questions)) return;
+  const label = String(deck.name || deck.label || deck.id || '').trim();
+  const seenTopics = new Set();
+  for (const q of deck.questions) {
+    for (const name of questionTopics(q)) seenTopics.add(name);
+  }
+  if (deck.conceptCards && typeof deck.conceptCards === 'object') {
+    for (const name of Object.keys(deck.conceptCards)) seenTopics.add(name);
+  }
+  for (const name of seenTopics) {
+    const v = ensureConceptVaultEntry(name);
+    if (!v) continue;
+    if (label && !v.decks.includes(label)) v.decks.push(label);
+    if (deck.conceptCards?.[name]) v.customCard = deck.conceptCards[name];
+    v.updatedAt = Date.now();
+  }
+}
+
+function archiveDeckToKnowledgeVault(id, deckObj) {
+  if (!id || typeof state === 'undefined') return;
+  const label = String(deckObj?.name || deckObj?.label || id).trim();
+  // 1) Quiz / Book deck -> archive every recognized concept + all earned XP into state.conceptVault
+  const qProg = state.quizProg?.[id];
+  if (deckObj?.questions || qProg) {
+    const tempMap = new Map();
+    const deckMeta = { id, label, quiz: true, p: qProg || {} };
+    if (deckObj?.questions) {
+      collectKnowledge(tempMap, deckMeta, deckObj);
+    } else if (qProg?.concepts) {
+      // Fallback if deck questions aren't loaded: preserve every concept entry directly from progress
+      const awardsSeen = deckAwardsSeenXp(deckMeta, { id, name: label, questions: [] });
+      for (const e of Object.values(qProg.concepts)) {
+        const isUnansweredRetry = Number(e.attempt) > 1 && typeof e.correct !== 'boolean' && !e.used?.length && !e.directCorrect;
+        if (isUnansweredRetry) continue;
+        const { seen, used, directRight, directWrong, offWork, aiUsed, complete } = scoreTopicEntry(e);
+        const isWrong = e.correct === false;
+        const hasGrade = typeof e.correct === 'boolean' || typeof e.ok === 'boolean';
+        const gradeVal = typeof e.correct === 'boolean' ? e.correct : (typeof e.ok === 'boolean' ? e.ok : null);
+        for (const name of new Set([...seen, ...used])) {
+          if (!tempMap.has(name)) {
+            tempMap.set(name, {
+              title: name, decks: new Set([label]), deckIds: new Set([id]), archivedDecks: new Set(),
+              sources: new Set(), examples: [], srsList: [], days: new Set(), outcomes: [],
+              s: 0, seenXp: 0, f: 0, fWrong: 0, directRight: 0, directWrong: 0, offWork: 0, complete: 0, last: '', d: deckMeta, concept: true
+            });
+          }
+          const item = tempMap.get(name);
+          if (seen.includes(name)) { item.s++; if (awardsSeen) item.seenXp += conceptXP.seen; }
+          if (directRight.includes(name)) item.directRight++;
+          if (directWrong.includes(name)) item.directWrong++;
+          if (offWork.includes(name)) item.offWork++;
+          if (aiUsed.includes(name)) { if (isWrong) item.fWrong++; else item.f++; }
+          if (complete.includes(name)) item.complete++;
+          if (e.date) item.days.add(e.date);
+          if (hasGrade && gradeVal !== null) item.outcomes.push({ t: e.updatedAt || e.at || 0, ok: !!gradeVal });
+          if (e.date > item.last) item.last = e.date;
+        }
+      }
+    }
+    if (deckObj?.conceptCards && typeof deckObj.conceptCards === 'object') {
+      for (const [name, card] of Object.entries(deckObj.conceptCards)) {
+        const v = ensureConceptVaultEntry(name);
+        if (v) {
+          v.customCard = card;
+          if (label && !v.decks.includes(label)) v.decks.push(label);
+          v.updatedAt = Date.now();
+        }
+        if (typeof aiConceptCardCache !== 'undefined' && aiConceptCardCache instanceof Map && !aiConceptCardCache.has(name)) {
+          aiConceptCardCache.set(name, card);
+        }
+      }
+      if (typeof saveAiConceptCards === 'function') saveAiConceptCards();
+    }
+    for (const item of tempMap.values()) {
+      const v = ensureConceptVaultEntry(item.title);
+      if (!v) continue;
+      if (label && !v.decks.includes(label)) v.decks.push(label);
+      if (item.customCard) v.customCard = item.customCard;
+      v.archivedByDeck[id] = {
+        label,
+        s: item.s || 0,
+        seenXp: item.seenXp || 0,
+        f: item.f || 0,
+        fWrong: item.fWrong || 0,
+        directRight: item.directRight || 0,
+        directWrong: item.directWrong || 0,
+        offWork: item.offWork || 0,
+        complete: item.complete || 0,
+        days: [...item.days].sort(),
+        outcomes: item.outcomes.slice().sort((a, b) => a.t - b.t).slice(-10),
+        last: item.last || '',
+        sources: [...item.sources].slice(-8),
+        archivedAt: Date.now()
+      };
+      v.updatedAt = Date.now();
+    }
+    return;
+  }
+
+  // 2) Vocab deck -> archive every studied word (s > 0 || f > 0 || srs) into state.vocabVault
+  const vProg = state.vocabProg?.[id];
+  if (deckObj?.vocab && vProg) {
+    if (!state.vocabVault || typeof state.vocabVault !== 'object') state.vocabVault = {};
+    const seen = {}, filled = {}, daysByUid = {};
+    for (const [expKey, xp] of Object.entries(vProg.exposure || {})) {
+      const dMatch = String(expKey).match(/(\d{4}-\d{2}-\d{2})/);
+      const dayTag = dMatch ? dMatch[1] : (xp.updatedAt ? new Date(xp.updatedAt).toISOString().slice(0, 10) : expKey);
+      for (const [uid, count] of Object.entries(xp.seen || {})) {
+        seen[uid] = (seen[uid] || 0) + count;
+        if (!daysByUid[uid]) daysByUid[uid] = new Set();
+        daysByUid[uid].add(dayTag);
+      }
+      for (const [uid, count] of Object.entries(xp.filled || {})) {
+        filled[uid] = (filled[uid] || 0) + count;
+        if (!daysByUid[uid]) daysByUid[uid] = new Set();
+        daysByUid[uid].add(dayTag);
+      }
+    }
+    for (const x of deckObj.vocab) {
+      const uid = 'v_' + x.r;
+      const s = seen[uid] || 0, f = filled[uid] || 0;
+      const rec = vProg.srs?.[uid];
+      if (!s && !f && !rec?.firstDay) continue;
+      const wKey = String(x.w || '').trim().toLowerCase();
+      if (!wKey) continue;
+      if (!state.vocabVault[wKey] || typeof state.vocabVault[wKey] !== 'object') {
+        state.vocabVault[wKey] = { w: x.w, m: x.m || '', decks: [], archivedByDeck: {}, updatedAt: Date.now() };
+      }
+      const v = state.vocabVault[wKey];
+      if (!v.m && x.m) v.m = x.m;
+      if (!Array.isArray(v.decks)) v.decks = [];
+      if (label && !v.decks.includes(label)) v.decks.push(label);
+      if (!v.archivedByDeck || typeof v.archivedByDeck !== 'object') v.archivedByDeck = {};
+      v.archivedByDeck[id] = {
+        label,
+        s,
+        f,
+        days: daysByUid[uid] ? [...daysByUid[uid]].sort() : [],
+        rec: rec ? { ...rec } : null,
+        archivedAt: Date.now()
+      };
+      v.updatedAt = Date.now();
+    }
+  }
+}
+
+function seedConceptsFromVault(map, activeDeckIds) {
+  if (typeof state === 'undefined' || !state?.conceptVault || typeof state.conceptVault !== 'object') return;
+  for (const [rawKey, v] of Object.entries(state.conceptVault)) {
+    if (!v || typeof v !== 'object') continue;
+    const name = String(v.title || rawKey).trim();
+    if (!name) continue;
+    if (!map.has(name)) {
+      map.set(name, {
+        title: name, decks: new Set(), deckIds: new Set(), archivedDecks: new Set(),
+        sources: new Set(), examples: [], srsList: [], days: new Set(), outcomes: [],
+        s: 0, seenXp: 0, f: 0, fWrong: 0, directRight: 0, directWrong: 0, offWork: 0, complete: 0,
+        last: '', d: null, concept: true, customCard: v.customCard || null
+      });
+    }
+    const item = map.get(name);
+    if (!item.customCard && v.customCard) item.customCard = v.customCard;
+    for (const [deckId, snap] of Object.entries(v.archivedByDeck || {})) {
+      if (!snap || (activeDeckIds && activeDeckIds.has(deckId))) continue;
+      item.s += Number(snap.s) || 0;
+      item.seenXp += Number(snap.seenXp) || 0;
+      item.f += Number(snap.f) || 0;
+      item.fWrong += Number(snap.fWrong) || 0;
+      item.directRight += Number(snap.directRight) || 0;
+      item.directWrong += Number(snap.directWrong) || 0;
+      item.offWork += Number(snap.offWork) || 0;
+      item.complete += Number(snap.complete) || 0;
+      for (const day of (snap.days || [])) if (day) item.days.add(day);
+      for (const oc of (snap.outcomes || [])) if (oc) item.outcomes.push(oc);
+      if (snap.last && (!item.last || snap.last > item.last)) item.last = snap.last;
+      for (const src of (snap.sources || [])) if (src) item.sources.add(src);
+      if (snap.label) item.archivedDecks.add(snap.label);
+    }
+    // If concept was registered from a deck that is no longer installed (even with 0 XP), remember its historical deck label
+    if (!item.archivedDecks.size && Array.isArray(v.decks)) {
+      for (const lbl of v.decks) if (lbl) item.archivedDecks.add(lbl);
+    }
+  }
+}
+
+function finalizeKnowledgeMap(map) {
+  for (const item of map.values()) {
+    item.daysCount = item.days.size;
+    const recent = item.outcomes.slice().sort((a, b) => a.t - b.t).slice(-5);
+    item.recentGraded = recent.length;
+    item.recentAcc = recent.length ? recent.filter(x => x.ok).length / recent.length : 0;
+  }
+}
+
+// Combine by topic across questions and across all decks (unified personal mastery).
 function collectKnowledge(map, d, data) {
   const byId = new Map(data.questions.map(q=>[String(q.id),q]));
   const entries = {...d.p?.concepts};
@@ -286,10 +793,19 @@ function collectKnowledge(map, d, data) {
     const q = byId.get(String(old.uid));
     if (q) entries[key] = { ...old, topics:questionTopics(q), used:[] };
   }
+  const awardsSeen = deckAwardsSeenXp(d, data);
   function topic(name) {
-    if (!map.has(name)) map.set(name,{title:name, decks:new Set(), sources:new Set(), examples:[], srsList:[], s:0,f:0,direct:0,last:'',d,concept:true});
+    if (!map.has(name)) map.set(name,{
+      title:name, decks:new Set(), deckIds:new Set(), archivedDecks:new Set(), sources:new Set(), examples:[], srsList:[],
+      days:new Set(), outcomes:[], s:0, seenXp:0, f:0, fWrong:0, directRight:0, directWrong:0, offWork:0, complete:0, last:'', d, concept:true
+    });
     const item = map.get(name);
+    if (!item.deckIds) item.deckIds = new Set();
+    if (!item.archivedDecks) item.archivedDecks = new Set();
     item.decks.add(d.label);
+    item.deckIds.add(d.id);
+    if (!item.d) item.d = d;
+    if (!item.customCard && data?.conceptCards?.[name]) item.customCard = data.conceptCards[name];
     return item;
   }
   const curDay = getCurrentPlanDayNum(d.p?.plan || d.p);
@@ -304,23 +820,40 @@ function collectKnowledge(map, d, data) {
   for (const e of Object.values(entries)) {
     const q = byId.get(String(e.uid));
     if (!q) continue;
-    const {seen,used,direct}=scoreTopicEntry(e);
+    const isUnansweredRetry = Number(e.attempt) > 1 && typeof e.correct !== 'boolean' && !e.used?.length && !e.directCorrect;
+    if (isUnansweredRetry) continue;
+    const {seen,used,directRight,directWrong,offWork,aiUsed,complete}=scoreTopicEntry(e);
+    const isWrong = e.correct === false;
+    const hasGrade = typeof e.correct === 'boolean' || typeof e.ok === 'boolean';
+    const gradeVal = typeof e.correct === 'boolean' ? e.correct : (typeof e.ok === 'boolean' ? e.ok : null);
     for (const name of new Set([...seen, ...used])) {
       const item = topic(name);
       if (!item.examples.length) item.examples.push({q,label:d.label});
-      if (seen.includes(name)) item.s++;
-      if (used.includes(name)) item.f++;
-      if (direct.includes(name)) item.direct++;
+      if (seen.includes(name)) {
+        item.s++;
+        if (awardsSeen) item.seenXp += conceptXP.seen;
+      }
+      if (directRight.includes(name)) item.directRight++;
+      if (directWrong.includes(name)) item.directWrong++;
+      if (offWork.includes(name)) item.offWork++;
+      if (aiUsed.includes(name)) {
+        if (isWrong) item.fWrong++;
+        else item.f++;
+      }
+      if (complete.includes(name)) item.complete++;
+      if (e.date) item.days.add(e.date);
+      if (hasGrade && gradeVal !== null) item.outcomes.push({ t: e.updatedAt || e.at || 0, ok: !!gradeVal });
       if (e.date > item.last) item.last = e.date;
       item.sources.add(d.label+' · '+q.set+' 第'+q.qnum+'题');
     }
   }
+  finalizeKnowledgeMap(map);
 }
 
 
 function renderStudyFlashcard(q, prog) {
   return `<div class="card lesson-card">
-    <div class="card-top"><span class="badge new">${esc(q.lessonType || "知识卡")} · ${esc(q.set)}</span><span class="badge">剩余 ${queue.length} 张</span></div>
+    <div class="card-top quiz-card-top"><span class="badge new">${esc(q.lessonType || "知识卡")} · ${esc(q.set)}</span><span class="badge quiz-rem-badge">剩余 ${queue.length} 张</span></div>
     <div class="lesson-face" role="button" tabindex="0" aria-expanded="${revealed}"
       onclick="revealed=!revealed;playSfx('flip');renderCurrentSubject()"
       onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();this.click()}">

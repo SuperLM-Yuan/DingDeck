@@ -66,6 +66,7 @@ function getUsageTenureStats() {
 function changeRecords(field, value) {
   if (value == null || value === '') return;
   records[field] = value;
+  if (field === 'wall' && !value && records.sid === '__archived__') records.sid = '*';
   records.limit = 24;
   records.focus = -1;
   records.search = '';
@@ -80,19 +81,33 @@ function moveRecordDate(step) {
   changeRecords('date', [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-'));
 }
 
+function hasArchivedVaultItems(activeDeckIds) {
+  if (typeof state === 'undefined') return false;
+  for (const v of Object.values(state.conceptVault || {})) {
+    if (v && Object.keys(v.archivedByDeck || {}).some(did => !activeDeckIds.has(did))) return true;
+  }
+  for (const v of Object.values(state.vocabVault || {})) {
+    if (v && Object.keys(v.archivedByDeck || {}).some(did => !activeDeckIds.has(did))) return true;
+  }
+  return false;
+}
+
 function renderRecords() {
   stopWallDemo?.();
   const r = records, el = document.getElementById('recordsContent');
   const decks = recordDecks();
+  const activeDeckIds = new Set(decks.map(d => d.id));
+  const showArchivedOpt = r.wall && (r.sid === '__archived__' || hasArchivedVaultItems(activeDeckIds));
   const range = decks.filter(d => r.sid === '*' || d.id === r.sid);
   el.innerHTML = `<div class="record-controls">
     <div class="seg"><button class="${!r.wall?'active':''}" onclick="changeRecords('wall',false)">学习记录</button><button class="${r.wall?'active':''}" onclick="changeRecords('wall',true)">成就墙</button></div>
     <select aria-label="选择词库或题库" onchange="changeRecords('sid',this.value)">
-      <option value="*">全部词库与题库</option>
+      <option value="*" ${r.sid==='*'?'selected':''}>全部词库与题库</option>
+      ${showArchivedOpt ? `<option value="__archived__" ${r.sid==='__archived__'?'selected':''}>📦 已归档知识点（原库已删）</option>` : ''}
       ${decks.map(d=>`<option value="${esc(d.id)}" ${r.sid===d.id?'selected':''}>${esc(d.label)}</option>`).join('')}
     </select></div><div id="recordBody"></div>`;
   el.scrollTop = 0;
-  if (r.wall) { loadWall(range); return; }
+  if (r.wall) { loadWall(decks); return; }
   const length = {day:10,month:7,year:4}[r.period];
   const prefix = r.date.slice(0,length), dayView = r.period === 'day';
   const deck = range[0], plan = deck?.p?.plan;
@@ -213,51 +228,170 @@ function rankMark(level) {
   </svg>`;
 }
 
-async function loadWall(range) {
+async function loadWall(allDecks) {
   const r = records, body = document.getElementById('recordBody');
   body.innerHTML = '<p class="record-note">正在整理成就…</p>';
-  const items = [], concepts = new Map();
+  const items = [], concepts = new Map(), vocabMap = new Map();
   let failed = 0;
-  for (const d of range) {
-    if (!body.isConnected) return;
-    try {
-      const data = await loadSubjectData(d.id), seen = {}, filled = {};
-      if (d.quiz) {
+  const activeDeckIds = new Set(allDecks.map(d => d.id));
+  const selectedDeck = (r.sid === '*' || r.sid === '__archived__') ? null : allDecks.find(d => d.id === r.sid);
+  const needConcepts = r.sid === '*' || r.sid === '__archived__' || Boolean(selectedDeck?.quiz);
+  const needVocab = r.sid === '*' || r.sid === '__archived__' || Boolean(selectedDeck && !selectedDeck.quiz);
+
+  // 1) Deck-independent Concept Mastery: aggregate global XP across ALL quiz decks + archived conceptVault,
+  //    then use the subject dropdown purely as a filter!
+  if (needConcepts) {
+    if (typeof seedConceptsFromVault === 'function') seedConceptsFromVault(concepts, activeDeckIds);
+    for (const d of allDecks.filter(x => x.quiz)) {
+      if (!body.isConnected) return;
+      try {
+        const data = await loadSubjectData(d.id);
         collectKnowledge(concepts, d, data);
-        continue;
+      } catch { failed++; }
+    }
+    if (!body.isConnected) return;
+    if (typeof finalizeKnowledgeMap === 'function') finalizeKnowledgeMap(concepts);
+    for (const item of concepts.values()) {
+      if (r.sid === '__archived__' && item.deckIds.size > 0) continue;
+      if (selectedDeck?.quiz && !item.deckIds.has(selectedDeck.id)) continue;
+      item.xp = knowledgeXP(item);
+      const ev = typeof evaluateMasteryRank === 'function' ? evaluateMasteryRank(item, masteryRanks) : { level: masteryRanks.filter(([min]) => min <= item.xp).length - 1, gateChecks: [], xpMetWaitingGate: false };
+      item.level = ev.level;
+      item.gateChecks = ev.gateChecks;
+      item.nextLv = ev.nextLv;
+      item.xpMetWaitingGate = ev.xpMetWaitingGate;
+      item.detail = item.sources.size
+        ? '涉及 ' + item.sources.size + ' 道题' + (item.last ? '，最近记录于 ' + item.last : '')
+        : (item.deckIds.size === 0 ? '原题库已删除 · 知识点与经验已永久保留' : '尚无学习记录');
+      items.push(item);
+    }
+  }
+
+  // 2) Deck-independent Vocab Mastery: combine word XP across vocab decks + archived vocabVault, filter by r.sid
+  if (needVocab) {
+    for (const [wKey, v] of Object.entries(state.vocabVault || {})) {
+      if (!v || typeof v !== 'object') continue;
+      const entry = {
+        title: v.w || wKey, detail: v.m || '', s: 0, f: 0,
+        days: new Set(), rec: null, d: null, uid: 'vault_' + wKey,
+        decks: new Set(), deckIds: new Set(), archivedDecks: new Set(), concept: false
+      };
+      for (const [did, snap] of Object.entries(v.archivedByDeck || {})) {
+        if (!snap || activeDeckIds.has(did)) continue;
+        entry.s += Number(snap.s) || 0;
+        entry.f += Number(snap.f) || 0;
+        for (const day of (snap.days || [])) if (day) entry.days.add(day);
+        if (snap.rec && (!entry.rec || (snap.rec.stage || 0) > (entry.rec.stage || 0) || (snap.rec.updatedAt || 0) > (entry.rec.updatedAt || 0))) {
+          entry.rec = snap.rec;
+        }
+        if (snap.label) entry.archivedDecks.add(snap.label);
       }
-      for (const xp of Object.values(d.p?.exposure || {})) {
-        for (const [uid, count] of Object.entries(xp.seen)) seen[uid] = (seen[uid] || 0) + count;
-        for (const [uid, count] of Object.entries(xp.filled)) filled[uid] = (filled[uid] || 0) + count;
-      }
-      for (const x of data.vocab) {
-        const uid = 'v_' + x.r;
-        const title = x.w;
-        const s = seen[uid] || 0, f = filled[uid] || 0;
-        const xp = 3*s + 5*f, level = masteryRanks.filter(([min]) => min<=xp).length - 1;
-        const rec = d.p?.srs?.[uid];
-        items.push({ title, detail: x.m || x.stem, s, f, xp, level, rec, d, uid });
-      }
-    } catch { failed++; }
+      if (entry.s > 0 || entry.f > 0 || entry.rec?.firstDay) vocabMap.set(wKey, entry);
+    }
+    for (const d of allDecks.filter(x => !x.quiz)) {
+      if (!body.isConnected) return;
+      try {
+        const data = await loadSubjectData(d.id), seen = {}, filled = {}, daysByUid = {};
+        for (const [expKey, xp] of Object.entries(d.p?.exposure || {})) {
+          const dMatch = String(expKey).match(/(\d{4}-\d{2}-\d{2})/);
+          const dayTag = dMatch ? dMatch[1] : (xp.updatedAt ? new Date(xp.updatedAt).toISOString().slice(0, 10) : expKey);
+          for (const [uid, count] of Object.entries(xp.seen || {})) {
+            seen[uid] = (seen[uid] || 0) + count;
+            if (!daysByUid[uid]) daysByUid[uid] = new Set();
+            daysByUid[uid].add(dayTag);
+          }
+          for (const [uid, count] of Object.entries(xp.filled || {})) {
+            filled[uid] = (filled[uid] || 0) + count;
+            if (!daysByUid[uid]) daysByUid[uid] = new Set();
+            daysByUid[uid].add(dayTag);
+          }
+        }
+        for (const x of data.vocab) {
+          const uid = 'v_' + x.r;
+          const title = x.w;
+          const wKey = String(title || '').trim().toLowerCase();
+          if (!wKey) continue;
+          const s = seen[uid] || 0, f = filled[uid] || 0;
+          const rec = d.p?.srs?.[uid];
+          let it = vocabMap.get(wKey);
+          if (!it) {
+            it = {
+              title, detail: x.m || x.stem || '', s: 0, f: 0,
+              days: new Set(), rec: null, d, uid,
+              decks: new Set(), deckIds: new Set(), archivedDecks: new Set(), concept: false
+            };
+            vocabMap.set(wKey, it);
+          }
+          it.s += s;
+          it.f += f;
+          if (!it.detail && (x.m || x.stem)) it.detail = x.m || x.stem;
+          if (daysByUid[uid]) for (const day of daysByUid[uid]) it.days.add(day);
+          if (rec && (!it.rec || (rec.stage || 0) > (it.rec.stage || 0) || (rec.updatedAt || 0) > (it.rec.updatedAt || 0))) {
+            it.rec = rec;
+            it.d = d;
+            it.uid = uid;
+          } else if (!it.d || (selectedDeck && d.id === selectedDeck.id)) {
+            it.d = d;
+            it.uid = uid;
+          }
+          it.decks.add(d.label);
+          it.deckIds.add(d.id);
+        }
+      } catch { failed++; }
+    }
+    if (!body.isConnected) return;
+    for (const itemObj of vocabMap.values()) {
+      if (r.sid === '__archived__' && itemObj.deckIds.size > 0) continue;
+      if (selectedDeck && !selectedDeck.quiz && !itemObj.deckIds.has(selectedDeck.id)) continue;
+      itemObj.xp = 2 * itemObj.s + 5 * itemObj.f;
+      itemObj.daysCount = itemObj.days.size || (itemObj.rec?.firstDay ? 1 : 0);
+      const ev = typeof evaluateMasteryRank === 'function' ? evaluateMasteryRank(itemObj, masteryRanks) : { level: masteryRanks.filter(([min]) => min <= itemObj.xp).length - 1, gateChecks: [], xpMetWaitingGate: false };
+      itemObj.level = ev.level;
+      itemObj.gateChecks = ev.gateChecks;
+      itemObj.nextLv = ev.nextLv;
+      itemObj.xpMetWaitingGate = ev.xpMetWaitingGate;
+      items.push(itemObj);
+    }
   }
   if (!body.isConnected) return;
-  for (const item of concepts.values()) {
-    item.xp = knowledgeXP(item);
-    item.level = masteryRanks.filter(([min]) => min <= item.xp).length - 1;
-    item.detail = item.sources.size ? '涉及 ' + item.sources.size + ' 道题，最近记录于 ' + item.last : '尚无学习记录';
-    items.push(item);
-  }
   r.items = items.sort((a,b)=>b.xp-a.xp || (b.rec?.updatedAt||0)-(a.rec?.updatedAt||0));
   body.innerHTML = `<div class="rank-strip">${masteryRanks.map(([v,name],i)=>`<div>${rankMark(i)}<b>${name}</b><small>${v} XP</small></div>`).join('')}</div>
-    <p class="record-note">遇见 +3 XP · 使用 +5 XP。选择题当日首次直答正确，每个考点 +2 XP，答错不加。写出的方法答错也计分，同一题同一考点当天只取较高的作答奖励。${failed?'有 '+failed+' 个库未能加载。':''}</p>
-    <input id="wallSearch" type="search" placeholder="搜索单词、释义或知识点" aria-label="搜索成就" oninput="records.search=this.value.trim().toLowerCase();records.focus=-1;records.limit=24;renderWall()">
+    ${failed ? `<p class="record-note">有 ${failed} 个库未能加载。</p>` : ''}
+    <div class="wall-search-row">
+      <input id="wallSearch" type="search" placeholder="搜索单词、释义或知识点" aria-label="搜索成就" oninput="records.search=this.value.trim().toLowerCase();records.focus=-1;records.limit=24;renderWall()">
+      <button type="button" class="wall-help-btn" id="wallHelpBtn" aria-expanded="false" aria-controls="wallRulePop" title="经验与晋升规则" aria-label="查看经验与晋升规则" onclick="toggleWallRuleHelp(this)">?</button>
+    </div>
+    <div id="wallRulePop" class="wall-rule-pop" hidden>
+      <div class="wall-rule-hd"><b>经验获取与六阶晋升规则</b><button type="button" class="wall-rule-close" aria-label="收起" onclick="toggleWallRuleHelp(document.getElementById('wallHelpBtn'),false)">✕</button></div>
+      <ul class="wall-rule-list">
+        <li><b>独立个人知识库</b>：知识点与经验归属于你本人、不与题库绑定；上方科目仅做筛选。删除旧题库后知识点与经验永久保留，未来新导入含同名知识点的题库可继续累加。</li>
+        <li><b>遇见 +2 XP</b>：英语（每次刷词 / 阅读卷）与文科背诵类题库累加；数学、物理、自控等理工科需作答才计分。</li>
+        <li><b>直答计分</b>：答对 <b>+3 XP</b> / 答错 <b>+2 XP</b>（无论是否连接 AI 均一致）。</li>
+        <li><b>写思路 / 白板手写</b>：未连 AI 时思路 ≥8 字或白板写字再 <b>+1 XP</b>；连接 AI 后精准评审（答对 <b>+5</b> / 答错用对思路 <b>+3</b>）并认证高阶「完整充分运用」。</li>
+        <li><b>六阶晋升</b>：前 3 阶（初识→进阶）纯看经验；高 3 阶（精通→星耀）经验照常累加，达标跨天复习、完整运用 / 记忆等级与正确率后自动晋升。</li>
+      </ul>
+      <div class="wall-rule-foot">✨ 接入 AI 后经验获取更精准。</div>
+    </div>
     <div id="wallGrid"></div>`;
   renderWall();
+}
+
+function toggleWallRuleHelp(btn, force) {
+  const pop = document.getElementById('wallRulePop');
+  if (!pop) return;
+  const open = typeof force === 'boolean' ? force : pop.hidden;
+  pop.hidden = !open;
+  if (btn) {
+    btn.classList.toggle('active', open);
+    btn.setAttribute('aria-expanded', String(open));
+    if (!open && typeof btn.blur === 'function') btn.blur();
+  }
 }
 
 function recallPlot(item) {
   const rec = item.rec;
   if (!rec?.firstDay) return '<p>首次学习后显示记忆曲线</p>';
+  if (!item.d?.p) return '<p>原词库已删除 · 经验与记忆等级已永久保留</p>';
   const age = Math.max(0,getCurrentPlanDayNum(item.d.p.plan || item.d.p)-rec.lastDay);
   const interval = Math.max(1, rec.dueDay-rec.lastDay);
   const horizon = Math.max(age,interval*2), px = t=>19+213*t/horizon;
@@ -311,7 +445,7 @@ function wallSrsBadge(x) {
     curDay = rec.curDay;
   } else if (x.rec?.firstDay) {
     rec = x.rec;
-    curDay = getCurrentPlanDayNum(x.d?.p?.plan || x.d?.p);
+    curDay = x.d?.p ? getCurrentPlanDayNum(x.d.p.plan || x.d.p) : (rec.lastDay || 1);
   }
   if (!rec) return '';
   const stg = Math.max(1, rec.stage || 1);
@@ -321,14 +455,32 @@ function wallSrsBadge(x) {
 }
 
 function wallDetail(x) {
-  const [min,name,color] = masteryRanks[x.level], next = masteryRanks[x.level+1]?.[0];
+  const [min,name,color] = masteryRanks[x.level], next = masteryRanks[x.level+1]?.[0], nextName = masteryRanks[x.level+1]?.[1];
   const srsBadge = wallSrsBadge(x);
-  return `<div class="mastery-body"><div class="wall-deck-row"><small>${esc(x.concept ? [...x.decks].join(' · ') : x.d.label)}</small>${srsBadge}</div>
+  const usedXp = x.concept ? (x.f * conceptXP.used + (x.fWrong || 0) * conceptXP.usedWrong) : 0;
+  const directXp = x.concept ? ((x.directRight || 0) * conceptXP.directRight + (x.directWrong || 0) * conceptXP.directWrong) : 0;
+  const offWorkXp = x.concept ? ((x.offWork || 0) * conceptXP.offlineWork) : 0;
+  const hasAI = typeof activeModel !== 'undefined' && !!activeModel;
+  const needAICompleteTip = x.concept && !hasAI && x.gateChecks?.some(c => !c.ok && c.text.includes('完整充分运用'));
+  const gateHtml = (x.gateChecks && x.gateChecks.length && nextName) ? `
+    <div class="rank-gate-box ${x.xpMetWaitingGate ? 'waiting' : ''}">
+      <div class="rank-gate-hd">${x.xpMetWaitingGate ? `🔒 经验已达标，完成以下实战条件即升「${esc(nextName)}」` : `🎯 晋升「${esc(nextName)}」达成条件`}</div>
+      <div class="rank-gate-list">${x.gateChecks.map(c => `<span class="rank-gate-pill ${c.ok ? 'ok' : ''}">${c.ok ? '✓' : '○'} ${esc(c.text)}</span>`).join('')}</div>
+      ${needAICompleteTip ? `<div class="rank-gate-ai-tip">💡 「完整充分运用」需连接 AI 自动评审手写/推导过程 <button type="button" class="rank-gate-ai-btn" onclick="event.stopPropagation();openAISetup()">去绑定 API →</button></div>` : ''}
+    </div>` : '';
+  const pct = next ? Math.min(100, Math.max(0, 100 * (x.xp - min) / (next - min))) : 100;
+  const activeLabels = x.decks?.size ? [...x.decks].join(' · ') : (x.d?.label || '');
+  const archLabels = x.archivedDecks?.size ? [...x.archivedDecks].filter(l => !x.decks?.has(l)).join('、') : '';
+  const deckHeader = activeLabels
+    ? (archLabels ? `${activeLabels} · 含已删库保留经验（${archLabels}）` : activeLabels)
+    : (archLabels ? `📦 原库已删除（${archLabels}）· 经验永久保留` : '📦 已归档知识库 · 经验永久保留');
+  return `<div class="mastery-body"><div class="wall-deck-row"><small>${esc(deckHeader)}</small>${srsBadge}</div>
     ${x.concept ? conceptDemoHtml(x) : ''}
     <p>${esc(x.detail)}</p>
-    ${x.concept ? `<small class="topic-breakdown">遇见 +${x.s*conceptXP.seen}　直答 +${x.direct*conceptXP.direct}　使用 +${x.f*conceptXP.used} XP</small>` : ''}
+    ${x.concept ? `<small class="topic-breakdown">${x.seenXp > 0 ? `遇见 +${x.seenXp}` : '理工科实练计分'}${directXp ? `　直答 +${directXp}` : ''}${offWorkXp ? `　离线思路 +${offWorkXp}` : ''}${usedXp ? `　AI运用 +${usedXp}` : ''} XP${x.fWrong ? `（含答错思路 ${x.fWrong} 次）` : ''}</small>` : ''}
     <div class="record-heading" style="color:${color}">${name}<small>${x.xp}${next?' / '+next:''} XP</small></div>
-    <div class="bar"><div class="bar-fill" style="background:${color};width:${next?100*(x.xp-min)/(next-min):100}%"></div></div>
+    <div class="bar"><div class="bar-fill" style="background:${color};width:${pct}%"></div></div>
+    ${gateHtml}
     ${x.concept ? `<div class="concept-sources">${[...x.sources].slice(-5).map(source=>'<small>'+esc(source)+'</small>').join('')}</div>` : recallPlot(x)}</div>`;
 }
 
@@ -347,7 +499,7 @@ function toggleWallItem(index) {
       if (!detail.firstElementChild) {
         const item = records.visible[i];
         detail.innerHTML = wallDetail(item);
-        if (item.d.quiz && !item.concept) renderKatexIn(detail);
+        if (item.d?.quiz && !item.concept) renderKatexIn(detail);
       }
     }
     row.classList.toggle(i % 2 ? 'right' : 'left', open);

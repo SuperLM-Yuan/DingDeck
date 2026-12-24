@@ -67,7 +67,26 @@ function updateAIEntries() {
     el.classList.toggle('active',!!activeModel);
   }
   for (const el of document.querySelectorAll('[data-ai-open]')) el.textContent=activeModel?'管理':'连接';
+  if (typeof syncMaterialActionButtons === 'function') syncMaterialActionButtons();
   if (typeof refreshLearningPathView === 'function') refreshLearningPathView();
+  // Live hot-refresh UI across open modals & current study stage (zero restart needed!)
+  try {
+    const recModal = document.getElementById('recordsModal');
+    if (recModal && recModal.classList.contains('open') && typeof records !== 'undefined' && records?.wall && typeof renderWall === 'function') {
+      renderWall();
+    }
+    const solMsg = document.getElementById('solutionMessage');
+    if (solMsg && typeof quizAnswered !== 'undefined') {
+      if (activeModel) {
+        solMsg.textContent = quizAnswered ? '已连接 AI：修改思路或点「AI 分析思路」即可精准更新 XP' : '已连接 AI：选答后自动精准评审思路与完整运用';
+      } else {
+        solMsg.textContent = quizAnswered ? '未连 AI：直答对 +3 / 错 +2，写思路(≥8字)或手写再 +1' : '离线模式：直答对 +3 / 错 +2，写思路(≥8字)或手写再 +1';
+      }
+    }
+    if (typeof ink !== 'undefined' && ink.key && typeof inkStatus === 'function') {
+      inkStatus(activeModel ? '已连接 AI：选答后自动识别笔迹并评审完整运用' : '离线模式：白板书写选答即享 +1 XP（连接 AI 开启笔迹识别与高阶认证）');
+    }
+  } catch {}
 }
 
 function setAIFeedback(text, ok = false) {
@@ -283,12 +302,13 @@ async function requireAI() {
 }
 
 async function clearPersonalModel() {
+  if (typeof aiProfileVersion === 'number') aiProfileVersion++;
   for (const request of modelCalls) request.abort();
   activeModel=null;
   closeAISetup();
   updateAIEntries();
   const removed=await rememberAI(null);
-  showKeyToast(removed?'已断开并清除本机密钥':'已断开，但清除本机密钥失败，请重试','');
+  showKeyToast(removed?'已立即断开 AI 并清除本机密钥':'已断开 AI，但清除本机密钥失败，请重试','');
 }
 
 

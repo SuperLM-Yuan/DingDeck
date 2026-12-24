@@ -35,11 +35,84 @@ function toggleInkHandQuick() {
   setInkHand(ink.hand === 'left' ? 'right' : 'left');
   if (ink.key) requestAnimationFrame(() => replayInk());
 }
+let inkSplitAnim = null;
+function finishInkSplitAnim() {
+  const a = inkSplitAnim;
+  if (!a) return;
+  inkSplitAnim = null;
+  try { a.anim.cancel(); } catch {}
+  const pane = inkEl('penPane');
+  if (pane) {
+    pane.style.width = '';
+    pane.style.height = '';
+    pane.style.left = '';
+    pane.style.right = '';
+    pane.style.bottom = '';
+  }
+  document.body.classList.remove('ink-split-anim');
+  ink.animatingSplit = false;
+  if (ink.key) replayInk();
+}
+
+function animateInkSplitRatio(mutateFn) {
+  const pane = inkEl('penPane');
+  if (!pane || pane.hidden || !document.body.classList.contains('ink-work')) {
+    mutateFn();
+    return;
+  }
+  finishInkSplitAnim();
+  const canAnim = typeof pane.animate === 'function'
+    && (typeof isZenMorphAnimEnabled !== 'function' || isZenMorphAnimEnabled())
+    && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!canAnim) {
+    mutateFn();
+    if (ink.key) requestAnimationFrame(() => replayInk());
+    return;
+  }
+  const r0 = pane.getBoundingClientRect();
+  document.body.classList.add('ink-split-anim');
+  ink.animatingSplit = true;
+  mutateFn();
+  const r1 = pane.getBoundingClientRect();
+  const vertical = (r0.top > 10 || r1.top > 10) && Math.abs(r0.width - r1.width) < 6;
+  const leftHand = !vertical && document.body.classList.contains('ink-left-hand');
+  const dx = leftHand ? (r0.right - r1.right) : (r0.left - r1.left);
+  const dy = r0.top - r1.top;
+  if (Math.abs(dx) < 2 && Math.abs(dy) < 2) {
+    document.body.classList.remove('ink-split-anim');
+    ink.animatingSplit = false;
+    return;
+  }
+  // Keep larger sheet geometry during GPU slide so zero empty seam appears and canvas never reallocates mid-flight!
+  if (vertical) {
+    pane.style.bottom = 'auto';
+    pane.style.height = Math.ceil(Math.max(r0.height, r1.height)) + 'px';
+  } else if (leftHand) {
+    pane.style.left = 'auto';
+    pane.style.width = Math.ceil(Math.max(r0.width, r1.width)) + 'px';
+  } else {
+    pane.style.right = 'auto';
+    pane.style.width = Math.ceil(Math.max(r0.width, r1.width)) + 'px';
+  }
+  const fromT = vertical ? `translate3d(0,${dy}px,0)` : `translate3d(${dx}px,0,0)`;
+  const anim = pane.animate(
+    [{ transform: fromT }, { transform: 'translate3d(0,0,0)' }],
+    { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
+  );
+  const tok = { anim };
+  inkSplitAnim = tok;
+  const done = () => { if (inkSplitAnim === tok) finishInkSplitAnim(); };
+  anim.onfinish = done;
+  anim.oncancel = done;
+}
+
 function toggleInkReviewPeek() {
   if (!document.body.classList.contains('ink-review-expand')) return;
-  const peeking = document.body.classList.toggle('ink-review-peek');
-  const btn = inkEl('inkExpandToggle');
-  if (btn) btn.textContent = peeking ? '⤡ 缩回草稿' : '⤢ 展开草稿';
+  animateInkSplitRatio(() => {
+    const peeking = document.body.classList.toggle('ink-review-peek');
+    const btn = inkEl('inkExpandToggle');
+    if (btn) btn.textContent = peeking ? '⤡ 缩回草稿' : '⤢ 展开草稿';
+  });
 }
 function setAutoPen(enabled) {
   ink.auto=enabled;ink.cooldown=false;
@@ -53,7 +126,13 @@ function currentInkKey() {
     return ui?.mode==='reading' && activeReadingPaper?.id && document.querySelector('#stage .cet-paper') ?
       state.subject+'/exam/'+activeReadingPaper.id : '';
   }
-  return queue[0] && document.querySelector('#stage .card-top') ? state.subject+'/question/'+queue[0].id : '';
+  if (!queue[0] || !document.querySelector('#stage .card-top')) return '';
+  const q = queue[0];
+  const base = state.subject + '/question/' + q.id;
+  const m = (typeof solutionDraft !== 'undefined' && solutionDraft?.question?.id === q.id && solutionDraft?.key)
+    ? /#(\d+)$/.exec(solutionDraft.key)
+    : null;
+  return m ? (base + '#' + m[1]) : base;
 }
 
 function inkDatabase() {
@@ -91,6 +170,24 @@ async function persistInk(changed=true) {
   }
 }
 
+async function persistInkRecognitionForKey(targetKey, recognition) {
+  if (!targetKey || !recognition) return;
+  try {
+    const db = await inkDatabase();
+    const tx = db.transaction('pages', 'readwrite');
+    const store = tx.objectStore('pages');
+    const existing = await new Promise((ok, fail) => {
+      const req = store.get(targetKey);
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => fail(req.error);
+    });
+    if (existing && Array.isArray(existing.lines) && existing.lines.length) {
+      store.put({ ...existing, recognition }, targetKey);
+    }
+    await new Promise((ok, fail) => { tx.oncomplete = ok; tx.onabort = tx.onerror = fail; });
+  } catch {}
+}
+
 function strokeSegment(ctx,from,to,erase) {
   ctx.strokeStyle=erase?'#fff':'#193c63';
   ctx.lineWidth=erase?37:2.1+3.2*to[2];
@@ -98,21 +195,22 @@ function strokeSegment(ctx,from,to,erase) {
   ctx.beginPath();ctx.moveTo(from[0],from[1]);ctx.lineTo(to[0]+.001,to[1]);ctx.stroke();
 }
 
-function inkBounds() {
+function inkBounds(lines = ink.lines) {
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-  for (const line of ink.lines) if(!line.erase) for(const [x,y] of line.points) {
+  for (const line of lines) if(!line.erase) for(const [x,y] of line.points) {
     x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
   }
   return Number.isFinite(x0) ? {x:x0-36,y:y0-36,w:x1-x0+72,h:y1-y0+72} : null;
 }
 
-function paintInk(canvas,view,active=false) {
+function paintInk(canvas,view,active=false,customLines=null) {
   const ctx=canvas.getContext('2d');
   ctx.setTransform(1,0,0,1,0,0);
   ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
   const {x,y,z}=view;
   ctx.setTransform(z,0,0,z,-x*z,-y*z);
-  const strokes=active && ink.stroke ? [...ink.lines,ink.stroke]:ink.lines;
+  const baseLines=customLines || ink.lines;
+  const strokes=active && ink.stroke && !customLines ? [...baseLines,ink.stroke]:baseLines;
   for (const {points,erase} of strokes) {
     for(let i=0;i<points.length;i++)strokeSegment(ctx,points[i-1]||points[i],points[i],erase);
   }
@@ -130,13 +228,13 @@ function replayInk() {
   inkEl('inkZoom').textContent=Math.round(ink.view.z*100)+'%';
 }
 
-function inkImage() {
-  const area=inkBounds();
+function inkImage(lines = ink.lines) {
+  const area=inkBounds(lines);
   if(!area)throw new Error('请先写下内容');
   const z=Math.min(2,2400/Math.max(area.w,area.h));
   const sheet=document.createElement('canvas');
   sheet.width=Math.ceil(area.w*z);sheet.height=Math.ceil(area.h*z);
-  paintInk(sheet,{x:area.x,y:area.y,z});
+  paintInk(sheet,{x:area.x,y:area.y,z},false,lines);
   return sheet.toDataURL('image/png');
 }
 
@@ -235,7 +333,7 @@ function attachInkHandlers(c) {
     clearTimeout(ink.wheelTimer);
     ink.wheelTimer=setTimeout(()=>persistInk(false),160);
   };
-  ink.observer=new ResizeObserver(redraw);
+  ink.observer=new ResizeObserver(() => { if (!ink.animatingSplit) redraw(); });
   ink.observer.observe(c);
   ink.resetGesture=()=>{drag=null;touches.clear();clearTimeout(ink.wheelTimer);};
 }
@@ -431,7 +529,7 @@ function openHandwriting(fromPen=false, fresh=false) {
   const closeLbl = window.scanInk?.active ? '退出手写' : '收起手写';
   pane.innerHTML=`<div class="ink-top"><b id="inkTitle">草稿纸</b><span id="inkStatus" role="status"></span>
     <button id="inkExpandToggle" class="pill-btn" type="button" onclick="toggleInkReviewPeek()">⤢ 展开草稿</button>
-    <button class="pill-btn" type="button" onclick="toggleInkHandQuick()" title="切换左右手布局">⇄ 换手</button>
+    <button class="pill-btn ink-hand-btn" type="button" onclick="toggleInkHandQuick()" title="切换左右手布局">⇄ 换手</button>
     <button class="pill-btn" type="button" onclick="closeHandwriting()">${closeLbl}</button></div>
     <div class="ink-tools">
       <button id="inkPen" onclick="penTool('pen')">书写</button><button id="inkEraser" onclick="penTool('erase')">橡皮</button>
@@ -451,6 +549,7 @@ function openHandwriting(fromPen=false, fresh=false) {
 }
 function closeHandwriting(animate=true) {
   if(!ink.key)return;
+  finishInkSplitAnim();
   finishInk();
   closeInkPrompt();
   ink.observer?.disconnect();
@@ -534,13 +633,19 @@ function showInkReceipt(text) {
   ink.receiptTimer=setTimeout(()=>{el.hidden=true;},3600);
 }
 
-function applyInkTopics(q, key, names, sid = state.subject, allowBackground = false) {
+function applyInkTopics(q, key, names, sid = state.subject, allowBackground = false, completeNames = null) {
   const p=state.quizProg[sid], entry=p?.concepts?.[key];
-  if(!entry || key!==getTodayDateStr()+'/'+q.id) return false;
+  const keyBase = getTodayDateStr() + '/' + q.id;
+  if(!entry || (key !== keyBase && !key.startsWith(keyBase + '#'))) return false;
   if(!allowBackground && (sid!==state.subject || q!==queue[0])) return false;
   entry.typedUsed=entry.typedUsed??entry.used??[];
   entry.inkUsed=topicNames(names);
   entry.used=topicNames([...entry.typedUsed,...entry.inkUsed]);
+  if (Array.isArray(completeNames)) {
+    entry.offlineMode = false;
+    entry.inkComplete = topicNames(completeNames).filter(t => entry.used.includes(t));
+    entry.completeUsed = topicNames([...(entry.typedComplete || []), ...entry.inkComplete]);
+  }
   if(entry.used.length>0) entry.directCorrect=false;
   entry.updatedAt=Date.now();
   saveState();
@@ -557,44 +662,61 @@ function applyInkTopics(q, key, names, sid = state.subject, allowBackground = fa
 }
 
 function hasActiveInkForQuestion(sid, qid) {
-  return Boolean(ink.key === sid + '/question/' + qid && ink.lines.some(s => !s.erase));
+  const base = sid + '/question/' + qid;
+  const m = (typeof solutionDraft !== 'undefined' && solutionDraft?.question?.id === qid && solutionDraft?.key)
+    ? /#(\d+)$/.exec(solutionDraft.key)
+    : null;
+  const targetKey = m ? (base + '#' + m[1]) : base;
+  return Boolean(ink.key === targetKey && ink.lines.some(s => !s.erase));
 }
 
 function autoRecognizeInkOnAnswer(sid, q, key) {
   if (!q || !hasActiveInkForQuestion(sid, q.id)) return;
   if (ink.busy || (ink.lastAutoKey === ink.key && ink.lastAutoRev === ink.revision)) return;
-  if (typeof activeModel === 'undefined' || !activeModel) return;
-  let img;
-  try { img = inkImage(); } catch { return; }
+  if (typeof activeModel === 'undefined' || !activeModel) {
+    if (document.body.classList.contains('ink-work')) inkStatus('离线模式：已计入白板书写 +1 XP（连接 AI 开启笔迹识别与高阶认证）');
+    return;
+  }
+  // Snapshot strokes synchronously (<0.1ms) and defer PNG encoding + AI call off the tap/flip frame so page turning stays crisp!
+  const linesSnap = ink.lines.map(s => ({ erase: !!s.erase, points: s.points }));
   const config = activeModel;
   const capKey = ink.key, capRev = ink.revision;
   ink.lastAutoKey = capKey;
   ink.lastAutoRev = capRev;
-  if (document.body.classList.contains('ink-work')) inkStatus('选答已提交，后台自动识别笔迹中…');
-  const prompt = '转写笔迹，只列手写中实际用过的方法，算错也要保留。看不清则返回空数组，不根据题干猜测。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"]}。';
-  (async () => {
+  if (document.body.classList.contains('ink-work')) inkStatus('已提交作答，AI 后台评审笔迹中（可直接翻页）…');
+  const prompt = '转写笔迹，列出手写中实际用过的方法（算错也要保留，看不清则返回空数组，不根据题干猜测），并严格判断哪些知识点在手写推导中得到了「完整且充分的运用」（真正写出关键公式或推导步骤，而不只是写了个名字）。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"],"completeUsed":["完整充分运用的知识点"]}。';
+  setTimeout(async () => {
     try {
+      const img = inkImage(linesSnap);
       const content = await personalModel(prompt, { 题干: q.stem, 候选: questionTopics(q) }, config, null, img);
       const text = String(content?.text || '');
       let used = Array.isArray(content?.used) ? topicNames(content.used) : [];
       if (!used.length && text.trim()) used = solutionTopics(text, questionTopics(q));
-      const applied = applyInkTopics(q, key, used, sid, true);
+      const completeUsed = Array.isArray(content?.completeUsed)
+        ? topicNames(content.completeUsed).filter(t => used.includes(t))
+        : [];
+      const applied = applyInkTopics(q, key, used, sid, true, completeUsed);
+      const recObj = { text, used, completeUsed, key };
       if (ink.key === capKey && ink.revision === capRev) {
-        ink.recognition = { text, used, key };
+        ink.recognition = recObj;
         persistInk(false);
         showInkEditor(false, q, key);
-        inkStatus(used.length ? '已自动识别并计入经验' : '未识别到方法，可手动补充');
+        inkStatus(used.length ? (completeUsed.length ? '已自动识别 · 完整运用 ' + completeUsed.length + ' 项' : '已自动识别并计入经验') : '未识别到方法，可手动补充');
+      } else {
+        // User already flipped to the next question! Patch previous page's IndexedDB record so flipping back shows full transcript + XP!
+        persistInkRecognitionForKey(capKey, recObj);
       }
       if (applied && used.length) {
         const entry = state.quizProg?.[sid]?.concepts?.[key];
         const xp = entry ? topicXpAmount(entry) : used.length * 5;
-        if (document.body.classList.contains('ink-work')) showInkReceipt(`✨ 笔迹已自动识别：${used.join('、')} (+${xp} XP)`);
-        else if (typeof showKeyToast === 'function') showKeyToast(`✍️ 笔迹已自动识别：${used.join('、')} (+${xp} XP)`, 'ok');
+        const cTag = completeUsed.length ? ` · 完整运用 ${completeUsed.length} 项` : '';
+        if (document.body.classList.contains('ink-work')) showInkReceipt(`✨ 上题笔迹已评审：${used.join('、')} (+${xp} XP${cTag})`);
+        else if (typeof showKeyToast === 'function') showKeyToast(`✍️ 笔迹已评审：${used.join('、')} (+${xp} XP${cTag})`, 'ok');
       }
     } catch (e) {
       if (ink.key === capKey && document.body.classList.contains('ink-work')) inkStatus('后台识别未完成，可手动点「识别笔迹」');
     }
-  })();
+  }, 40);
 }
 
 function showInkEditor(reading,q,key) {
@@ -626,7 +748,7 @@ async function recognizeHandwriting() {
   const seq=ink.pending, revision=ink.revision;
   const reading=isVocabSubject(), q=queue[0], key=solutionDraft?.key;
   const prompt=reading?'把手写英文转成文本，不猜测看不清的内容。返回 JSON 对象 {"text":"识别结果"}。':
-    '转写笔迹，只列手写中实际用过的方法，算错也要保留。看不清则返回空数组，不根据题干猜测。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"]}。';
+    '转写笔迹，列出手写中实际用过的方法（算错也要保留，看不清则返回空数组，不根据题干猜测），并严格判断哪些知识点在手写推导中得到了「完整且充分的运用」（真正写出关键步骤或公式应用，而不只是提名字）。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"],"completeUsed":["完整充分运用的知识点"]}。';
   const result=inkEl('inkRecognition');
   ink.busy=true;inkEl('inkAnalyze').disabled=true;
   try {
@@ -643,11 +765,14 @@ async function recognizeHandwriting() {
     const text=String(content?.text||'');
     let used=reading?[]:topicNames(content.used);
     if(!reading && !used.length && text.trim()) used=solutionTopics(text,questionTopics(q));
-    if(!reading && !applyInkTopics(q,key,used)) throw new Error('题目已切换，本次未计分');
-    ink.recognition={text,used,key};
+    const completeUsed = (!reading && Array.isArray(content?.completeUsed))
+      ? topicNames(content.completeUsed).filter(t => used.includes(t))
+      : [];
+    if(!reading && !applyInkTopics(q,key,used,state.subject,false,completeUsed)) throw new Error('题目已切换，本次未计分');
+    ink.recognition={text,used,completeUsed,key};
     persistInk(false);
     showInkEditor(reading,q,key);
-    showInkReceipt(reading?'转写完成':used.length?'已计入经验 · '+used.join('、'):'未识别到方法，可自行补充');
+    showInkReceipt(reading?'转写完成':used.length?`已计入经验 · ${used.join('、')}${completeUsed.length?'（完整运用 '+completeUsed.length+' 项）':''}`:'未识别到方法，可自行补充');
   } catch(err) {
     if(seq===ink.pending) {showInkReceipt(err.message);inkStatus('未完成识别');}
   } finally {

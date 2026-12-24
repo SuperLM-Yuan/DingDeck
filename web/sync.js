@@ -183,7 +183,7 @@ function mergeStudyFields(cur, inc) {
 /* Smart client-side monotonic merge (preserves local device prefs like volume/layout/dark!) */
 function applyRemoteStateSafely(remoteState) {
   if (!remoteState || typeof remoteState !== "object") return false;
-  const prevSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily, exams: state.examCountdowns });
+  const prevSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, cv: Object.keys(state.conceptVault || {}).length, vv: Object.keys(state.vocabVault || {}).length, daily: state.daily, exams: state.examCountdowns });
 
   // Preserve per-device UI prefs (dark, volume, volKey, layout, uiStyle, sfx)
   const localPrefs = {
@@ -284,6 +284,26 @@ function applyRemoteStateSafely(remoteState) {
     state.customDecks = Array.from(byId.values());
   }
 
+  // Merge deck-independent conceptVault & vocabVault monotonically by archivedByDeck
+  for (const vaultKey of ["conceptVault", "vocabVault"]) {
+    const incVault = remoteState[vaultKey];
+    if (!incVault || typeof incVault !== "object") continue;
+    if (!state[vaultKey] || typeof state[vaultKey] !== "object") state[vaultKey] = {};
+    for (const [k, rv] of Object.entries(incVault)) {
+      if (!rv || typeof rv !== "object") continue;
+      const lv = state[vaultKey][k];
+      if (!lv) {
+        state[vaultKey][k] = Object.assign({}, rv);
+      } else {
+        lv.decks = [...new Set([...(lv.decks || []), ...(rv.decks || [])])];
+        lv.archivedByDeck = Object.assign({}, rv.archivedByDeck || {}, lv.archivedByDeck || {});
+        if (vaultKey === "conceptVault" && !lv.customCard && rv.customCard) lv.customCard = rv.customCard;
+        if (vaultKey === "vocabVault" && !lv.m && rv.m) lv.m = rv.m;
+        lv.updatedAt = Math.max(Number(lv.updatedAt) || 0, Number(rv.updatedAt) || 0);
+      }
+    }
+  }
+
   const exams = readExamCountdowns(remoteState.examCountdowns);
   if (exams && exams.updatedAt > (state.examCountdowns?.updatedAt ?? -1)) {
     state.examCountdowns = exams;
@@ -298,7 +318,7 @@ function applyRemoteStateSafely(remoteState) {
     try { window.AndroidBridge.saveProgress(JSON.stringify(state)); } catch (e) {}
   }
 
-  const nextSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, daily: state.daily, exams: state.examCountdowns });
+  const nextSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, cv: Object.keys(state.conceptVault || {}).length, vv: Object.keys(state.vocabVault || {}).length, daily: state.daily, exams: state.examCountdowns });
   return prevSnap !== nextSnap;
 }
 

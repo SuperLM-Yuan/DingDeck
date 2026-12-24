@@ -491,7 +491,7 @@ function buildGuideSteps() {
         radius: 16,
         ico: "🏆",
         title: "点左上角头像 · 六阶成就墙",
-        desc: "点左上角 {o:「叮卡」头像} 随时打开战绩与成就墙：\n单词与考点按 XP 从 {p:初识 → 星耀} 六阶晋升！\n{g:遇见 +3 XP} · {b:直答 +2 XP} · {r:写出方法 +5 XP}，还能看遗忘曲线与使用天数。",
+        desc: "点左上角 {o:「叮卡」头像} 随时打开战绩与成就墙：\n单词与考点按 XP 从 {p:初识 → 星耀} 六阶晋升！\n{g:文科/词遇见 +2} · {b:直答对 +3 / 错 +2} · {r:写出方法 +5}，还能看遗忘曲线与使用天数。",
         actionTip: "👉 点击左上角 [叮卡头像:o]，查看六阶成就徽章",
         passText: "✓ 已打开成就墙！初识 → 星耀六阶熟练度实时成长",
         actions: ["click_target"],
@@ -788,7 +788,7 @@ function buildGuideSteps() {
       radius: 14,
       ico: "🏆",
       title: "点左上角头像 · 六阶成就墙",
-      desc: "轻点左上角 {o:「叮卡」头像} 打开战绩与成就墙：\n按 XP 从 {p:初识 → 星耀} 六阶晋升（{g:遇见+3} · {b:直答+2} · {r:写方法+5}），还能看遗忘曲线与使用天数！",
+      desc: "轻点左上角 {o:「叮卡」头像} 打开战绩与成就墙：\n按 XP 从 {p:初识 → 星耀} 六阶晋升（{g:文科/词遇见+2} · {b:直答+3} · {r:写方法+5}），还能看遗忘曲线与使用天数！",
       actionTip: "👉 轻点左上角 [叮卡头像:o]，查看六阶成就徽章",
       passText: "✓ 已打开成就墙！初识 → 星耀六阶熟练度实时成长",
       actions: ["click_target"],
@@ -986,7 +986,44 @@ function maybeStartFirstLaunchOnboarding(instant = false) {
   return true;
 }
 
+let _obMaskLastDims = "";
+function syncObMaskViewport(forceRebind = false) {
+  const vw = Math.max(window.innerWidth || 0, document.documentElement.clientWidth || 0);
+  const vh = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0);
+  if (!vw || !vh) return;
+  const key = vw + "x" + vh;
+  const changed = forceRebind || key !== _obMaskLastDims;
+  _obMaskLastDims = key;
+  const svg = document.getElementById("obMaskSvg");
+  if (svg) {
+    svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+    svg.setAttribute("width", String(vw));
+    svg.setAttribute("height", String(vh));
+  }
+  const mask = document.getElementById("obHoleMask");
+  if (mask) {
+    mask.setAttribute("x", "0");
+    mask.setAttribute("y", "0");
+    mask.setAttribute("width", String(vw));
+    mask.setAttribute("height", String(vh));
+  }
+  const bg = document.getElementById("obMaskBg");
+  if (bg) { bg.setAttribute("width", String(vw)); bg.setAttribute("height", String(vh)); }
+  const ov = document.getElementById("obMaskOverlay");
+  if (ov) {
+    ov.setAttribute("width", String(vw));
+    ov.setAttribute("height", String(vh));
+    if (changed) {
+      // Force Android WebView / Chromium to discard stale pre-rotation SVG mask bitmap!
+      ov.removeAttribute("mask");
+      void ov.getBoundingClientRect();
+      ov.setAttribute("mask", "url(#obHoleMask)");
+    }
+  }
+}
+
 function setSvgMaskHole(x, y, w, h, r) {
+  syncObMaskViewport(false);
   const hole = document.getElementById("obMaskHole");
   if (!hole) return;
   hole.setAttribute("x", x.toFixed(1));
@@ -1499,6 +1536,7 @@ function handleOnboardingViewportChange() {
       else if (obStepIdx >= newSteps.length) obStepIdx = Math.max(0, newSteps.length - 1);
     }
     obMaskHasInit = false;
+    syncObMaskViewport(true);
     const modeFlipped = (obLastDesktopMode !== null && obLastDesktopMode !== nowDesktop);
     obLastDesktopMode = nowDesktop;
     if (modeFlipped || !obActionPassed) {
@@ -1510,9 +1548,10 @@ function handleOnboardingViewportChange() {
     obResizeSettleTimer = setTimeout(() => {
       if (!obActive || obPreviewing) return;
       obMaskHasInit = false;
+      syncObMaskViewport(true);
       const cur = getOnboardingSteps()[obStepIdx];
       if (cur) positionSpotlightAndPopover(cur, true);
-    }, 240);
+    }, 260);
   }, 150);
 }
 

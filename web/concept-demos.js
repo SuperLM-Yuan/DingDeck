@@ -391,38 +391,444 @@ addLab('自回路','信号返回原节点','自回路增益 L',-.8,.8,.05,.3,L=>
   return diagram(svg,'y = 1 / (1−L) ≈ '+roundDemo(1/(1-L)),'回到同一节点的支路形成自回路。增益为负时，输出会小于输入。');
 });
 
-// Each three-step example can be scrubbed in either direction.
-const conceptStories=[
-  [/实践.*认识|认识.*实践|真理标准/, '田间试验', ['发现问题','形成判断','回到实践'],
-    ['同一块地，两次试种收成不同。先观察土壤和水分。','据观察提出假设，适量灌溉可能提高产量。','设对照组、比较结果。用实践检验判断，再修正方案。']],
-  [/物质与意识|人工智能与人类意识/, '从实地到蓝图', ['观察地形','绘制方案','组织施工'],
-    ['河宽、地质等客观条件制约桥梁设计。','设计者认识条件，比较跨度和材料，形成方案。','按方案施工，意识通过实践作用于客观世界。']],
-  [/矛盾的普遍性|具体问题具体分析/, '两地怎样节水', ['共同问题','不同条件','分别施策'],
-    ['两地都面临供水与需求之间的矛盾。','甲地农业灌溉占比高，乙地管网漏损明显。','甲地推广滴灌，乙地检修管网。处理同类问题需要分析具体条件。']],
-  [/劳动二重性|商品二因素|商品与非商品/, '一把椅子的两面', ['生产','用途','交换'],
-    ['木匠将木材加工成出售用的椅子。','具体劳动创造使用价值，椅子可以供人坐。','撇开劳动的具体形式，凝结在商品中的抽象劳动形成价值。']],
-  [/生产力与生产关系|新质生产力/, '协作方式的变化', ['生产工具','生产组织','调整关系'],
-    ['工厂引入自动化生产线，劳动者学习新的操作技能。','原有岗位分工与协作制度可能不能适应新工具。','调整协作和分配方式，观察它们对生产效率的反作用。']],
-  [/法治|法律的运行|依法治国/, '规则怎样落实', ['立法','执法','司法'],
-    ['立法机关依照程序制定规则。','行政机关在法定权限内执行规则。','司法机关依法处理争议。三个环节职能不同，守法贯穿日常生活。']],
-  [/软件质量|质量管理/, '一次故障复盘', ['定义要求','实际测量','改进验证'],
-    ['给出明确要求，例如启动耗时小于两秒。','在相同条件下多次测量并记录偏差。','改进后重复测试，同时核查原有功能是否仍正常。']],
-  [/剩余价值/, '把劳动日分成两段', ['劳动日','必要劳动','剩余劳动'],
-    ['假设劳动日为 8 小时。','若再生产劳动力价值所需时间为 4 小时，必要劳动占一半。','另 4 小时为剩余劳动时间，剩余价值率为 4/4 = 100%。']]
+// Structured humanities / politics concept cards (cognitive-science dual coding:
+// plain-language essence + directional box/arrow relation diagram + real-life example + exam trap + active-recall cloze).
+const HUMANITIES_CONCEPT_CARDS = [
+  {
+    re: /物质与意识|人工智能与人类意识/,
+    kind: 'dialectic',
+    tag: '辩证互推 · 马原核心',
+    title: '物质与意识的辩证关系',
+    essence: '先有客观世界（物质），才有人脑的反映（意识）；但人不是被动照镜子，想法可以通过{{实践}}反过来改造客观世界。',
+    left: { title: '客观存在 · 物质', body: '不以人意志为转移的客观实在（如地形地质、自然规律）。', foot: '定位：{{第一性 / 根源}}' },
+    arrows: [{ text: '决定 →', cls: 'fwd' }, { text: '← 能动反作用', cls: 'rev' }],
+    right: { title: '主观映象 · 意识', body: '人脑对客观世界的主观加工（蓝图、方案、理论模型）。', foot: '桥梁：必须借{{实践}}落地' },
+    exampleTitle: '📌 秒懂例子 / 真题秒联',
+    example: '造桥前先勘察河宽地质（尊重客观物质），再画蓝图组织施工（意识通过实践改造世界）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「突破客观规律」「意识直接把蓝图变现实」；✓ 规律不可突破，意识必须经{{实践}}转化！'
+  },
+  {
+    re: /实践.*认识|认识.*实践|真理标准/,
+    kind: 'dialectic',
+    tag: '双向循环 · 认识论核心',
+    title: '实践与认识的辩证关系',
+    essence: '一切真知都从{{实践}}中来、靠实践推动发展、也只能用实践检验；正确认识反过来又为新实践指路，螺旋上升。',
+    left: { title: '改造世界 · 实践', body: '人类能动改造客观世界的物质活动（科学实验、生产劳动）。', foot: '作用：{{来源 / 动力 / 检验标准 / 目的}}' },
+    arrows: [{ text: '决定并检验 →', cls: 'fwd' }, { text: '← 反作用指导', cls: 'rev' }],
+    right: { title: '反映世界 · 认识', body: '主体在实践基础上对客体的能动反映（假说、规律、理论）。', foot: '规律：{{实践→认识→再实践}} 反复无限' },
+    exampleTitle: '📌 秒懂例子',
+    example: '田间试种发现产量差异（实践出问题）→ 提出滴灌假设（形成认识）→ 设对照组验证再改进（回到实践检验）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「科学理论是认识发展的根本来源/检验标准」；✓ 根本来源与唯一检验标准始终是{{实践}}！'
+  },
+  {
+    re: /生产力与生产关系|新质生产力/,
+    kind: 'dialectic',
+    tag: '双向互推 · 唯物史观',
+    title: '生产力与生产关系的辩证关系',
+    essence: '工具和技术水平（生产力）决定人与人怎么分工协作（生产关系）；反过来，合脚的制度推动发展，不合脚就拖后腿。',
+    left: { title: '改造自然能力 · 生产力', body: '劳动者、劳动资料（{{生产工具}}是标志）、劳动对象；新质生产力以科技创新为主导。', foot: '定位：{{最活跃、最革命的因素}}' },
+    arrows: [{ text: '决定性质与变革 →', cls: 'fwd' }, { text: '← 适合则促 / 不适合则阻', cls: 'rev' }],
+    right: { title: '协作分配制度 · 生产关系', body: '生产资料所有制（核心）、人们在生产中的地位与分配方式。', foot: '要求：必须{{适应生产力发展状况}}' },
+    exampleTitle: '📌 秒懂例子',
+    example: '工厂引入自动化产线（生产力跃升）→ 原有流水线分工与计件薪资失效 → 调整协作与激励机制（变革生产关系释放效率）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「生产关系决定生产力」「分配方式是生产关系核心」；✓ 生产力决定生产关系，{{所有制}}才是生产关系核心。'
+  },
+  {
+    re: /劳动二重性|商品二因素|商品与非商品/,
+    kind: 'dialectic',
+    tag: '一一对应 · 政经基石',
+    title: '商品二因素与劳动二重性',
+    essence: '商品同时具备“有用（{{使用价值}}）”和“能换东西（{{价值}}）”两面，分别由同一劳动的具体形式与无差别体脑耗费决定。',
+    left: { title: '具体劳动 → 使用价值', body: '木匠锯木刨光等特定形式的劳动，造出满足某种需要的有用性。', foot: '属性：{{自然属性}}（人与自然关系）' },
+    arrows: [{ text: '同一劳动的两面', cls: 'fwd' }, { text: '← 对立统一 →', cls: 'rev' }],
+    right: { title: '抽象劳动 → 价值', body: '撇开具体形式、无差别的人类体脑力耗费，凝结在商品中用于交换。', foot: '属性：{{社会属性}}（商品特有）' },
+    exampleTitle: '📌 秒懂例子（一把木椅）',
+    example: '能坐人 = 使用价值（具体劳动创造）；耗费 3 小时劳动、能换 10 斤大米 = 价值（抽象劳动形成）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「自己做来自己坐的椅子也有价值」；✓ 不用于交换就不是商品，只有使用价值、{{没有价值}}！'
+  },
+  {
+    re: /矛盾的普遍性|具体问题具体分析/,
+    kind: 'dialectic',
+    tag: '共性与个性 · 唯物辩证法',
+    title: '矛盾的普遍性与特殊性',
+    essence: '任何事物都存在共性（普遍性）和个性（特殊性），共性就藏在个性之中；抓个性才能做到{{具体问题具体分析}}。',
+    left: { title: '共性 · 矛盾普遍性', body: '时时有矛盾、事事有矛盾，同类事物共同具有的本质规律。', foot: '存在方式：{{寓于特殊性之中}}' },
+    arrows: [{ text: '寓于个性之中 →', cls: 'fwd' }, { text: '← 离不开共性指导', cls: 'rev' }],
+    right: { title: '个性 · 矛盾特殊性', body: '不同事物、不同发展阶段、不同侧面各有特点，决定事物区别。', foot: '方法论：{{具体问题具体分析}}' },
+    exampleTitle: '📌 秒懂例子（两地节水）',
+    example: '两地都缺水（共性）；甲地农业耗水多推滴灌，乙地管网漏损重修管道（按个性分别施策）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「特殊性寓于普遍性之中」「普遍性包含特殊性」；✓ 刚好说反！是{{普遍性寓于特殊性之中}}！'
+  },
+  {
+    re: /个人理想|社会理想/,
+    kind: 'dialectic',
+    tag: '双向互推 · 思修核心',
+    title: '个人理想与社会理想的辩证关系',
+    essence: '个人小目标必须融入国家社会大方向才能实现；同时社会大理想也不是空的，要靠无数个人理想汇聚落地。',
+    left: { title: '个人理想', body: '个人对未来职业、生活与自我价值的向往追求。', foot: '方向：{{从属于社会理想}}' },
+    arrows: [{ text: '汇聚支撑实现 →', cls: 'fwd' }, { text: '← 指引与决定方向', cls: 'rev' }],
+    right: { title: '社会理想', body: '整个社会共同奋斗的理想蓝图（如民族复兴、共同富裕）。', foot: '地位：{{最根本、最重要的理想}}' },
+    exampleTitle: '📌 秒懂例子',
+    example: '科研青年把“做出顶尖芯片”的个人志向融入国家科技自立自强，既成就事业又推动时代。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「社会理想是个人理想的简单相加」「个人理想决定社会理想」；✓ 社会理想是个人理想的{{凝练与升华}}，并指引个人理想。'
+  },
+  {
+    re: /真理与谬误|绝对真理|相对真理/,
+    kind: 'dialectic',
+    tag: '双向转化 · 认识论',
+    title: '真理与谬误的辩证关系',
+    essence: '真理与谬误在确定范围内界限分明，但只要超出适用条件或往前多走一小步，真理就会转化为谬误。',
+    left: { title: '真理', body: '标志主观与客观相符合的正确认识，具有客观性、绝对性与相对性。', foot: '核心：{{真理只有一个（客观性）}}' },
+    arrows: [{ text: '超出条件范围 →', cls: 'fwd' }, { text: '← 回到条件 / 纠正错误', cls: 'rev' }],
+    right: { title: '谬误', body: '同客观事物及其发展规律相违背的认识。', foot: '价值：{{往往是正确认识的先导}}' },
+    exampleTitle: '📌 秒懂例子',
+    example: '牛顿力学在宏观低速下是真理，一旦硬套到接近光速的微观粒子，超出边界就变成谬误。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「真理与谬误没有确定界限」「真理中包含谬误」；✓ 真理中不包含谬误，二者在确定范围内{{界限分明}}。'
+  },
+  {
+    re: /经济基础|上层建筑/,
+    kind: 'dialectic',
+    tag: '双向互推 · 唯物史观',
+    title: '经济基础与上层建筑',
+    essence: '占统治地位的生产关系总和（经济基础）决定法律政治制度与意识形态（上层建筑）；上层建筑反过来保护并反作用于经济基础。',
+    left: { title: '经济基础', body: '由社会一定发展阶段的生产力所决定的、占统治地位的{{生产关系总和}}。', foot: '核心：决定上层建筑的产生与性质' },
+    arrows: [{ text: '决定产生与变革 →', cls: 'fwd' }, { text: '← 服务与反作用', cls: 'rev' }],
+    right: { title: '上层建筑', body: '意识形态（观念上层建筑）+ 政治法律制度及国家机器（{{政治上层建筑为核心}}）。', foot: '关键：为先进经济基础服务才促发展' },
+    exampleTitle: '📌 秒懂例子',
+    example: '数字经济新业态兴起（经济基础变化）→ 出台《数据安全法》《个人信息保护法》（调整上层建筑护航发展）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「上层建筑只要适合经济基础就能推动社会进步」；✓ 还要看它服务的经济基础是否{{先进}}！'
+  },
+  {
+    re: /法治|法律的运行|依法治国/,
+    kind: 'chain',
+    tag: '流程箭链 · 思修法治',
+    title: '法律的运行全过程',
+    essence: '法律不是纸面口号，而是从{{定规矩（立法）}}到{{管落实（执法）}}再到{{判纠纷（司法）}}，最终落到全民{{守法}}的完整闭环。',
+    steps: [
+      { idx: '①', name: '立法', badge: '起始/关键', body: '{{人大及常委会}}按法定程序制定规则，解决“有法可依”。', tone: 'blue' },
+      { idx: '②', name: '执法', badge: '最大量', body: '{{行政机关}}在法定权限内主动执行，把纸面规则落到现实。', tone: 'teal' },
+      { idx: '③', name: '司法', badge: '最后防线', body: '{{法院/检察院}}依法居中裁决纠纷，维护公平正义。', tone: 'amber' }
+    ],
+    footer: '↳ ④ 守法：一切组织和个人依法行使权利、履行义务（法律实施和实现的{{基本途径}}）。',
+    exampleTitle: '📌 秒懂生活例子',
+    example: '全国人大定《道交法》（立法）→ 交警上路查酒驾（执法）→ 醉驾起诉判刑（司法）→ 司机喝酒不开车（守法）。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕ 把「公安/交警」错当司法机关；✓ 公安属于{{行政执法}}，司法仅指法院和检察院！'
+  },
+  {
+    re: /剩余价值/,
+    kind: 'chain',
+    tag: '拆分推导 · 政经核心',
+    title: '剩余价值的产生与拆分',
+    essence: '工人在一个劳动日里创造的价值大于自身工资，多出来的被资本家无偿占有的那一段就是{{剩余价值（m）}}。',
+    steps: [
+      { idx: '①', name: '劳动日（如8h）', badge: '总时长', body: '工人一天的全部活劳动时间，由必要与剩余两部分组成。', tone: 'blue' },
+      { idx: '②', name: '必要劳动（4h）', badge: '再生产工资 v', body: '用来再生产劳动力自身价值（工资）的时间，不产生剩余价值。', tone: 'teal' },
+      { idx: '③', name: '剩余劳动（4h）', badge: '无偿占有 m', body: '超出工资以外的劳动时间；剩余价值率 {{m′ = m / v}} = 100%。', tone: 'amber' }
+    ],
+    footer: '↳ 两大生产方法：绝对剩余价值（直接加班延长劳动日） vs 相对剩余价值（提高全社会劳动生产率、缩短必要劳动时间）。',
+    exampleTitle: '📌 区分记忆',
+    example: '延长工时 = 绝对剩余价值；技术升级让必需品更便宜、缩短必要劳动 = 相对剩余价值。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「机器设备（不变资本 c）也能创造剩余价值」；✓ 只有工人的活劳动（{{可变资本 v}}）才是剩余价值唯一源泉！'
+  },
+  {
+    re: /中国式现代化/,
+    kind: 'chain',
+    tag: '结构总览 · 新思想核心',
+    title: '中国式现代化的五大特征与本质',
+    essence: '中国式现代化是{{中国共产党领导}}的社会主义现代化，既有各国现代化的共同特征，更有基于中国国情的五大鲜明特色。',
+    steps: [
+      { idx: '①', name: '规模与公平', badge: '人口+共富', body: '{{人口规模巨大}}的现代化 + {{全体人民共同富裕}}的现代化。', tone: 'blue' },
+      { idx: '②', name: '协调与生态', badge: '双文明+绿色', body: '{{物质文明和精神文明相协调}} + {{人与自然和谐共生}}。', tone: 'teal' },
+      { idx: '③', name: '对外道路', badge: '和平发展', body: '走{{和平发展道路}}的现代化，坚决不走殖民掠夺老路。', tone: 'amber' }
+    ],
+    footer: '↳ 最本质特征与最大优势：坚持{{中国共产党的领导}}（决定中国式现代化的根本性质）。',
+    exampleTitle: '📌 答题关键词',
+    example: '看到“脱贫攻坚/乡村振兴”联共同富裕；看到“双碳/绿水青山”联人与自然和谐共生。',
+    trapTitle: '⚠️ 考场必秒错项',
+    trap: '✕「现代化 = 西方化」「共同富裕 = 同步富裕/平均主义」；✓ 共同富裕是{{分阶段促进}}，不是一刀切平均。'
+  },
+  {
+    re: /软件质量|质量管理/,
+    kind: 'chain',
+    tag: 'PDCA 箭链 · 工程管理',
+    title: '质量控制闭环',
+    essence: '质量不是最后靠人眼抽查出来的，而是通过{{定标准 → 量化测 → 改根因 → 回归验}}持续闭环保障的。',
+    steps: [
+      { idx: '①', name: '定义指标', badge: '量化基线', body: '明确可验收标准（如启动耗时 < 2s、缺陷率阈值）。', tone: 'blue' },
+      { idx: '②', name: '采集度量', badge: '定位偏差', body: '同条件下重复测量记录偏差，找出根因而非只修表象。', tone: 'teal' },
+      { idx: '③', name: '改进回归', badge: '防止复发', body: '修复后重测并做回归验证，确保不引入新问题。', tone: 'amber' }
+    ],
+    footer: '↳ 核心理念：预防胜于事后补救，把质量内建到流程中。',
+    exampleTitle: '📌 实战例子',
+    example: '接口超时复盘：定 P99<200ms 指标 → 压测定位慢 SQL → 加索引并补自动化回归用例。',
+    trapTitle: '⚠️ 常见误区',
+    trap: '✕「测试越多质量就越高」；✓ 测试只能发现缺陷，{{规范设计 + 根因修复}}才能真正提升质量。'
+  }
 ];
-function storyLab(topic) {
-  const match=conceptStories.find(([re])=>re.test(topic));
-  if(!match)return null;
-  const [,title,steps,examples]=match;
-  return { title, variable:'推演步骤', min:1, max:3, step:1, initial:1, draw(i) {
-    const svg=steps.map((label,j)=>{
-      const x=58+j*110, c=j+1===i?demoOrange:j<i?demoTeal:demoBlue;
-      return (j<2?demoText(x+55,85,'→','var(--muted)'):'')+
-        `<circle cx="${x}" cy="80" r="42" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-width="${j+1===i?2.5:1}"/>`+
-        demoText(x,64,'0'+(j+1),c)+demoText(x,89,label);
-    }).join('');
-    return diagram(svg,steps[i-1],examples[i-1]);
-  }};
+
+function formatHumanitiesCloze(text) {
+  const raw = String(text || '');
+  return esc(raw).replace(/\{\{([^}]+)\}\}/g, (_, k) =>
+    `<b class="hc-cloze" onclick="event.stopPropagation();this.classList.toggle('peeked')">${k}</b>`
+  );
+}
+
+function toggleHumanitiesCloze(btn) {
+  const card = btn?.closest('.hc-card');
+  if (!card) return;
+  const on = card.classList.toggle('hc-cloze-on');
+  if (!on) card.querySelectorAll('.hc-cloze.peeked').forEach(el => el.classList.remove('peeked'));
+  btn.classList.toggle('active', on);
+  btn.textContent = on ? '👁️ 恢复全文' : '🙈 遮词自测';
+}
+
+const AI_CONCEPT_CARDS_KEY = 'dingdeck_ai_concept_cards_v1';
+const aiConceptCardCache = new Map();
+(function loadAiConceptCards() {
+  try {
+    const raw = localStorage.getItem(AI_CONCEPT_CARDS_KEY);
+    if (!raw) return;
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === 'object') {
+      for (const [k, v] of Object.entries(obj)) {
+        if (v && typeof v === 'object') aiConceptCardCache.set(k, v);
+      }
+    }
+  } catch {}
+})();
+
+function saveAiConceptCards() {
+  try {
+    const obj = {};
+    for (const [k, v] of aiConceptCardCache.entries()) obj[k] = v;
+    localStorage.setItem(AI_CONCEPT_CARDS_KEY, JSON.stringify(obj));
+  } catch {}
+}
+
+function isConceptCoveredInWall(topicTitle, extraCardsMap) {
+  const title = String(topicTitle || '').trim();
+  if (!title) return true;
+  if (extraCardsMap && extraCardsMap[title]) return true;
+  if (aiConceptCardCache.has(title)) return true;
+  if (conceptLabs.has(title)) return true;
+  if ([...conceptLabs.keys()].some(k => k.length >= 2 && title.includes(k))) return true;
+  if (demoAliases.some(([pattern]) => pattern.test(title))) return true;
+  if (HUMANITIES_CONCEPT_CARDS.some(c => c.re.test(title))) return true;
+  if (typeof state !== 'undefined' && state?.conceptVault?.[title]?.customCard) return true;
+  if (typeof state !== 'undefined' && Array.isArray(state?.customDecks)) {
+    for (const d of state.customDecks) {
+      if (d?.conceptCards && d.conceptCards[title]) return true;
+    }
+  }
+  return false;
+}
+
+function humanitiesConceptCard(item) {
+  const title = String(item?.title || '').trim();
+  // Priority 1: Deck-embedded conceptCard (generated during import via AI or copy-prompt JSON)
+  if (item?.customCard && typeof item.customCard === 'object') {
+    return { ...item.customCard, _source: 'deck' };
+  }
+  // Priority 2: Cached on-demand AI conceptCard for this topic
+  if (title && aiConceptCardCache.has(title)) {
+    return { ...aiConceptCardCache.get(title), _source: 'ai_cache' };
+  }
+  // Priority 3: Built-in curated humanities concept cards
+  const hit = HUMANITIES_CONCEPT_CARDS.find(c => c.re.test(title));
+  if (hit) return { ...hit, _source: 'builtin' };
+
+  const q = item?.examples?.[0]?.q;
+  const plain = value => String(value || '').replace(/\*+|#+|\$+/g, '').replace(/【[^】]*】/g, ' ').replace(/\s+/g, ' ').trim();
+  const clip = (text, max = 90) => {
+    const s = String(text || '').trim();
+    return s.length > max ? s.slice(0, max - 1) + '…' : s;
+  };
+  if (!q) {
+    return {
+      kind: 'generic',
+      _source: 'fallback',
+      topic: title,
+      tag: '概念卡片 · 本地兜底',
+      title: title || '知识点速览',
+      essence: `核心聚焦「{{${title || '本考点'}}}」的定义、适用边界与题干触发关键词，结合下方关联例题反复巩固。`,
+      steps: [
+        { idx: '①', name: '概念核心', badge: '记本质', body: `先用自己的话复述「{{${title || '本考点'}}}」到底在说什么。`, tone: 'blue' },
+        { idx: '②', name: '题干信号', badge: '抓关键词', body: '留意材料中的转折词、主体词与限定条件。', tone: 'teal' },
+        { idx: '③', name: '错项排雷', badge: '防偷换', body: '重点防“绝对化表述 / 因果倒置 / 偷换主体”。', tone: 'amber' }
+      ]
+    };
+  }
+
+  const stem = plain(q.stem);
+  const explanation = plain(q.explanation);
+  const hint = plain(q.hint);
+  const years = new Map();
+  for (const part of [stem, hint, explanation]) {
+    for (const m of part.matchAll(/(?:^|[^\d])((?:18|19|20)\d{2})\s*年/g)) {
+      const year = m[1];
+      if (years.has(year)) continue;
+      const start = Math.max(0, m.index - 10);
+      years.set(year, (start ? '…' : '') + part.slice(start, m.index + 52) + (part.length > m.index + 52 ? '…' : ''));
+    }
+  }
+  if (years.size >= 2) {
+    const dates = [...years.keys()].sort().slice(0, 6);
+    return {
+      kind: 'timeline',
+      _source: 'fallback',
+      topic: title,
+      tag: '史实时间轴 · 一屏全览',
+      title: title || '关键时间脉络',
+      essence: `本考点涉及 ${dates.length} 个关键年份节点（${dates[0]}–${dates[dates.length - 1]}），按先后顺序串联记忆最不易混。`,
+      events: dates.map(y => ({ year: y, text: years.get(y) }))
+    };
+  }
+
+  const options = Object.entries(q.options || {});
+  const ansText = options.filter(([id]) => String(q.answer || '').includes(id)).map(([, v]) => plain(v)).join('；');
+  const coreSummary = hint || (explanation.split(/[。！？]/).find(s => s.trim().length >= 12) || '') || ansText || stem;
+  return {
+    kind: 'generic',
+    _source: 'fallback',
+    topic: title,
+    tag: '考点逻辑卡 · 题库提炼',
+    title: title || '知识点速览',
+    essence: clip(coreSummary, 118),
+    steps: [
+      { idx: '①', name: '题目情境', badge: '从材料看', body: clip(stem, 64), tone: 'blue' },
+      { idx: '②', name: '锁定考点', badge: '核心概念', body: `识别关键考点：{{${title}}}`, tone: 'teal' },
+      { idx: '③', name: '结论依据', badge: '拿分要点', body: clip(ansText || plain(q.answer) || explanation, 68), tone: 'amber' }
+    ]
+  };
+}
+
+async function generateAiHumanitiesCard(btn, topicTitle) {
+  const title = String(topicTitle || '').trim();
+  if (!title) return;
+  if (typeof activeModel === 'undefined' || !activeModel) {
+    if (typeof showKeyToast === 'function') showKeyToast('请先绑定 AI 模型以按需生成精编概念卡', '');
+    if (typeof openAISetup === 'function') openAISetup();
+    return;
+  }
+  const origTxt = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '✨ 生成中…';
+  try {
+    const wallItem = (typeof records !== 'undefined' && Array.isArray(records?.items))
+      ? records.items.find(x => x.concept && x.title === title)
+      : null;
+    const sampleQs = (wallItem?.examples || []).slice(0, 2).map(({ q }) => ({
+      stem: String(q.stem || '').slice(0, 180),
+      answer: String(q.answer || '').slice(0, 80),
+      explanation: String(q.explanation || '').slice(0, 260),
+    }));
+    const prompt =
+      '你是名校考研与各科金牌讲师。请把指定知识点整理为高信息密度的「成就墙精编概念卡」，严格输出单个 JSON 对象（不要多余说明）：' +
+      '若为成对辩证/对比/易混概念（如 A与B、原因与结果、区别与联系），用 kind="dialectic"（左右箭型双向互推）：' +
+      '{"topic":"知识点名","kind":"dialectic","tag":"辩证互推 · AI 精编","title":"清晰标题","essence":"1-2句大白话讲透本质，考场踩分关键词用{{双花括号}}包裹","left":{"title":"左概念名","body":"核心内涵","foot":"定位：{{关键词}}"},"arrows":[{"text":"决定/推动 →","cls":"fwd"},{"text":"← 反作用/制约","cls":"rev"}],"right":{"title":"右概念名","body":"核心内涵","foot":"定位：{{关键词}}"},"example":"1句接地气生活或真题例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}；' +
+      '若为流程/阶段/组成拆分类概念，用 kind="chain"（带箭头方框链）：' +
+      '{"topic":"知识点名","kind":"chain","tag":"推导箭链 · AI 精编","title":"清晰标题","essence":"1-2句大白话讲透（关键词用{{双花括号}}包裹）","steps":[{"name":"环节1","badge":"定位","body":"核心作用"},{"name":"环节2","badge":"定位","body":"核心作用"},{"name":"环节3","badge":"定位","body":"核心作用"}],"footer":"↳ 闭环总结","example":"1句秒懂例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}。';
+    const res = await personalModel(prompt, { 知识点: title, 关联例题参考: sampleQs }, activeModel);
+    const norm = typeof normalizeConceptCard === 'function' ? normalizeConceptCard(res, title) : null;
+    if (!norm) throw new Error('模型返回格式不完整，请重试');
+    norm.topic = title;
+    aiConceptCardCache.set(title, norm);
+    saveAiConceptCards();
+    const cardHost = btn.closest('.hc-card');
+    if (cardHost) {
+      cardHost.outerHTML = renderHumanitiesCardHtml({ ...norm, _source: 'ai_cache' });
+    }
+    if (typeof showKeyToast === 'function') showKeyToast(`✨ 已生成「${title}」精编概念卡并永久缓存`, 'ok');
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = origTxt;
+    if (typeof showKeyToast === 'function') showKeyToast('生成失败：' + (e.message || '请检查网络与 API'), 'no');
+  }
+}
+
+function renderHumanitiesCardHtml(card) {
+  if (!card) return '';
+  let diagramHtml = '';
+  if (card.kind === 'dialectic') {
+    diagramHtml = `
+      <div class="hc-dialectic">
+        <div class="hc-side blue">
+          <div class="hc-side-hd">${esc(card.left.title)}</div>
+          <div class="hc-side-body">${formatHumanitiesCloze(card.left.body)}</div>
+          ${card.left.foot ? `<div class="hc-side-foot">${formatHumanitiesCloze(card.left.foot)}</div>` : ''}
+        </div>
+        <div class="hc-arrows" aria-hidden="true">
+          ${(card.arrows || []).map(a => `<span class="hc-arrow-pill ${a.cls || 'fwd'}">${esc(a.text)}</span>`).join('')}
+        </div>
+        <div class="hc-side amber">
+          <div class="hc-side-hd">${esc(card.right.title)}</div>
+          <div class="hc-side-body">${formatHumanitiesCloze(card.right.body)}</div>
+          ${card.right.foot ? `<div class="hc-side-foot">${formatHumanitiesCloze(card.right.foot)}</div>` : ''}
+        </div>
+      </div>`;
+  } else if (card.kind === 'timeline') {
+    diagramHtml = `
+      <div class="hc-timeline">
+        ${(card.events || []).map(ev => `
+          <div class="hc-tl-row">
+            <span class="hc-tl-year">${esc(ev.year)}</span>
+            <span class="hc-tl-txt">${esc(ev.text)}</span>
+          </div>`).join('')}
+      </div>`;
+  } else {
+    const steps = card.steps || [];
+    diagramHtml = `
+      <div class="hc-chain">
+        ${steps.map((st, idx) => `
+          <div class="hc-step ${st.tone || 'blue'}">
+            <div class="hc-step-top">
+              <span class="hc-step-name">${esc(st.idx)} ${esc(st.name)}</span>
+              ${st.badge ? `<span class="hc-step-badge">${esc(st.badge)}</span>` : ''}
+            </div>
+            <div class="hc-step-body">${formatHumanitiesCloze(st.body)}</div>
+          </div>
+          ${idx < steps.length - 1 ? '<div class="hc-chain-arrow" aria-hidden="true">→</div>' : ''}`).join('')}
+      </div>
+      ${card.footer ? `<div class="hc-chain-foot">${formatHumanitiesCloze(card.footer)}</div>` : ''}`;
+  }
+
+  const hasCloze = /\{\{[^}]+\}\}/.test(JSON.stringify(card));
+  const canAiUpgrade = card._source === 'fallback' && (card.topic || card.title);
+  const safeTopic = esc(card.topic || card.title).replace(/'/g, "\\'");
+  const extraGrid = (card.example || card.trap) ? `
+    <div class="hc-extra-grid">
+      ${card.example ? `<div class="hc-extra-box ex"><div class="hc-extra-hd">${esc(card.exampleTitle || '📌 秒懂例子')}</div><div class="hc-extra-txt">${formatHumanitiesCloze(card.example)}</div></div>` : ''}
+      ${card.trap ? `<div class="hc-extra-box trap"><div class="hc-extra-hd">${esc(card.trapTitle || '⚠️ 考场高频坑')}</div><div class="hc-extra-txt">${formatHumanitiesCloze(card.trap)}</div></div>` : ''}
+    </div>` : '';
+
+  return `<div class="hc-card">
+    <div class="hc-top">
+      <div class="hc-top-l">
+        <span class="hc-tag">${esc(card.tag || '概念速览')}</span>
+        <b class="hc-title">${esc(card.title)}</b>
+      </div>
+      <div class="hc-top-acts">
+        ${canAiUpgrade ? `<button type="button" class="hc-ai-btn" onclick="event.stopPropagation();generateAiHumanitiesCard(this,'${safeTopic}')">✨ AI 生成精编卡</button>` : ''}
+        ${hasCloze ? `<button type="button" class="hc-cloze-btn" onclick="event.stopPropagation();toggleHumanitiesCloze(this)">🙈 遮词自测</button>` : ''}
+      </div>
+    </div>
+    <div class="hc-essence">
+      <span class="hc-essence-lbl">💡 一句话讲透</span>
+      <div class="hc-essence-txt">${formatHumanitiesCloze(card.essence)}</div>
+    </div>
+    ${diagramHtml}
+    ${extraGrid}
+  </div>`;
 }
 
 function formulaLab(item) {
@@ -453,54 +859,6 @@ const demoAliases = [
   [/劳斯表/,'劳斯判据'], [/奈奎斯特/,'奈奎斯特判据'], [/采样定理/,'香农采样定理']
 ];
 
-// When a plot is not appropriate, use excerpts from the deck itself.
-// Dates are presented as mentions in the exercise, never inferred events.
-function caseStudyLab(item) {
-  const q=item.examples?.[0]?.q;
-  if(!q)return null;
-  const plain=value=>String(value||'').replace(/\*+|#+|\$+/g,'').replace(/【[^】]*】/g,'').replace(/\s+/g,' ').trim();
-  const stem=plain(q.stem), explanation=plain(q.explanation),hint=plain(q.hint);
-  const years=new Map();
-  for(const part of [stem,hint,explanation]) {
-    for(const hit of part.matchAll(/(?:^|[^\d])((?:18|19|20)\d{2})\s*年/g)) {
-      const year=hit[1];
-      if(years.has(year))continue;
-      const start=Math.max(0,hit.index-12);
-      years.set(year,(start?'…':'')+part.slice(start,hit.index+47)+(part.length>hit.index+47?'…':''));
-    }
-  }
-  if(years.size>=2) {
-    const dates=[...years.keys()].sort().slice(0,6);
-    return {title:'材料中的时间线',variable:'时间节点',min:1,max:dates.length,step:1,initial:1,draw(k){
-      const span=268/(dates.length-1);
-      let svg=demoLine(36,86,304,86,demoBlue,2.5);
-      dates.forEach((year,i)=>{
-        const x=36+i*span,y=i%2?130:42,c=i===k-1?demoOrange:demoBlue;
-        svg+=demoLine(x,86,x,y,c,1.5)+demoDot(x,86,c,i===k-1?9:5)+demoText(x,y+(i%2?16:-9),year,c);
-      });
-      return diagram(svg,dates[k-1]+' 年 · 题库摘录',years.get(dates[k-1]));
-    }};
-  }
-  const options=Object.entries(q.options||{});
-  const answer=options.filter(([id])=>String(q.answer).includes(id)).map(([,v])=>v).join('；');
-  const clip=text=>text.length>95?text.slice(0,94)+'…':text;
-  const steps=[['情境','从材料出发',stem],['考点','提取关键词',item.title],
-    ['依据','回到题目核对',plain(answer||q.answer)||explanation||hint||item.title]];
-  return {title:'情境与考点',variable:'推演步骤',min:1,max:3,step:1,initial:1,draw(k){
-    let svg='';
-    for (const [i,[label]] of steps.entries()) {
-      const x=59+i*111,c=k===i+1?demoOrange:k>i?demoTeal:demoBlue;
-      svg+=`<rect x="${x-42}" y="40" rx="12" width="84" height="91" stroke="${c}" fill="${c}" fill-opacity=".08" stroke-width="${k===i+1?2.5:1}"/>`;
-      if(i===0)for(let j=0;j<3;j++)svg+=demoLine(x-17,62+j*9,x+(j===2?6:17),62+j*9,c,3);
-      if(i===1)svg+=`<circle cx="${x-3}" cy="68" r="13" fill="none" stroke="${c}" stroke-width="3"/>`+demoLine(x+6,78,x+16,88,c,4);
-      if(i===2)svg+=demoLine(x-14,71,x-4,82,c,4)+demoLine(x-4,82,x+16,60,c,4);
-      svg+=demoText(x,112,label,c)+(i<2?demoText(x+56,88,'→'):'');
-    }
-    return diagram(svg,steps[k-1][1],clip(steps[k-1][2]));
-  }};
-}
-
-
 function conceptSpec(item) {
   const title=item.title;
   const spec=conceptLabs.get(title);
@@ -511,28 +869,30 @@ function conceptSpec(item) {
     return {...spec, variable:labels[title]||spec.variable,
       full:spec===conceptLabs.get('导数')?(title==='绝对值函数'?'absolute':'square'):null};
   }
-  const story=storyLab(title);
-  if(story)return story;
   const imported=formulaLab(item);
   if(imported)return imported;
-  // Longer user-supplied titles can still have an exact subject match.
+  // Longer user-supplied titles can still have an exact STEM subject match.
   const hit=[...conceptLabs.keys()].filter(k=>k.length>=2 && title.includes(k)).sort((a,b)=>b.length-a.length)[0];
   const related=hit || demoAliases.find(([pattern])=>pattern.test(title))?.[1];
   if(related) return {...conceptLabs.get(related),exampleTopic:related};
-  return caseStudyLab(item);
+  // Humanities / conceptual topics: structured essence + directional arrow diagram + example & trap (zero empty circles!)
+  return { isHumanitiesCard: true, card: humanitiesConceptCard(item) };
 }
 
 function conceptDemoHtml(item) {
   const spec=conceptSpec(item);
   const examples=item.examples||[];
-  return `<section class="concept-demo">
-    ${spec?`<div class="demo-top"><b>${esc(spec.title)}</b><button type="button" data-play>播放</button></div>
+  const bodyHtml = spec?.isHumanitiesCard
+    ? renderHumanitiesCardHtml(spec.card)
+    : (spec ? `<div class="demo-top"><b>${esc(spec.title)}</b><button type="button" data-play>播放</button></div>
       <svg class="demo-canvas" viewBox="0 0 340 174" role="img" aria-label="${esc(spec.title)}"></svg>
       <div class="demo-slider"><label>${esc(spec.variable)}<output></output>
         <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${spec.initial}">
       </label><button type="button" data-reset>复位</button></div>
       <b class="demo-value"></b><p class="demo-note"></p>
-      ${spec.full?'<button type="button" data-full>放大操作 · 拖动两点 ↗</button>':''}`:''}
+      ${spec.full?'<button type="button" data-full>放大操作 · 拖动两点 ↗</button>':''}` : '');
+  return `<section class="concept-demo">
+    ${bodyHtml}
     ${examples.length?`<details class="demo-examples" ${!spec?'open':''}>
       <summary>${spec?'关联例题':'知识点连线与例题'}（${examples.length}）</summary>
       <div class="demo-example-body"></div>
@@ -1521,6 +1881,419 @@ function buildPoliticsVisualLab(q, topics) {
   return caseStudyLab({ title: mainTopic, examples: [{ q }] });
 }
 
+// ==================== UNIVERSAL DECLARATIVE visualSpec RENDERERS (AI-GENERATED & ZERO-EVAL) ====================
+function visColorToken(c, fallback = demoBlue) {
+  const m = { blue: demoBlue, orange: demoOrange, amber: demoOrange, teal: demoTeal, green: '#16a34a', red: '#dc2626', purple: '#7c3aed', ink: 'var(--ink)', muted: 'var(--muted)' };
+  return m[String(c || '').toLowerCase()] || fallback;
+}
+
+function buildCustomVisualSpecLab(spec) {
+  if (!spec || typeof spec !== 'object') return null;
+  const kind = String(spec.type || '').toLowerCase();
+  const title = String(spec.title || '定制交互图解').slice(0, 36);
+  const caption = String(spec.caption || '拖动下方滑块交互观察关键变化').slice(0, 120);
+
+  // 1. Universal Function Plot Renderer (Math / Physics / Probability / Economics)
+  if (kind === 'function' && Array.isArray(spec.curves) && spec.curves.length) {
+    const compiled = [];
+    for (const c of spec.curves.slice(0, 3)) {
+      const expr = String(c?.expr || '').trim();
+      const parsed = expr ? parseSafeMathExpr(expr) : null;
+      if (parsed && typeof parsed.fn === 'function') compiled.push({
+        fn: parsed.fn,
+        expr,
+        label: String(c?.label || parsed.label || expr).slice(0, 22),
+        color: visColorToken(c?.color, compiled.length === 0 ? demoBlue : (compiled.length === 1 ? demoOrange : demoTeal)),
+        dashed: !!c?.dashed,
+      });
+    }
+    if (!compiled.length) return null;
+    const dom = Array.isArray(spec.domain) && spec.domain.length === 2 && Number(spec.domain[1]) > Number(spec.domain[0])
+      ? [Number(spec.domain[0]), Number(spec.domain[1])]
+      : [-4, 4];
+    const [x0, x1] = [Math.max(-100, dom[0]), Math.min(100, dom[1])];
+    let yMin = Infinity, yMax = -Infinity;
+    for (const c of compiled) {
+      for (let i = 0; i <= 80; i++) {
+        const x = x0 + (x1 - x0) * i / 80;
+        const y = c.fn(x);
+        if (Number.isFinite(y) && Math.abs(y) < 1e4) {
+          yMin = Math.min(yMin, y); yMax = Math.max(yMax, y);
+        }
+      }
+    }
+    const pts = Array.isArray(spec.points) ? spec.points.slice(0, 6).filter(p => Number.isFinite(Number(p?.x))) : [];
+    for (const pt of pts) {
+      const py = Number.isFinite(Number(pt.y)) ? Number(pt.y) : compiled[0].fn(Number(pt.x));
+      if (Number.isFinite(py) && Math.abs(py) < 1e4) { yMin = Math.min(yMin, py); yMax = Math.max(yMax, py); }
+    }
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) { yMin = -4; yMax = 4; }
+    const padY = Math.max(0.8, (yMax - yMin) * 0.16);
+    const y0 = yMin - padY, y1 = yMax + padY;
+    const step = Number(((x1 - x0) / 80).toFixed(2)) || 0.05;
+    const initX = Number(((x0 + x1) / 2).toFixed(2));
+    const shade = Array.isArray(spec.shade) && spec.shade.length === 2 ? [Number(spec.shade[0]), Number(spec.shade[1])] : null;
+
+    return {
+      tabLabel: 'AI 定制函数图',
+      title,
+      variable: '横坐标 x',
+      min: x0, max: x1, step, initial: initX,
+      draw(x) {
+        const p = demoPlot(x0, x1, y0, y1);
+        let svg = p.base;
+        if (shade && Number.isFinite(shade[0]) && Number.isFinite(shade[1]) && shade[1] > shade[0]) {
+          const sa = Math.max(x0, shade[0]), sb = Math.min(x1, shade[1]);
+          const lowerFn = compiled.length >= 2 ? compiled[1].fn : () => 0;
+          const ptsTop = [], ptsBot = [];
+          for (let i = 0; i <= 40; i++) {
+            const sx = sa + (sb - sa) * i / 40;
+            const sy1 = compiled[0].fn(sx), sy2 = lowerFn(sx);
+            if (Number.isFinite(sy1) && Number.isFinite(sy2)) {
+              ptsTop.push(`${p.X(sx).toFixed(1)} ${p.Y(Math.max(y0, Math.min(y1, sy1))).toFixed(1)}`);
+              ptsBot.push(`${p.X(sx).toFixed(1)} ${p.Y(Math.max(y0, Math.min(y1, sy2))).toFixed(1)}`);
+            }
+          }
+          if (ptsTop.length >= 2) {
+            const d = `M${ptsTop[0]} L${ptsTop.slice(1).join(' L')} L${ptsBot.reverse().join(' L')} Z`;
+            svg += `<path d="${d}" fill="${demoTeal}" fill-opacity=".18" stroke="none"/>`;
+          }
+        }
+        compiled.forEach((c, idx) => {
+          svg += p.path(c.fn, c.color, x0, x1, c.dashed);
+          svg += demoText(322, 26 + idx * 14, c.label, c.color, 'end');
+        });
+        for (const pt of pts) {
+          const px = Number(pt.x);
+          const py = Number.isFinite(Number(pt.y)) ? Number(pt.y) : compiled[0].fn(px);
+          if (Number.isFinite(py) && px >= x0 && px <= x1 && py >= y0 && py <= y1) {
+            svg += p.dot(px, py, demoTeal) + (pt.label ? demoText(p.X(px), Math.max(24, p.Y(py) - 8), String(pt.label).slice(0, 12), demoTeal) : '');
+          }
+        }
+        svg += p.line(x, y0, x, y1, 'var(--muted)', '3 3', 1);
+        const vals = [];
+        compiled.forEach((c, idx) => {
+          const y = c.fn(x);
+          if (Number.isFinite(y) && y >= y0 && y <= y1) {
+            svg += p.dot(x, y, c.color);
+            const shortLbl = c.label.includes('=')
+              ? (compiled.length > 1 ? c.label.split('=').slice(1).join('=').trim() : c.label.split('=')[0].trim())
+              : c.label;
+            vals.push(`${shortLbl || ('y' + (idx + 1))}(${roundDemo(x, 2)})=${roundDemo(y, 2)}`);
+          }
+        });
+        if (compiled.length === 1) {
+          const h = 1e-4, df = (compiled[0].fn(x + h) - compiled[0].fn(x - h)) / (2 * h);
+          if (Number.isFinite(df)) vals.push(`斜率≈${roundDemo(df, 2)}`);
+        } else if (compiled.length >= 2) {
+          const diff = compiled[0].fn(x) - compiled[1].fn(x);
+          if (Number.isFinite(diff)) vals.push(`差值=${roundDemo(diff, 2)}`);
+        }
+        return diagram(svg, vals.join(' · ') || `x = ${roundDemo(x, 2)}`, caption);
+      }
+    };
+  }
+
+  // 2. Universal 2D Geometry / Vector / Physics Force Diagram Renderer
+  if (kind === 'geometry' && Array.isArray(spec.items) && spec.items.length) {
+    const items = spec.items.slice(0, 24);
+    // Auto-normalize coordinate space cleanly into viewBox (24..316, 18..154)
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const collectPt = (x, y) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+    };
+    for (const it of items) {
+      if (Array.isArray(it.from)) collectPt(Number(it.from[0]), Number(it.from[1]));
+      if (Array.isArray(it.to)) collectPt(Number(it.to[0]), Number(it.to[1]));
+      if (Number.isFinite(Number(it.cx)) && Number.isFinite(Number(it.cy))) {
+        const r = Number(it.r) || 0;
+        collectPt(Number(it.cx) - r, Number(it.cy) - r);
+        collectPt(Number(it.cx) + r, Number(it.cy) + r);
+      }
+      if (Number.isFinite(Number(it.x)) && Number.isFinite(Number(it.y))) {
+        collectPt(Number(it.x), Number(it.y));
+        if (Number.isFinite(Number(it.w)) && Number.isFinite(Number(it.h))) collectPt(Number(it.x) + Number(it.w), Number(it.y) + Number(it.h));
+      }
+      const polyPts = Array.isArray(it.pts) ? it.pts : (Array.isArray(it.points) ? it.points : null);
+      if (polyPts) polyPts.forEach(p => Array.isArray(p) && collectPt(Number(p[0]), Number(p[1])));
+    }
+    const isDirectSvg = minX >= 0 && maxX <= 345 && minY >= 0 && maxY <= 180 && (maxX > 105 || maxY > 105);
+    const isPctCanvas = !isDirectSvg && minX >= 0 && maxX <= 105 && minY >= 0 && maxY <= 105 && (maxX - minX) > 15;
+    let sx, sy, sScale;
+    if (isDirectSvg) {
+      sx = x => Number(x);
+      sy = y => Number(y);
+      sScale = 1;
+    } else if (isPctCanvas) {
+      sx = x => 28 + 284 * (Number(x) / 100);
+      sy = y => 14 + 144 * (Number(y) / 100);
+      sScale = 1.6;
+    } else if (Number.isFinite(minX) && maxX > minX) {
+      sx = x => 36 + 268 * (Number(x) - minX) / (maxX - minX);
+      sy = y => 148 - 122 * (Number(y) - minY) / Math.max(1e-3, maxY - minY);
+      sScale = Math.min(268 / (maxX - minX), 122 / Math.max(1e-3, maxY - minY));
+    } else {
+      sx = x => Number(x);
+      sy = y => Number(y);
+      sScale = 1;
+    }
+
+    const maxStep = Math.max(1, ...items.map(it => Number(it.step) || 0));
+    const stepLabels = Array.isArray(spec.steps) && spec.steps.length ? spec.steps : null;
+    const totalSteps = Math.max(maxStep, stepLabels ? stepLabels.length : 1);
+    const markerSpecs = [
+      ['visArrB', demoBlue], ['visArrO', demoOrange], ['visArrT', demoTeal],
+      ['visArrR', '#dc2626'], ['visArrG', '#16a34a'], ['visArrP', '#7c3aed'], ['visArrI', 'var(--ink)']
+    ];
+    const arrowDef = `<defs>${markerSpecs.map(([id, c]) => `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${c}"/></marker>`).join('')}</defs>`;
+    const markerForColor = c => {
+      const hit = markerSpecs.find(([, col]) => col === c);
+      return `url(#${hit ? hit[0] : 'visArrB'})`;
+    };
+
+    return {
+      tabLabel: 'AI 几何受力图',
+      title,
+      variable: '分步解析',
+      min: 1, max: Math.max(1, totalSteps), step: 1, initial: Math.max(1, totalSteps),
+      formatVal: v => stepLabels && stepLabels[v - 1] ? String(stepLabels[v - 1]).slice(0, 14) : `第 ${v}/${totalSteps} 步`,
+      draw(stepNow) {
+        let svg = arrowDef;
+        for (const it of items) {
+          const st = Number(it.step) || 0;
+          if (st > stepNow) continue;
+          const isFocus = st > 0 && st === stepNow;
+          const col = visColorToken(it.color, isFocus ? demoOrange : demoBlue);
+          const sw = isFocus ? 2.6 : 1.8;
+          const dash = it.dashed ? '4 3' : '';
+          const polyPts = Array.isArray(it.pts) ? it.pts : (Array.isArray(it.points) ? it.points : null);
+          if (it.kind === 'polygon' && polyPts && polyPts.length >= 3) {
+            const pStr = polyPts.map(p => `${sx(Number(p[0])).toFixed(1)},${sy(Number(p[1])).toFixed(1)}`).join(' ');
+            svg += `<polygon points="${pStr}" fill="${col}" fill-opacity=".10" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}"/>`;
+            if (it.label) {
+              const mx = polyPts.reduce((a, p) => a + sx(Number(p[0])), 0) / polyPts.length;
+              const my = polyPts.reduce((a, p) => a + sy(Number(p[1])), 0) / polyPts.length;
+              svg += demoText(mx, Math.min(156, my + 12), String(it.label).slice(0, 14), col);
+            }
+          } else if (it.kind === 'rect' && Number.isFinite(Number(it.x)) && Number.isFinite(Number(it.y))) {
+            const rx = sx(Number(it.x)), ry = sy(Number(it.y));
+            const rw = Math.abs(sx(Number(it.x) + (Number(it.w) || 20)) - rx);
+            const rh = Math.abs(sy(Number(it.y) + (Number(it.h) || 20)) - ry);
+            const topY = Math.min(ry, sy(Number(it.y) + (Number(it.h) || 20)));
+            svg += `<rect x="${rx.toFixed(1)}" y="${topY.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="4" fill="${col}" fill-opacity=".14" stroke="${col}" stroke-width="${sw}"/>`;
+            if (it.label) svg += demoText(rx + rw / 2, topY + rh / 2 + 4, String(it.label).slice(0, 12), col);
+          } else if (it.kind === 'circle' && Number.isFinite(Number(it.cx))) {
+            const cx = sx(Number(it.cx)), cy = sy(Number(it.cy)), r = Math.max(3, Math.min(70, (Number(it.r) || 5) * sScale));
+            svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="${r <= 7 ? '.9' : '.10'}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}"/>`;
+            if (it.label) svg += demoText(cx, Math.max(16, cy - r - 5), String(it.label).slice(0, 12), col);
+          } else if (['segment', 'line', 'vector', 'arrow'].includes(it.kind) && Array.isArray(it.from) && Array.isArray(it.to)) {
+            const x1 = sx(Number(it.from[0])), y1 = sy(Number(it.from[1]));
+            const x2 = sx(Number(it.to[0])), y2 = sy(Number(it.to[1]));
+            const hasArr = it.arrow || it.kind === 'vector' || it.kind === 'arrow';
+            const mk = hasArr ? markerForColor(col) : '';
+            svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" ${mk ? `marker-end="${mk}"` : ''}/>`;
+            if (it.label) {
+              const dx = x2 - x1, dy = y2 - y1;
+              const len = Math.hypot(dx, dy) || 1;
+              const lx = hasArr ? (x2 + (dx / len) * 14) : ((x1 + x2) / 2);
+              const ly = hasArr ? (y2 + (dy / len) * 10 + 4) : ((y1 + y2) / 2 - 7);
+              svg += demoText(Math.max(24, Math.min(316, lx)), Math.max(16, Math.min(164, ly)), String(it.label).slice(0, 14), col);
+            }
+          } else if (it.kind === 'point' && Number.isFinite(Number(it.x))) {
+            const px = sx(Number(it.x)), py = sy(Number(it.y));
+            svg += demoDot(px, py, col, isFocus ? 5.5 : 4.2);
+            if (it.label) svg += demoText(px, Math.max(16, py - 8), String(it.label).slice(0, 12), col);
+          }
+        }
+        const curLbl = stepLabels && stepLabels[stepNow - 1] ? String(stepLabels[stepNow - 1]) : `步骤 ${stepNow} / ${totalSteps}`;
+        return diagram(svg, curLbl, caption);
+      }
+    };
+  }
+
+  // 3. Universal Block Diagram / Signal Flow / Algorithm Flowchart Renderer
+  if (kind === 'flow' && Array.isArray(spec.nodes) && spec.nodes.length >= 2) {
+    const rawNodes = spec.nodes.slice(0, 8).map((n, i) => ({
+      id: String(n?.id || ('n' + i)),
+      label: String(n?.label || n?.title || ('节点' + (i + 1))).slice(0, 12),
+      sub: String(n?.sub || '').slice(0, 12),
+      note: String(n?.note || '').slice(0, 60),
+      row: n?.row !== undefined ? (Number(n.row) === 1 ? 1 : 0) : null,
+      idx: i,
+    }));
+    const edges = Array.isArray(spec.edges) ? spec.edges.slice(0, 12) : [];
+    const hasExplicitRows = rawNodes.some(n => n.row !== null);
+    const hasLoopBack = edges.some(e => {
+      const fi = rawNodes.findIndex(n => n.id === String(e?.from));
+      const ti = rawNodes.findIndex(n => n.id === String(e?.to));
+      return fi > ti && ti >= 0;
+    });
+    const nodes = rawNodes.map((n, i) => {
+      if (hasExplicitRows) return { ...n, row: n.row === 1 ? 1 : 0 };
+      if (rawNodes.length >= 4) {
+        const split = Math.ceil(rawNodes.length / 2);
+        return { ...n, row: i < split ? 0 : 1 };
+      }
+      return { ...n, row: 0 };
+    });
+    const r0 = nodes.filter(n => n.row === 0);
+    const r1Raw = nodes.filter(n => n.row === 1);
+    // Reverse bottom row when forming a closed loop so edges flow clockwise without crossing!
+    const r1 = (!hasExplicitRows && hasLoopBack && r1Raw.length >= 2) ? [...r1Raw].reverse() : r1Raw;
+    const pos = new Map();
+    const layoutRow = (arr, y) => {
+      const n = arr.length;
+      if (!n) return;
+      const gap = n <= 3 ? 40 : 24;
+      const bw = Math.min(76, Math.floor((316 - (n - 1) * gap) / n));
+      const total = n * bw + (n - 1) * gap;
+      const startX = (340 - total) / 2;
+      arr.forEach((nd, i) => pos.set(nd.id, { cx: startX + i * (bw + gap) + bw / 2, cy: y, w: bw, h: nd.sub ? 38 : 32 }));
+    };
+    layoutRow(r0, r1.length ? 46 : 84);
+    layoutRow(r1, 130);
+
+    return {
+      tabLabel: 'AI 框图流程',
+      title,
+      variable: '链路步骤',
+      min: 1, max: nodes.length, step: 1, initial: 1,
+      formatVal: v => `${v}/${nodes.length} · ${nodes[v - 1].label.slice(0, 8)}`,
+      draw(stepNow) {
+        let svg = `<defs><marker id="visFlowA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${demoBlue}"/></marker><marker id="visFlowO" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="${demoOrange}"/></marker></defs>`;
+        const activeId = nodes[stepNow - 1].id;
+        for (const e of edges) {
+          const a = pos.get(String(e?.from)), b = pos.get(String(e?.to));
+          if (!a || !b) continue;
+          const hot = String(e.from) === activeId || String(e.to) === activeId;
+          const col = hot ? demoOrange : demoBlue;
+          const mk = `url(#${hot ? 'visFlowO' : 'visFlowA'})`;
+          const sameRow = Math.abs(a.cy - b.cy) < 10;
+          if (sameRow && Math.abs(a.cx - b.cx) > a.w + 50) {
+            // Non-adjacent jump on same row -> smooth arc underneath
+            const x1 = a.cx, y1 = a.cy + a.h / 2;
+            const x2 = b.cx, y2 = b.cy + b.h / 2 + 2;
+            const cyCurve = Math.min(162, Math.max(y1, y2) + 34);
+            svg += `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} Q${((x1 + x2) / 2).toFixed(1)} ${cyCurve.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${col}" stroke-width="${hot ? 2.2 : 1.5}" stroke-dasharray="${e.dashed ? '4 3' : ''}" marker-end="${mk}"/>`;
+            if (e.label) svg += demoText((x1 + x2) / 2, cyCurve - 6, String(e.label).slice(0, 10), col);
+          } else {
+            const dx = b.cx - a.cx, dy = b.cy - a.cy;
+            const horiz = sameRow || Math.abs(dx) > Math.abs(dy) * 1.4;
+            const x1 = a.cx + (horiz ? Math.sign(dx) * (a.w / 2) : 0);
+            const y1 = a.cy + (horiz ? 0 : Math.sign(dy) * (a.h / 2));
+            const x2 = b.cx - (horiz ? Math.sign(dx) * (b.w / 2 + 2) : 0);
+            const y2 = b.cy - (horiz ? 0 : Math.sign(dy) * (b.h / 2 + 2));
+            svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="${hot ? 2.3 : 1.5}" stroke-dasharray="${e.dashed ? '4 3' : ''}" marker-end="${mk}"/>`;
+            if (e.label) {
+              const mx = (x1 + x2) / 2;
+              const my = horiz ? (y1 - 10) : ((y1 + y2) / 2 + 4);
+              const shiftX = horiz ? 0 : (dx >= 0 ? 22 : -22);
+              svg += `<text x="${(mx + shiftX).toFixed(1)}" y="${my.toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="${col}">${esc(String(e.label).slice(0, 7))}</text>`;
+            }
+          }
+        }
+        nodes.forEach((nd, i) => {
+          const p = pos.get(nd.id);
+          const hot = i + 1 === stepNow;
+          const col = hot ? demoOrange : demoBlue;
+          svg += `<rect x="${(p.cx - p.w / 2).toFixed(1)}" y="${(p.cy - p.h / 2).toFixed(1)}" width="${p.w}" height="${p.h}" rx="9" fill="${hot ? demoOrange : 'var(--card)'}" fill-opacity="${hot ? '.16' : '1'}" stroke="${col}" stroke-width="${hot ? 2.4 : 1.4}"/>`
+            + `<text x="${p.cx.toFixed(1)}" y="${(nd.sub ? p.cy - 2 : p.cy + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${col}">${esc(nd.label)}</text>`
+            + (nd.sub ? `<text x="${p.cx.toFixed(1)}" y="${(p.cy + 12).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${esc(nd.sub)}</text>` : '');
+        });
+        const cur = nodes[stepNow - 1];
+        return diagram(svg, `当前环节：${cur.label}${cur.sub ? ' (' + cur.sub + ')' : ''}`, cur.note || caption);
+      }
+    };
+  }
+
+  // 4. Universal Concept Map / Timeline / Comparison Pillars Renderer (Humanities / CS / Medicine / Economics)
+  if (kind === 'concept' && Array.isArray(spec.items) && spec.items.length >= 2) {
+    const items = spec.items.slice(0, 6).map((it, i) => ({
+      title: String(it?.title || it?.label || ('要点' + (i + 1))).slice(0, 14),
+      sub: String(it?.sub || it?.desc || '').slice(0, 36),
+      note: String(it?.note || it?.desc || '').slice(0, 100),
+      value: Number.isFinite(Number(it?.value)) ? Math.max(0, Math.min(100, Number(it.value))) : null,
+      color: it?.color ? visColorToken(it.color, demoBlue) : null,
+    }));
+    const layout = String(spec.layout || 'timeline').toLowerCase();
+    const hub = String(spec.hub || title).slice(0, 8);
+
+    return {
+      tabLabel: layout === 'timeline' ? 'AI 时序轴' : (layout === 'radial' ? 'AI 概念星图' : 'AI 对比图谱'),
+      title,
+      variable: '要点切换',
+      min: 1, max: items.length, step: 1, initial: 1,
+      formatVal: v => items[v - 1].title.slice(0, 10),
+      draw(idx) {
+        let svg = '';
+        if (layout === 'radial') {
+          const cx = 170, cy = 88, R = 52;
+          svg += `<circle cx="${cx}" cy="${cy}" r="26" fill="${demoBlue}" fill-opacity=".14" stroke="${demoBlue}" stroke-width="2"/>`
+            + demoText(cx, cy + 4, hub, demoBlue);
+          items.forEach((it, i) => {
+            const ang = -Math.PI / 2 + i * 2 * Math.PI / items.length;
+            const cos = Math.cos(ang), sin = Math.sin(ang);
+            const x = cx + R * cos, y = cy + R * sin;
+            const act = i + 1 === idx, c = act ? demoOrange : (it.color || demoTeal);
+            let tx = x, ty = y + 4, anchor = 'middle';
+            if (cos > 0.45) { anchor = 'start'; tx = x + 11; ty = y + 4; }
+            else if (cos < -0.45) { anchor = 'end'; tx = x - 11; ty = y + 4; }
+            else if (sin < 0) { anchor = 'middle'; tx = x; ty = y - 13; }
+            else { anchor = 'middle'; tx = x; ty = y + 20; }
+            svg += demoLine(cx + 26 * cos, cy + 26 * sin, x, y, c, act ? 2.4 : 1.3)
+              + demoDot(x, y, c, act ? 7 : 5)
+              + demoText(tx, ty, it.title.slice(0, 8), c, anchor);
+          });
+        } else if (layout === 'compare') {
+          const n = items.length;
+          const cw = Math.min(96, Math.floor((316 - (n - 1) * 10) / n));
+          const sx = (340 - (n * cw + (n - 1) * 10)) / 2;
+          items.forEach((it, i) => {
+            const x = sx + i * (cw + 10), act = i + 1 === idx, c = act ? demoOrange : (it.color || demoBlue);
+            const topY = act ? 20 : 28, h = act ? 124 : 112;
+            svg += `<rect x="${x.toFixed(1)}" y="${topY}" width="${cw}" height="${h}" rx="12" fill="${act ? demoOrange : 'var(--card)'}" fill-opacity="${act ? '.12' : '1'}" stroke="${c}" stroke-width="${act ? 2.3 : 1.3}"/>`
+              + `<text x="${(x + cw / 2).toFixed(1)}" y="${topY + 24}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${c}">${esc(it.title.slice(0, 8))}</text>`;
+            if (it.value !== null) {
+              const barW = cw - 20, fillW = Math.max(4, barW * it.value / 100);
+              svg += `<rect x="${(x + 10).toFixed(1)}" y="${topY + 38}" width="${barW}" height="7" rx="3.5" fill="var(--border)"/>`
+                + `<rect x="${(x + 10).toFixed(1)}" y="${topY + 38}" width="${fillW.toFixed(1)}" height="7" rx="3.5" fill="${c}"/>`
+                + `<text x="${(x + cw / 2).toFixed(1)}" y="${topY + 60}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${c}">${it.value}%</text>`;
+            }
+            if (it.sub) {
+              const parts = it.sub.split(/[·,，\s]+/).filter(Boolean);
+              const line1 = (parts[0] || it.sub).slice(0, 8);
+              const line2 = (parts.slice(1).join(' ') || (it.sub.length > 8 ? it.sub.slice(8, 16) : '')).slice(0, 8);
+              const baseY = it.value !== null ? topY + 80 : topY + 58;
+              svg += `<text x="${(x + cw / 2).toFixed(1)}" y="${baseY}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${esc(line1)}</text>`;
+              if (line2) svg += `<text x="${(x + cw / 2).toFixed(1)}" y="${baseY + 14}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${esc(line2)}</text>`;
+            }
+          });
+        } else {
+          // timeline
+          svg += demoLine(28, 76, 312, 76, 'var(--border)', 3);
+          const n = items.length;
+          const activeX = 44 + (252 * (idx - 1) / Math.max(1, n - 1));
+          svg += demoLine(28, 76, activeX, 76, demoBlue, 3);
+          items.forEach((it, i) => {
+            const x = 44 + (252 * i / Math.max(1, n - 1));
+            const act = i + 1 === idx, c = act ? demoOrange : (i + 1 < idx ? demoBlue : 'var(--muted)');
+            svg += demoDot(x, 76, c, act ? 8 : 5.5)
+              + demoText(x, i % 2 === 0 ? 52 : 106, it.title.slice(0, 9), c);
+          });
+          const cur = items[idx - 1];
+          if (cur.sub) svg += demoText(170, 144, cur.sub.slice(0, 28), demoBlue);
+        }
+        const cur = items[idx - 1];
+        return diagram(svg, `${idx}/${items.length} · ${cur.title}`, cur.note || cur.sub || caption);
+      }
+    };
+  }
+  return null;
+}
+
 function buildQuestionVisualSpecs(q, subjectId) {
   if (!q) return [];
   const specs = [];
@@ -1530,6 +2303,12 @@ function buildQuestionVisualSpecs(q, subjectId) {
     seenTitle.add(spec.title);
     specs.push({ ...spec, tabLabel: tabLabel || spec.tabLabel || spec.title.slice(0, 8) });
   };
+
+  // 0. Priority #1: AI-generated declarative visualSpec attached directly to imported/custom questions!
+  if (q.visualSpec && typeof q.visualSpec === 'object') {
+    const customLab = buildCustomVisualSpecLab(q.visualSpec);
+    if (customLab) addSpec(customLab, customLab.tabLabel);
+  }
 
   const topics = typeof questionTopics === 'function' ? questionTopics(q) : [];
   const fullText = [q.stem, q.hint, q.explanation, ...topics].filter(Boolean).join('\n');

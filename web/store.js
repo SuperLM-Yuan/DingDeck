@@ -334,8 +334,11 @@ function renderAllDecksModal() {
               <div class="ad-ico" style="background:${esc(d.color || '#7C3AED')}">${esc(d.ico || '图')}</div>
               <div class="ad-body">
                 <div class="ad-title">${esc(d.name)}</div>
-                <div class="ad-meta">${esc(d.badge)} · ${inst ? `已安装 ${visualPackStatus.count} 张原图` : esc(d.sizeLabel)}</div>
+                <div class="ad-meta">${inst ? `已安装 ${visualPackStatus.count} 张原图` : esc(d.sizeLabel)}</div>
               </div>
+            </div>
+            <div class="store-card-act-row">
+              <span class="badge">${esc(d.badge)}</span>
               <button class="sync-mini-btn primary" onclick="closeAllDecksModal();openVisualPackModal(false)">${inst ? '管理/清理' : '下载资源包'}</button>
             </div>
             <div class="store-desc">${esc(d.desc)}</div>
@@ -348,8 +351,11 @@ function renderAllDecksModal() {
               <div class="ad-ico" style="background:${esc(d.color || '#0D9488')}">${esc(d.ico || '词')}</div>
               <div class="ad-body">
                 <div class="ad-title">${esc(d.name)}</div>
-                <div class="ad-meta">${esc(d.badge)} · ${esc(d.sizeLabel)}</div>
+                <div class="ad-meta">${esc(d.sizeLabel)}</div>
               </div>
+            </div>
+            <div class="store-card-act-row">
+              <span class="badge">${esc(d.badge)}</span>
               <span class="badge">敬请期待</span>
             </div>
             <div class="store-desc">${esc(d.desc)}</div>
@@ -362,10 +368,13 @@ function renderAllDecksModal() {
             <div class="ad-ico" style="background:${esc(d.color || '#0284C7')}">${esc(d.ico || '词')}</div>
             <div class="ad-body">
               <div class="ad-title">${esc(d.name)}</div>
-              <div class="ad-meta"><span class="badge new" style="margin-right:4px">${esc(d.badge)}</span>${esc(d.sizeLabel)}</div>
+              <div class="ad-meta">${esc(d.sizeLabel)}</div>
             </div>
+          </div>
+          <div class="store-card-act-row">
+            <span class="badge new">${esc(d.badge)}</span>
             ${installed ? `
-              <div style="display:flex;gap:5px">
+              <div class="store-card-acts">
                 <button class="sync-mini-btn primary" onclick="openDownloadedOfficialDeck('${esc(d.id)}')">立即刷词</button>
                 <button class="ad-del" onclick="deleteCustomDeck('${esc(d.id)}')">卸载</button>
               </div>` : `

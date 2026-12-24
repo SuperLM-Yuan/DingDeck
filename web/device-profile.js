@@ -51,7 +51,9 @@ async function deviceProfile(data) {
 }
 
 let profileWrites=Promise.resolve();
+let aiProfileVersion=0;
 function rememberAI(config) {
+  aiProfileVersion++;
   const json=config?JSON.stringify({id:config.id,model:config.model,token:config.token,
     address:config.url.href,verified:config.verified,inkSkip:!!config.inkSkip}):'';
   profileWrites=profileWrites.then(()=>deviceProfile(json)).catch(()=>false);
@@ -59,9 +61,10 @@ function rememberAI(config) {
 }
 
 async function restoreAI() {
+  const ver=aiProfileVersion;
   try {
     const json=await deviceProfile();
-    if(!json || activeModel || setupRequest || matEl('aiModal').classList.contains('open'))return;
+    if(ver!==aiProfileVersion || !json || activeModel || setupRequest || matEl('aiModal').classList.contains('open'))return;
     const saved=JSON.parse(json);
     const preset=aiProviders[saved.id];
     if(!preset || !saved.model || typeof saved.token!=='string')return;

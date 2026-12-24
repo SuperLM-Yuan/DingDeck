@@ -118,12 +118,12 @@
 <div class="ob-tour" id="onboardingOverlay" aria-hidden="true">
   <svg class="ob-mask-svg" id="obMaskSvg" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">
     <defs>
-      <mask id="obHoleMask">
-        <rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF"></rect>
+      <mask id="obHoleMask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+        <rect id="obMaskBg" x="0" y="0" width="100%" height="100%" fill="#FFFFFF"></rect>
         <rect id="obMaskHole" x="0" y="0" width="0" height="0" rx="16" ry="16" fill="#000000"></rect>
       </mask>
     </defs>
-    <rect x="0" y="0" width="100%" height="100%" fill="rgba(6, 11, 22, 0.72)" mask="url(#obHoleMask)"></rect>
+    <rect id="obMaskOverlay" x="0" y="0" width="100%" height="100%" fill="rgba(6, 11, 22, 0.72)" mask="url(#obHoleMask)"></rect>
   </svg>
   <div class="ob-shield" id="obShieldTop"></div>
   <div class="ob-shield" id="obShieldBottom"></div>
@@ -326,6 +326,13 @@
         </label>
         <label class="set-row"><span class="set-title">补齐后显示「补」角标</span>
           <input type="checkbox" id="makeupMark" onchange="markScheduleDirty()">
+        </label>
+        <label class="set-row" id="rowDeckSeenXp"><span class="set-meta"><span class="set-title">学科计分类型</span>
+          <span class="set-sub" id="lblDeckSeenXpHint" style="display:block">背诵类每次遇见 +2 XP；理工实练类仅作答/推导计分</span></span>
+          <select id="selDeckSeenXp" onchange="changeDeckSeenXp(this.value)">
+            <option value="memorize">文科 / 背诵类（遇见 +2）</option>
+            <option value="stem">理工 / 实练类（仅作答）</option>
+          </select>
         </label>
         <div class="set-row"><span id="scheduleHint" class="set-sub"></span></div>
       </div>
@@ -766,23 +773,29 @@
     </div>
     <div class="set-sheet-body">
       <div class="seg material-tabs">
-        <button data-mode="text" onclick="materialMode('text')">试题文本</button>
-        <button data-mode="office" onclick="materialMode('office')">Word / Excel</button>
-        <button data-mode="json" onclick="materialMode('json')">AI 导题</button>
-        <button data-mode="book" onclick="materialMode('book')">教材制卡</button>
+        <button data-mode="quiz" onclick="materialMode('quiz')">📝 试卷 / 题库</button>
+        <button data-mode="book" onclick="materialMode('book')">📚 教材 / 笔记</button>
+        <button data-mode="vocab" onclick="materialMode('vocab')">🔤 单词书</button>
       </div>
-      <div class="material-header"><input id="materialName" maxlength="32" aria-label="新题库名称" placeholder="题库名称，如 高数期末">
-        <select id="materialType" aria-label="题型" onchange="materialHelp()">
-          <option value="auto">自动识别</option><option value="single">单选 / 多选</option>
+      <div class="material-header">
+        <input id="materialName" maxlength="32" aria-label="资料名称" placeholder="试卷/题库名称，如 考研政治模拟卷 / 高数期末">
+        <select id="materialType" aria-label="纯文本题型" title="仅粘贴纯文本试题时指定题型" onchange="materialHelp()">
+          <option value="auto">题型：自动</option><option value="single">单选 / 多选</option>
           <option value="any">不定项</option><option value="judge">判断</option>
           <option value="fill">填空</option><option value="short">简答</option>
         </select>
+        <select id="materialSeenXp" aria-label="学科计分类型" title="控制该题库/书本是否计入遇见 +2 XP">
+          <option value="auto">计分：自动识别</option>
+          <option value="memorize">文科/背诵（遇见+2）</option>
+          <option value="stem">理工/实练（仅作答）</option>
+        </select>
       </div>
-      <div class="material-info" id="materialHelp"></div>
+      <div class="mat-guide-card" id="materialHelp"></div>
       <div class="material-tools">
-        <label class="pill-btn">选择文件（可多选）<input hidden type="file" id="materialFile" multiple onchange="readMaterial(this)"></label>
-        <button class="pill-btn" onclick="insertMaterialSample()">查看示例</button>
-        <button class="pill-btn" onclick="closeMaterialImport();openImportDeckModal()">导入英语词表</button>
+        <label class="pill-btn" id="matFileLabel"><span id="matFileText">📂 选择文件（多选）</span><input hidden type="file" id="materialFile" multiple onchange="readMaterial(this)"></label>
+        <button type="button" class="pill-btn" id="copyMatPromptBtn" onclick="copyMaterialAiPrompt()">📋 复制 AI 转换指令</button>
+        <button type="button" class="pill-btn" id="pasteMatBtn" hidden onclick="pasteMaterialFromClipboard()">📋 粘贴剪贴板</button>
+        <button type="button" class="pill-btn mat-sample-btn" id="sampleMatBtn" onclick="insertMaterialSample()">查看示例</button>
       </div>
       <div id="scanOcrBox" class="scan-ocr-box" hidden>
         <div class="scan-ocr-head">
@@ -802,23 +815,29 @@
           <button type="button" class="set-pill-btn solid" id="runScanOcrBtn" onclick="runScannedOcr()">📷 AI 视觉识别扫描页（文字+公式）</button>
         </div>
       </div>
-      <textarea id="materialText" class="deck-textarea" spellcheck="false" aria-label="资料原文" placeholder="粘贴题目或选择文件。可在这里修改原文。" oninput="clearMaterialPreview()"></textarea>
-      <div id="personalAI" class="ai-entry">
-        <span><strong>连接 AI</strong><small data-ai-status>可选，离线学习无需连接</small></span>
-        <button type="button" class="set-pill-btn accent" data-ai-open onclick="openAISetup()">连接</button>
-      </div>
-      <div class="material-tools">
-        <button class="set-pill-btn solid" id="parseLocal" onclick="previewMaterial(false)">本地预览</button>
-        <button class="pill-btn" id="parseAI" onclick="previewMaterial(true)">AI 分析</button>
-        <button class="pill-btn" id="stopAI" hidden onclick="stopMaterialWork()">停止</button>
+      <textarea id="materialText" class="deck-textarea" spellcheck="false" aria-label="资料原文" placeholder="粘贴题目、AI 输出的 JSON，或点击上方选择文件…" oninput="onMaterialTextInput()"></textarea>
+      <div class="mat-action-bar" id="matActionBar">
+        <div class="mat-action-left">
+          <button class="set-pill-btn solid" id="parseLocal" onclick="previewMaterial(false)">解析文本 / JSON</button>
+          <span class="mat-or-sep" aria-hidden="true">或</span>
+          <button class="set-pill-btn accent" id="parseAI" onclick="previewMaterial(true)">✨ AI 智能提取</button>
+          <label class="mat-sync-cc" id="matSyncConceptWrap" title="点击「✨ AI 整理制卡 / 智能提取」时，自动比对成就墙，为尚未覆盖的新知识点批量生成精编互推/箭链概念卡">
+            <input type="checkbox" id="matSyncConceptCards" checked>
+            <span>同步新增成就墙新知识点</span>
+          </label>
+          <button class="pill-btn" id="stopAI" hidden onclick="stopMaterialWork()">停止</button>
+        </div>
+        <div id="personalAI" class="mat-ai-mini">
+          <small data-ai-status>AI 未连接</small>
+          <button type="button" class="pill-btn" data-ai-open onclick="openAISetup()">连接 AI</button>
+        </div>
       </div>
       <div id="materialStatus" role="status"></div>
-      <p class="material-info">确认导入后，每题涉及的知识点会记一次遇见。教材会保存可读原文（含未选入的段落）。启用同步后这些内容也会同步。</p>
       <div id="bookSummary"></div>
       <div id="materialPreview"></div>
     </div>
     <div class="set-sheet-ftr">
-      <span id="materialCount">预览后可修改答案和知识点</span>
+      <span id="materialCount">预览后可核对修改答案和知识点</span>
       <button disabled id="materialSave" class="set-pill-btn solid" onclick="saveMaterialDeck()">确认导入</button>
     </div>
   </section>
