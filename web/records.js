@@ -495,7 +495,7 @@ function renderWall() {
         </span>
         <span class="wall-spine" aria-hidden="true">${esc(x.title)}</span>
         </button>
-        <div class="wall-detail" id="wallDetail${i+j}" ${open?'':'inert'}><div>${open ? wallDetail(x) : ''}</div></div>
+        <div class="wall-detail" id="wallDetail${i+j}" onclick="event.stopPropagation()" ${open?'':'inert'}><div>${open ? wallDetail(x) : ''}</div></div>
       </article>`;
     });
     html += '</div>';

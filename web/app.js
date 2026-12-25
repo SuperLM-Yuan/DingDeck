@@ -4799,6 +4799,153 @@ function dismissBootCurtain() {
   });
 }
 
+// Native-style right-click Paste/Copy/Cut/Select-All menu for editable inputs in Desktop WebView2
+// (pywebview disables the default Chromium context menu when debug=False).
+(function initEditableContextMenu() {
+  let menuEl = null;
+  let targetEl = null;
+
+  function isEditableInput(el) {
+    if (!el || el.disabled) return false;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "INPUT") {
+      const t = String(el.type || "text").toLowerCase();
+      return ["text", "search", "url", "email", "password", "number", "tel"].includes(t);
+    }
+    return false;
+  }
+
+  function closeMenu() {
+    if (menuEl) menuEl.hidden = true;
+    targetEl = null;
+  }
+
+  async function readClip() {
+    try {
+      if (window.pywebview?.api?.read_clipboard) {
+        const res = await window.pywebview.api.read_clipboard();
+        if (typeof res === "string") return res;
+      }
+    } catch {}
+    try {
+      if (ANDROID_MODE && typeof window.AndroidBridge?.pasteText === "function") {
+        return String(window.AndroidBridge.pasteText() || "");
+      }
+    } catch {}
+    try {
+      if (navigator.clipboard?.readText) return await navigator.clipboard.readText();
+    } catch {}
+    return "";
+  }
+
+  async function writeClip(txt) {
+    try {
+      if (window.pywebview?.api?.write_clipboard) {
+        await window.pywebview.api.write_clipboard(txt);
+        return true;
+      }
+    } catch {}
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(txt);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function insertAtSelection(el, text) {
+    if (!el || el.readOnly) return;
+    el.focus();
+    const val = String(el.value || "");
+    const canSlice = typeof el.selectionStart === "number" && typeof el.selectionEnd === "number";
+    const start = canSlice ? el.selectionStart : val.length;
+    const end = canSlice ? el.selectionEnd : val.length;
+    const next = val.slice(0, start) + text + val.slice(end);
+    el.value = next;
+    if (canSlice) {
+      const pos = start + text.length;
+      try { el.setSelectionRange(pos, pos); } catch {}
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function ensureMenu() {
+    if (menuEl) return menuEl;
+    menuEl = document.createElement("div");
+    menuEl.id = "ddInputMenu";
+    menuEl.className = "dd-ctx-menu";
+    menuEl.hidden = true;
+    menuEl.innerHTML = `
+      <button type="button" data-act="paste">📋 粘贴</button>
+      <button type="button" data-act="copy">📑 复制</button>
+      <button type="button" data-act="cut">✂️ 剪切</button>
+      <button type="button" data-act="all">☑️ 全选</button>`;
+    menuEl.addEventListener("mousedown", e => e.preventDefault());
+    menuEl.addEventListener("click", async e => {
+      const btn = e.target.closest("button[data-act]");
+      const el = targetEl;
+      if (!btn || !el) { closeMenu(); return; }
+      const act = btn.dataset.act;
+      closeMenu();
+      const val = String(el.value || "");
+      const hasSel = typeof el.selectionStart === "number" && el.selectionEnd > el.selectionStart;
+      const selTxt = hasSel ? val.slice(el.selectionStart, el.selectionEnd) : "";
+      if (act === "paste") {
+        const clip = await readClip();
+        if (clip) insertAtSelection(el, clip);
+        else if (typeof showKeyToast === "function") showKeyToast("剪贴板为空，也可直接按 Ctrl+V", "");
+      } else if (act === "copy") {
+        if (selTxt) await writeClip(selTxt);
+      } else if (act === "cut") {
+        if (selTxt && !el.readOnly) {
+          await writeClip(selTxt);
+          insertAtSelection(el, "");
+        }
+      } else if (act === "all") {
+        el.focus();
+        try { el.select(); } catch {}
+      }
+    });
+    document.body.appendChild(menuEl);
+    return menuEl;
+  }
+
+  document.addEventListener("contextmenu", e => {
+    if (!window.pywebview && !SERVER_MODE) return;
+    const el = e.target;
+    if (!isEditableInput(el)) {
+      closeMenu();
+      return;
+    }
+    e.preventDefault();
+    targetEl = el;
+    el.focus();
+    const m = ensureMenu();
+    const hasSel = typeof el.selectionStart === "number" && el.selectionEnd > el.selectionStart;
+    m.querySelector('[data-act="copy"]').disabled = !hasSel;
+    m.querySelector('[data-act="cut"]').disabled = !hasSel || !!el.readOnly;
+    m.querySelector('[data-act="paste"]').disabled = !!el.readOnly;
+    m.querySelector('[data-act="all"]').disabled = !String(el.value || "").length;
+    m.hidden = false;
+    const mw = m.offsetWidth || 124, mh = m.offsetHeight || 138;
+    const x = Math.min(window.innerWidth - mw - 8, Math.max(8, e.clientX));
+    const y = Math.min(window.innerHeight - mh - 8, Math.max(8, e.clientY));
+    m.style.left = x + "px";
+    m.style.top = y + "px";
+  });
+
+  document.addEventListener("pointerdown", e => {
+    if (menuEl && !menuEl.hidden && !menuEl.contains(e.target)) closeMenu();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && menuEl && !menuEl.hidden) closeMenu();
+  });
+  window.addEventListener("blur", closeMenu);
+  window.addEventListener("scroll", closeMenu, true);
+})();
+
 (async function boot() {
   await initPersistence();
   ensureUsageTenureRecorded();

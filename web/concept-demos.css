@@ -19,7 +19,8 @@
 .concept-demo button:hover,.concept-demo button:focus-visible { border-color:var(--primary) }
 .concept-demo [aria-pressed=true],.concept-demo [data-play] { background:var(--primary); color:var(--card); border-color:transparent }
 .demo-top,.demo-slider,.example-pager { display:flex; gap:8px; justify-content:space-between; align-items:center }
-.demo-top b { font-size:14px; font-weight:750; line-height:1.4 }
+.demo-top { flex-wrap:wrap; row-gap:6px; margin-bottom:6px }
+.demo-top b { font-size:14px; font-weight:750; line-height:1.4; flex:1 1 175px; min-width:0; word-break:break-word }
 .demo-canvas { display:block; width:100%; aspect-ratio:340/174; margin:6px 0; touch-action:pan-x; cursor:ew-resize; user-select:none }
 .concept-demo .demo-canvas text { font:600 11px system-ui,"Microsoft YaHei",sans-serif; pointer-events:none; paint-order:stroke; stroke:var(--hint-bg); stroke-width:3px; stroke-linejoin:round }
 .demo-slider label { flex:1; min-width:0; color:var(--muted); font-size:12px }
@@ -51,8 +52,10 @@
 .demo-fig input { width:100% }
 @media(max-width:500px) {
   .concept-demo { padding:8px; font-size:12px }
-  .concept-demo button { padding:4px 7px; font-size:11px }
+  .concept-demo button { padding:4px 7px; font-size:11px; min-height:28px }
+  .demo-top { gap:6px; row-gap:6px }
   .demo-top b,.demo-value { font-size:13px }
+  .demo-top b { flex:1 1 100% }
   .demo-canvas { width:calc(100% + 8px); margin-left:-4px }
   .demo-slider label { font-size:11px }
   .concept-demo .demo-canvas text { font-size:11.5px }
