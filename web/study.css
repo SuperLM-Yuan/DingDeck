@@ -31,10 +31,87 @@ body.dark .exam-row input { color-scheme:dark }
 .day-pill:has(.day-ext-tag),.sb-plan-item:has(.day-ext-tag) { border:1.5px dashed #fb923c }
 #recordsModal { z-index:10010; padding:12px }
 body.ob-records-active #recordsModal { z-index:99 !important; }
-.records-sheet.modal { max-width:700px; padding:0; display:flex; flex-direction:column; overflow:hidden; height:90vh; max-height:92dvh }
+.records-sheet.modal { position:relative; max-width:700px; padding:0; display:flex; flex-direction:column; overflow:hidden; height:90vh; max-height:92dvh }
 .records-sheet .set-sheet-hdr { flex:none; padding:15px 19px; background:var(--card) }
 .records-sheet h3 { margin:0 }
-#recordsContent { overflow-y:auto; overscroll-behavior:contain; padding:14px 18px 28px; background:var(--bg); font-size:14px; font-variant-numeric:tabular-nums }
+#recordsContent {
+  overflow-y:auto; overscroll-behavior:contain;
+  padding:14px 22px 28px 18px;
+  background:var(--bg); font-size:14px; font-variant-numeric:tabular-nums;
+  scrollbar-width:none; -ms-overflow-style:none;
+}
+#recordsContent::-webkit-scrollbar { display:none; }
+
+/* Safe-scroll ambient edge indicator: Plan D whisper dots (idle) + Plan A aurora glow (scrolling/edge touch) */
+@keyframes rsgDotBreath {
+  0%, 100% { opacity:0.26; transform:scale(0.88); }
+  50%      { opacity:0.86; transform:scale(1.16); }
+}
+.rec-scroll-glow {
+  position:absolute;
+  top:58px; bottom:12px; right:0;
+  width:30px;
+  pointer-events:none;
+  z-index:6;
+  display:flex; align-items:center; justify-content:flex-end;
+  transition:opacity .28s ease;
+}
+.rec-scroll-glow.hidden { opacity:0 !important; }
+.rec-scroll-glow .rsg-dots {
+  position:relative; z-index:2;
+  display:flex; flex-direction:column; gap:6px;
+  padding-right:6px;
+  transition:opacity .26s ease, transform .26s ease;
+}
+.rec-scroll-glow .rsg-dots i {
+  display:block; width:4px; height:4px; border-radius:99px;
+  background:#3B82F6;
+  box-shadow:0 0 8px rgba(59, 130, 246, 0.65);
+  animation:rsgDotBreath 2.8s ease-in-out infinite;
+}
+.rec-scroll-glow .rsg-dots i:nth-child(2) { animation-delay:0.35s; }
+.rec-scroll-glow .rsg-dots i:nth-child(3) { animation-delay:0.70s; }
+body.dark .rec-scroll-glow .rsg-dots i {
+  background:#60A5FA;
+  box-shadow:0 0 9px rgba(96, 165, 250, 0.78);
+}
+.rec-scroll-glow .rsg-aurora {
+  position:absolute;
+  top:4%; bottom:4%; right:0;
+  width:28px;
+  opacity:0;
+  transform:translate3d(6px, 0, 0) scaleY(0.92);
+  background:radial-gradient(ellipse 100% 50% at 100% 50%,
+    rgba(59, 130, 246, 0.36) 0%,
+    rgba(56, 189, 248, 0.16) 50%,
+    rgba(59, 130, 246, 0) 100%);
+  transition:opacity .28s ease, transform .32s cubic-bezier(.22, 1, .36, 1);
+  will-change:opacity, transform;
+}
+.rec-scroll-glow .rsg-aurora::after {
+  content:"";
+  position:absolute;
+  top:16%; bottom:16%; right:2px;
+  width:2.5px; border-radius:99px;
+  background:linear-gradient(180deg, transparent, rgba(59, 130, 246, 0.48), rgba(14, 165, 233, 0.42), transparent);
+}
+body.dark .rec-scroll-glow .rsg-aurora {
+  background:radial-gradient(ellipse 100% 50% at 100% 50%,
+    rgba(96, 165, 250, 0.42) 0%,
+    rgba(56, 189, 248, 0.18) 52%,
+    rgba(59, 130, 246, 0) 100%);
+}
+body.dark .rec-scroll-glow .rsg-aurora::after {
+  background:linear-gradient(180deg, transparent, rgba(125, 211, 252, 0.62), transparent);
+}
+.rec-scroll-glow.active .rsg-aurora {
+  opacity:1;
+  transform:translate3d(0, 0, 0) scaleY(1);
+}
+.rec-scroll-glow.active .rsg-dots {
+  opacity:0.10;
+  transform:scale(0.84);
+}
 .record-controls,.record-date>div,.record-heading,.study-session>button,.wall-title,.record-summary>div:first-child {
   display:flex; align-items:center; justify-content:space-between; gap:6px;
 }
@@ -134,7 +211,7 @@ body.ob-records-active #recordsModal { z-index:99 !important; }
 }
 @media(max-width:420px) {
   #recordsModal { padding:6px }
-  #recordsContent { padding:12px 10px 24px }
+  #recordsContent { padding:12px 16px 24px 10px }
   .wall-meta { font-size:10px }
   .wall-title .rank-mark { width:28px }
   .record-controls .seg button { padding:6px 8px }
@@ -350,9 +427,82 @@ body.dark .lp-upgrade-tip { color:#FCD34D; }
 @media (min-width: 960px) {
   .stage.wide-stage.lp-wide { max-width:min(1480px, 100%) !important; width:100%; margin:0 auto; }
 }
-@media (min-width: 1220px) {
+@media (min-width: 1160px) {
   body.desk-lp-mode .workspace-shell { grid-template-columns:252px minmax(0, 1fr) 0px; }
-  body.desk-lp-mode .desk-inspector { opacity:0; padding:0; border-left-color:transparent; pointer-events:none; }
+  body.desk-lp-mode:not(.desk-lp-entering) .desk-inspector {
+    opacity:0;
+    padding-left:0;
+    padding-right:0;
+    transform:translate3d(100%, 0, 0);
+    border-left-color:transparent;
+    pointer-events:none;
+  }
+  body.desk-lp-entering .desk-inspector {
+    position:fixed;
+    top:0; right:0; width:316px; height:100vh;
+    z-index:22;
+    padding:14px;
+    border-left:1px solid var(--border);
+    pointer-events:none;
+    transition:transform .40s cubic-bezier(.22, 1, .36, 1), opacity .30s ease !important;
+    transform:translate3d(100%, 0, 0);
+    opacity:0;
+  }
+  body.desk-lp-entering-pre .desk-inspector {
+    transition:none !important;
+    transform:translate3d(0, 0, 0);
+    opacity:1;
+  }
+  body.desk-lp-exiting-pre .desk-inspector {
+    transition:none !important;
+    opacity:0;
+    transform:translate3d(100%, 0, 0);
+  }
+  body.desk-lp-exiting:not(.desk-lp-exiting-pre) .desk-inspector {
+    transition:transform .40s cubic-bezier(.22, 1, .36, 1), opacity .30s ease !important;
+    opacity:1;
+    transform:translate3d(0, 0, 0);
+  }
+}
+
+/* Apple Keynote Zero-Text-Shift Magic Morph Shell for Study <-> Learning Path */
+.dd-morph-shell {
+  position:fixed;
+  z-index:24;
+  overflow:hidden;
+  pointer-events:none;
+  will-change:left, top, width, height, opacity;
+  transition:
+    left .40s cubic-bezier(.22, 1, .36, 1),
+    top .40s cubic-bezier(.22, 1, .36, 1),
+    width .40s cubic-bezier(.22, 1, .36, 1),
+    height .40s cubic-bezier(.22, 1, .36, 1),
+    border-radius .38s cubic-bezier(.22, 1, .36, 1),
+    opacity .22s ease;
+}
+.dd-morph-shell.dissolve {
+  opacity:0;
+}
+.dd-morph-frozen {
+  position:absolute;
+  top:0; left:0;
+  pointer-events:none;
+  will-change:opacity;
+  transition:opacity .13s ease-out;
+}
+.dd-morph-frozen.out {
+  opacity:0;
+}
+#stage.stage-morph-hidden {
+  opacity:0 !important;
+  pointer-events:none;
+}
+#stage.stage-morph-reveal {
+  animation:ddStageReveal .24s cubic-bezier(.22, 1, .36, 1) forwards;
+}
+@keyframes ddStageReveal {
+  from { opacity:0; }
+  to   { opacity:1; }
 }
 .lp-graph-backdrop {
   position:fixed; inset:0; z-index:415;

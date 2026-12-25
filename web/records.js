@@ -107,6 +107,7 @@ function renderRecords() {
       ${decks.map(d=>`<option value="${esc(d.id)}" ${r.sid===d.id?'selected':''}>${esc(d.label)}</option>`).join('')}
     </select></div><div id="recordBody"></div>`;
   el.scrollTop = 0;
+  initRecordsScrollGlow();
   if (r.wall) { loadWall(decks); return; }
   const length = {day:10,month:7,year:4}[r.period];
   const prefix = r.date.slice(0,length), dayView = r.period === 'day';
@@ -160,6 +161,7 @@ function renderRecords() {
       <small>${esc(g.d.label)}${g.day?' · Day '+g.day:' · 自由练习'}${g.group && g.day!==g.group ? ' → Day '+Number(g.group) : ''}</small></span>
       <span>详情 ›</span></button><div id="session${i}" hidden></div></div>`).join('') ||
       '<p class="record-note">这段时间还没有学习记录。</p>'}`;
+  requestAnimationFrame(refreshRecordsScrollGlow);
 }
 
 async function toggleSession(index, limit = 5) {
@@ -503,6 +505,7 @@ function renderWall() {
   grid.innerHTML = html + (found.length>cards.length ? '<button class="pill-btn more-wall" onclick="records.limit+=24;renderWall()">继续加载</button>' :
     !cards.length ? '<p class="record-note">没有匹配的词或题目</p>' : '');
   if (cards[r.focus]?.concept) activateConceptDemo(grid.querySelector('.expanded'),cards[r.focus]);
+  refreshRecordsScrollGlow();
 }
 
 
@@ -584,6 +587,44 @@ function toggleWallItem(index) {
     }
   }
   records.focus = next;
+  setTimeout(refreshRecordsScrollGlow, 380);
+}
+
+let _recScrollGlowInited = false;
+let _recScrollGlowTimer = null;
+function refreshRecordsScrollGlow() {
+  const sc = document.getElementById('recordsContent');
+  const gl = document.getElementById('recordsScrollGlow');
+  if (!sc || !gl) return;
+  const scrollable = sc.scrollHeight > sc.clientHeight + 14;
+  gl.classList.toggle('hidden', !scrollable);
+  if (!scrollable) gl.classList.remove('active');
+}
+function initRecordsScrollGlow() {
+  const sc = document.getElementById('recordsContent');
+  const gl = document.getElementById('recordsScrollGlow');
+  if (!sc || !gl) return;
+  if (!_recScrollGlowInited) {
+    _recScrollGlowInited = true;
+    const pulse = (ms = 920) => {
+      if (sc.scrollHeight <= sc.clientHeight + 14) { gl.classList.add('hidden'); return; }
+      gl.classList.remove('hidden');
+      gl.classList.add('active');
+      clearTimeout(_recScrollGlowTimer);
+      _recScrollGlowTimer = setTimeout(() => gl.classList.remove('active'), ms);
+    };
+    sc.addEventListener('scroll', () => pulse(920), { passive: true });
+    sc.addEventListener('pointerdown', e => {
+      const r = sc.getBoundingClientRect();
+      if (r.right - e.clientX <= 42) pulse(1100);
+    }, { passive: true });
+    sc.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse') return;
+      const r = sc.getBoundingClientRect();
+      if (r.right - e.clientX <= 36) pulse(650);
+    }, { passive: true });
+  }
+  requestAnimationFrame(refreshRecordsScrollGlow);
 }
 
 // Keep the selected row in view as its height grows and the previous one

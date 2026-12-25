@@ -1344,9 +1344,10 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
   .stage {
     width: 100%; max-width: 680px; flex: none;
     margin: auto 0;
-    transition: max-width .42s cubic-bezier(.22, 1, .36, 1), padding .42s cubic-bezier(.22, 1, .36, 1);
+    transition: padding .36s cubic-bezier(.22, 1, .36, 1);
   }
   .stage.wide-stage { max-width: 920px; margin: 0; }
+  body.daily-brief-active .stage { max-width: 680px; margin: auto 0; transition: none; }
 
   /* Elevated Pro Flashcard on Desktop */
   .card {
@@ -1395,6 +1396,15 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
 @media (min-width: 1160px) {
   .workspace-shell {
     grid-template-columns: 252px minmax(0, 1fr) 316px;
+    transition: grid-template-columns .42s cubic-bezier(.25, .8, .25, 1);
+  }
+  body.desk-zen .workspace-shell,
+  body.desk-zen-animating .workspace-shell,
+  body.desk-zen-exiting .workspace-shell,
+  body.desk-lp-entering .workspace-shell,
+  body.desk-lp-exiting .workspace-shell,
+  body.no-zen-anim .workspace-shell {
+    transition: none;
   }
   .app > .progress-wrap { display: none !important; }
   .prev-word-card { display: none !important; }
@@ -1402,11 +1412,16 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
 
   .desk-inspector {
     display: flex; flex-direction: column; gap: 12px;
+    min-width: 0; box-sizing: border-box;
     height: 100vh; overflow: hidden; padding: 14px;
     background: var(--card); border-left: 1px solid var(--border);
     contain: layout style paint;
     will-change: transform, opacity;
-    transition: opacity .28s ease, transform .36s cubic-bezier(.22, 1, .36, 1);
+    transition: opacity .34s ease, transform .42s cubic-bezier(.25, .8, .25, 1), padding .42s cubic-bezier(.25, .8, .25, 1), border-left-color .30s ease;
+  }
+  .desk-inspector > .ins-card {
+    width: 288px;
+    min-width: 288px;
   }
   body.dark .desk-inspector { background: #131D31; }
 

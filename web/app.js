@@ -2097,7 +2097,7 @@ function renderDesktopVocabChrome(data, ctx) {
     st.classList.toggle("wide-stage", ui.mode === "list" || ui.mode === "reading");
     st.classList.remove("lp-wide");
   }
-  document.body.classList.remove("desk-lp-mode");
+  setDeskLpMode(false);
 
   const metrics = tab.progress;
   if (metrics) renderDesktopStatsCard(metrics.totalDone, metrics.totalTarget, wrongCnt, queue.length, planTitle(tab, ctx.planMeta), metrics);
@@ -2144,6 +2144,149 @@ function renderDesktopVocabChrome(data, ctx) {
   }
 }
 
+function setDeskLpMode(on) {
+  const isLp = Boolean(on);
+  const wasLp = document.body.classList.contains("desk-lp-mode");
+  if (wasLp === isLp || window.innerWidth < 1160) {
+    document.body.classList.toggle("desk-lp-mode", isLp);
+    return;
+  }
+  clearTimeout(window._lpExitTimer);
+  document.body.classList.remove("desk-lp-entering", "desk-lp-entering-pre", "desk-lp-exiting", "desk-lp-exiting-pre");
+  if (isLp) {
+    // Entering Learning Path: snap grid immediately so Learning Path gets its final target rect at 0ms,
+    // while right inspector slides smoothly out to the right via pure GPU fixed overlay!
+    document.body.classList.add("desk-lp-mode", "desk-lp-entering", "desk-lp-entering-pre");
+    void document.body.offsetWidth;
+    requestAnimationFrame(() => {
+      document.body.classList.remove("desk-lp-entering-pre");
+    });
+    window._lpExitTimer = setTimeout(() => {
+      document.body.classList.remove("desk-lp-entering", "desk-lp-entering-pre");
+    }, 450);
+  } else {
+    // Exiting Learning Path: snap grid immediately so Daily Brief / quiz card sits at its exact final rect at 0ms,
+    // while right inspector slides smoothly in from off-screen right via pure GPU transform!
+    document.body.classList.remove("desk-lp-mode");
+    document.body.classList.add("desk-lp-exiting", "desk-lp-exiting-pre");
+    void document.body.offsetWidth;
+    requestAnimationFrame(() => {
+      document.body.classList.remove("desk-lp-exiting-pre");
+    });
+    window._lpExitTimer = setTimeout(() => {
+      document.body.classList.remove("desk-lp-exiting", "desk-lp-exiting-pre");
+    }, 450);
+  }
+}
+
+let _stageMorphTimers = [];
+let _stageMorphEl = null;
+function cleanupStageMorph() {
+  _stageMorphTimers.forEach(clearTimeout);
+  _stageMorphTimers = [];
+  if (_stageMorphEl) {
+    _stageMorphEl.remove();
+    _stageMorphEl = null;
+  }
+  const st = document.getElementById("stage");
+  if (st) {
+    st.classList.remove("stage-morph-hidden", "stage-morph-reveal");
+  }
+}
+
+function getStagePrimaryMorphCard(st) {
+  if (!st) return null;
+  return st.querySelector(":scope > .db-card, :scope > .card, :scope > .done-box, .lp-gate-card, .lp-header-card, .cheat-box");
+}
+
+function captureStageMorphSource() {
+  if (window.innerWidth < 960 || document.body.classList.contains("desk-zen") || document.body.classList.contains("no-micro-anim")) return null;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  const st = document.getElementById("stage");
+  const card = getStagePrimaryMorphCard(st);
+  if (!card) return null;
+  const r = card.getBoundingClientRect();
+  if (r.width < 120 || r.height < 80) return null;
+  const cs = getComputedStyle(card);
+  const clone = card.cloneNode(true);
+  clone.removeAttribute("id");
+  clone.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
+  return {
+    rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+    radius: cs.borderRadius || "20px",
+    bg: cs.backgroundColor || "var(--card)",
+    border: cs.border || "1px solid var(--border)",
+    shadow: cs.boxShadow || "none",
+    clone,
+  };
+}
+
+function playStageMagicMorph(src) {
+  cleanupStageMorph();
+  if (!src) return;
+  const st = document.getElementById("stage");
+  const target = getStagePrimaryMorphCard(st);
+  if (!target) return;
+  const tr = target.getBoundingClientRect();
+  if (tr.width < 120 || tr.height < 80) return;
+  const tcs = getComputedStyle(target);
+
+  // Hide real target stage cleanly while keeping its exact final layout geometry (ZERO reflow / ZERO text shift!)
+  st.classList.add("stage-morph-hidden");
+
+  const shell = document.createElement("div");
+  shell.className = "dd-morph-shell";
+  shell.style.left = src.rect.left + "px";
+  shell.style.top = src.rect.top + "px";
+  shell.style.width = src.rect.width + "px";
+  shell.style.height = src.rect.height + "px";
+  shell.style.borderRadius = src.radius;
+  shell.style.background = src.bg;
+  shell.style.border = src.border;
+  shell.style.boxShadow = src.shadow;
+
+  // Freeze old content at its exact original width so text NEVER reflows or jumps while fading out!
+  const frozen = document.createElement("div");
+  frozen.className = "dd-morph-frozen";
+  frozen.style.width = src.rect.width + "px";
+  frozen.style.height = src.rect.height + "px";
+  src.clone.style.margin = "0";
+  src.clone.style.width = src.rect.width + "px";
+  src.clone.style.minHeight = src.rect.height + "px";
+  src.clone.style.border = "none";
+  src.clone.style.boxShadow = "none";
+  src.clone.style.background = "transparent";
+  frozen.appendChild(src.clone);
+  shell.appendChild(frozen);
+
+  document.body.appendChild(shell);
+  _stageMorphEl = shell;
+  void shell.offsetWidth;
+
+  // Beat 1 (0ms -> 125ms): Old text gently fades out IN PLACE with zero width shift;
+  // Beat 1+2 (0ms -> 400ms): White card shell morphs smoothly into exact target rect!
+  requestAnimationFrame(() => {
+    frozen.classList.add("out");
+    shell.style.left = tr.left + "px";
+    shell.style.top = tr.top + "px";
+    shell.style.width = tr.width + "px";
+    shell.style.height = tr.height + "px";
+    shell.style.borderRadius = tcs.borderRadius || "20px";
+  });
+
+  // Beat 3 (185ms -> 410ms): Real new content fades in cleanly at its final locked position while shell dissolves
+  _stageMorphTimers.push(setTimeout(() => {
+    if (_stageMorphEl !== shell) return;
+    st.classList.remove("stage-morph-hidden");
+    st.classList.add("stage-morph-reveal");
+    shell.classList.add("dissolve");
+  }, 185));
+
+  _stageMorphTimers.push(setTimeout(() => {
+    if (_stageMorphEl === shell) cleanupStageMorph();
+  }, 440));
+}
+
 function renderDesktopQuizChrome(data, ctx) {
   renderDesktopSidebarSubjects();
   const ui = state.quizUI[state.subject];
@@ -2184,7 +2327,7 @@ function renderDesktopQuizChrome(data, ctx) {
     st.classList.toggle("wide-stage", ui.view === "cheatsheet" || ui.view === "scan");
     st.classList.toggle("lp-wide", isLpStudio);
   }
-  document.body.classList.toggle("desk-lp-mode", isLpStudio);
+  setDeskLpMode(isLpStudio);
 
   if (inStudyPlan(state.subject) && ui.view !== 'plan') {
     const today=studyDayTabs(state.subject,data).tabs.find(t=>t.isToday).metrics;
@@ -2669,7 +2812,19 @@ function getQuizFiltered(data) {
 }
 
 function toggleQuizType(tid) { state.quizUI[state.subject].types[tid] = !state.quizUI[state.subject].types[tid]; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
-function setQuizView(v) { if (typeof exitScanInkMode === "function" && window.scanInk?.active) exitScanInkMode(false); if (typeof resetLpGraphUiState === "function") resetLpGraphUiState(); state.quizUI[state.subject].view = v==='due'?'plan':v; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
+function setQuizView(v) {
+  if (typeof exitScanInkMode === "function" && window.scanInk?.active) exitScanInkMode(false);
+  if (typeof resetLpGraphUiState === "function") resetLpGraphUiState();
+  const prevView = state.quizUI[state.subject]?.view || "plan";
+  const nextView = v === "due" ? "plan" : v;
+  const shouldMorph = prevView !== nextView && (prevView === "cheatsheet" || nextView === "cheatsheet");
+  const morphSrc = shouldMorph ? captureStageMorphSource() : null;
+  state.quizUI[state.subject].view = nextView;
+  playSfx("flip");
+  saveState();
+  rebuildCurrentQueue(false);
+  if (morphSrc) playStageMagicMorph(morphSrc);
+}
 function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; saveState(); rebuildCurrentQueue(false); }
 
 let quizCorrectAutoTimer = null;

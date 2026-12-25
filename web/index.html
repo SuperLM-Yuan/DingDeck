@@ -284,6 +284,10 @@
   <section class="modal records-sheet" role="dialog" aria-modal="true" aria-label="学习战绩">
     <header class="set-sheet-hdr"><h3>学习战绩</h3><button class="set-close-x" onclick="closeRecords()" aria-label="关闭">✕</button></header>
     <div id="recordsContent"></div>
+    <div class="rec-scroll-glow hidden" id="recordsScrollGlow" aria-hidden="true">
+      <div class="rsg-aurora"></div>
+      <div class="rsg-dots"><i></i><i></i><i></i></div>
+    </div>
   </section>
 </div>
 <div class="modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettings()">
