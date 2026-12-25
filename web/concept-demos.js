@@ -879,12 +879,176 @@ function conceptSpec(item) {
   return { isHumanitiesCard: true, card: humanitiesConceptCard(item) };
 }
 
+const STEM_CONCEPT_GUIDES = [
+  [/泰勒|麦克劳林|Taylor/i, {
+    essence: '用简单的多项式（一次直线、二次抛物线、三次曲线…）在某点附近去「贴合」复杂函数，阶数越高贴得越远越准。',
+    diagram: '蓝线是原函数 e^x，橙色虚线是它在 x=0 处的 n 阶泰勒多项式；向右拖动阶数滑块，看橙线如何一步步贴合蓝线。',
+    key: '常背展开：e^x = 1 + x + x²/2 + o(x²)，sin x = x − x³/6 + o(x³)，ln(1+x) = x − x²/2 + o(x²)。'
+  }],
+  [/洛必达|洛毕达|洛皮塔|等价无穷小|极限/, {
+    essence: '极限研究自变量「无限逼近」某点（而非等于该点）时函数值的趋势；0/0 或 ∞/∞ 型可用洛必达上下同时求导或等价无穷小替换。',
+    diagram: '蓝线是函数值变化，橙点随滑块逼近目标点；观察越靠近 0 时比值如何稳定趋近于一个常数极限。',
+    key: '先化简/乘除因子等价替换，加减不可盲目替换；用洛必达前务必验证确为 0/0 或 ∞/∞ 型。'
+  }],
+  [/变限积分/, {
+    essence: '把定积分的上限变成变量 x，积分值就是「从起点到 x 扫过的面积」，对它求导正好等于最右边那条边界线的高度 f(x)。',
+    diagram: '蓝色阴影是随上限 x 不断增大的累积面积，右侧橙色竖线高度就是此刻面积增长的瞬时速率 f(x)。',
+    key: '核心公式：[∫_a^{φ(x)} f(t)dt]\' = f(φ(x))·φ\'(x)，别忘了乘上限导数 φ\'(x)！'
+  }],
+  [/定积分/, {
+    essence: '把曲边图形切成 n 根极细的矩形条再把面积相加，切得越细（n 越大），矩形总面积越贴近真实曲边面积。',
+    diagram: '浅蓝柱条是黎曼和近似面积；拖动分割数 n 滑块，直观看到锯齿误差随 n 增大迅速消失。',
+    key: '计算靠牛顿-莱布尼茨公式 F(b)−F(a)，遇到对称区间优先查奇偶性（奇零偶倍）。'
+  }],
+  [/导数|割线|切线|绝对值函数|幂函数求导/, {
+    essence: '导数就是曲线在某一点的「瞬时斜率 / 变化快慢」——把连接两点的割线不断拉近，极限位置就是切线。',
+    diagram: '蓝线是原曲线，橙色虚线是切线/割线；拖动滑块缩小横距 h 或移动切点，看斜率如何随位置变化（绝对值在尖点左右斜率不相等故不可导）。',
+    key: '可导必连续，连续不一定可导（如 y=|x| 在 x=0 处有尖角）；切线方程 y−y₀ = f\'(x₀)(x−x₀)。'
+  }],
+  [/极值|拐点|连续性|渐近线|中值定理/, {
+    essence: '极值是「山顶/谷底」（一阶导=0 且左右变号），拐点是「凹凸切换处」（二阶导=0 且左右变号），渐近线是曲线无限贴近的引导直线。',
+    diagram: '拖动横坐标 x 观察切线斜率正负变化：斜率由正变负是极大值，曲线由凹转凸经过拐点。',
+    key: '驻点(f\'=0)未必是极值点（如 y=x³）；闭区间最值一定要把「驻点 + 不可导点 + 端点」全放一起比！'
+  }],
+  [/偏导数|二重积分|二次型/, {
+    essence: '多元函数每次只固定其余变量、沿单个方向看斜率就是偏导数；二重积分把底面区域 D 上方的曲顶柱体按切片累加求体积。',
+    diagram: '图中展示沿截面方向的变化趋势或投影区域切片；拖动滑块相当于移动切面位置观察高度与面积变化。',
+    key: '二重积分先画区域 D 的草图定上下限；遇到圆域 x²+y²≤R² 果断切换极坐标 r dr dθ！'
+  }],
+  [/分部积分|换元积分|微分方程|拉普拉斯/, {
+    essence: '换元积分是把复合函数「拆壳简化」，分部积分按「反对幂指三」转移求导难度；微分方程与拉氏变换则把微积分关系转化为代数方程求解。',
+    diagram: '拖动参数滑块观察衰减/响应曲线形态变化：参数越大，函数收敛或变化速率越明显。',
+    key: '分部积分口诀「反对幂指三」谁靠后谁进 d 后；一阶线性微分方程直接套积分因子公式。'
+  }],
+  [/行列式|矩阵的秩|线性方程组|施密特正交化/, {
+    essence: '行列式衡量线性变换把面积/体积缩放了多少倍（为 0 说明被压扁降维）；矩阵的秩是「真正独立有用的方程/向量个数」。',
+    diagram: '图中几何图形展示变换后的面积缩放或向量组张成空间；拖动参数观察何处面积坍缩为 0（降秩/有非零解）。',
+    key: 'Ax=0 有非零解 ⇔ r(A)<n ⇔ |A|=0；施密特正交化记住「减去在前面已正交向量上的投影」。'
+  }],
+  [/正交变换|特征值|两类曲面积分/, {
+    essence: '特征向量是矩阵变换下「只拉伸不拐弯」的专属方向，拉伸倍数就是特征值；正交变换则只旋转/镜像，完美保持长度和夹角不变。',
+    diagram: '蓝色与橙色箭头对比变换前后的方向变化；拖动角度滑块寻找输入与输出完全共线的特征方向。',
+    key: '实对称矩阵不同特征值的特征向量必正交；常用性质 ∑λᵢ = tr(A)，∏λᵢ = |A|。'
+  }],
+  [/方差|数学期望/, {
+    essence: '数学期望 E(X) 是分布的「重心 / 长期平均值」，方差 D(X) 衡量数据围绕重心的「胖瘦 / 波动离散程度」。',
+    diagram: '观察中心竖线（期望）与两侧展宽区间（标准差）；拖动参数可看到分布重心平移或曲线变宽变矮。',
+    key: '黄金计算公式：D(X) = E(X²) − [E(X)]²；独立时 E(XY)=E(X)E(Y)，D(aX+b)=a²D(X)。'
+  }],
+  [/正态分布|概率密度/, {
+    essence: '概率密度曲线本身高度不是概率，曲线下某区间扫过的「面积」才是事件落在该区间的概率（总面积恒为 1）。',
+    diagram: '钟形曲线对称轴是均值 μ，胖瘦由 σ 决定；拖动滑块观察阴影面积（概率）随区间边界移动的变化。',
+    key: '遇到一般正态 N(μ,σ²) 先标准化 Z=(X−μ)/σ 再查表；记住 68%-95%-99.7% 三西格玛直觉。'
+  }],
+  [/条件概率|全概率|贝叶斯/, {
+    essence: '条件概率是「缩小样本空间」后的新比例；全概率是「分路加权求总概率」，贝叶斯则是「已知结果反推哪条原因概率最大」。',
+    diagram: '图中色块面积对应不同分支的占比；拖动先验概率滑块，观察后验判断如何随之剧烈改变。',
+    key: '看到「已知结果求原因 / 查出阳性求真患病」立刻锁定贝叶斯公式 P(Aᵢ|B) = P(Aᵢ)P(B|Aᵢ)/P(B)。'
+  }],
+  [/泊松分布/, {
+    essence: '当试验次数 n 很大、单次成功概率 p 很小（稀有事件）时，二项分布可以精准用参数 λ=np 的泊松分布近似。',
+    diagram: '柱状图展示不同发生次数 k 的概率分布；拖动 λ 滑块看峰值右移且逐渐接近对称钟形。',
+    key: '泊松分布 P(X=k)=λ^k e^{-λ}/k!，且期望与方差完全相等：E(X) = D(X) = λ。'
+  }],
+  [/幂级数|级数收敛|无穷等比/, {
+    essence: '无穷多个数相加未必无穷大——只要公比 |q|<1 或通项衰减足够快，无穷和会收敛到一个有限值；幂级数在收敛半径 R 内绝对收敛。',
+    diagram: '点列或阶梯线展示前 N 项部分和；拖动项数 N 观察它是稳定逼近水平虚线（收敛）还是冲向无穷（发散）。',
+    key: '先查通项是否趋于 0（必要条件）；幂级数求收敛域别忘了单独检验左右两个端点！'
+  }],
+  [/奇偶性/, {
+    essence: '偶函数图像关于 y 轴左右对称 f(−x)=f(x)，奇函数关于原点中心对称 f(−x)=−f(x)。',
+    diagram: '拖动 x 观察对称位置 −x 的橙点与蓝点高度关系：等高为偶函数，一正一负相反为奇函数。',
+    key: '对称区间 [−a,a] 上定积分：奇函数直接为 0，偶函数等于 2 倍 [0,a] 积分！'
+  }],
+  [/二阶系统|阻尼比|超调量/, {
+    essence: '阻尼比 ζ 决定系统的「性格」：ζ 越小冲得越猛（超调大、震荡久），ζ=1 刚好不震荡，ζ>1 反应偏慢。',
+    diagram: '蓝线是单位阶跃响应曲线，水平虚线是目标稳态值 1；拖动阻尼比 ζ 滑块，直观看到超调峰值与振荡次数如何骤减。',
+    key: '欠阻尼 (0<ζ<1) 最常考：超调量 σ% = e^{-πζ/√(1−ζ²)}×100%，只与阻尼比 ζ 有关！'
+  }],
+  [/传递函数|开环控制|闭环控制|负反馈|稳态误差/, {
+    essence: '传递函数 G(s)=C(s)/R(s) 是系统零初始条件下的「输入输出放大规则」；闭环负反馈把输出拉回与输入比较，能大幅减小稳态误差与抗干扰。',
+    diagram: '方框图展示前向通道与反馈回路信号流向；拖动增益 K 观察闭环输出如何更贴近目标值。',
+    key: '闭环传函 Φ(s)=G/(1+GH)；稳态误差用终值定理 e_ss = lim_{s→0} s·E(s)，务必先确认系统稳定！'
+  }],
+  [/根轨迹/, {
+    essence: '根轨迹画出当开环增益 K 从 0 变到 +∞ 时，闭环极点在复平面上的「移动路线」——只要有分支跑进右半平面，系统就失稳。',
+    diagram: '× 是开环极点（起点），○ 是开环零点（终点），橙点随 K 增大沿轨迹移动；重点看何时穿过虚轴进入右半平面。',
+    key: '必背 180° 相角条件 + 渐近线夹角 (2k+1)π/(n−m) + 分离点求法 + 劳斯表求与虚轴交点 K*。'
+  }],
+  [/劳斯判据/, {
+    essence: '不用费力解高次方程求根，只看特征方程系数排出的劳斯表第一列：全为正号 ⇔ 闭环极点全在左半平面（系统稳定）。',
+    diagram: '拖动增益 K 滑块观察特征根跨越虚轴的临界瞬间，同时对照右侧第一列符号是否变号。',
+    key: '第一列出现变号次数 = 右半平面不稳定极点个数；出现全零行说明有关于原点对称的根（可能临界稳定）。'
+  }],
+  [/频率特性|奈奎斯特|伯德|Bode/i, {
+    essence: '给系统输入不同频率 ω 的正弦波，看稳态输出振幅被放大多少（幅频）以及滞后多少角度（相频）；奈氏判据用开环曲线绕 (−1,j0) 圈数直接判闭环稳定性。',
+    diagram: '复平面极坐标图展示 ω 从 0 增至 ∞ 的轨迹；拖动频率/增益看曲线离致命临界点 (−1,j0) 有多远（相角裕度 γ 与幅值裕度 h）。',
+    key: '稳定裕度判据：Z = P − 2N = 0 才闭环稳定；常用要求 γ > 0 且 h > 1 (dB > 0)。'
+  }],
+  [/香农采样|采样定理/, {
+    essence: '把连续模拟信号离散采样时，采样频率必须严格大于信号最高频率的 2 倍（ω_s > 2ω_max），否则高频会「伪装成低频」产生频谱混叠失真。',
+    diagram: '蓝线是原连续正弦波，橙点是离散采样点；拖动采样率滑块降到临界值以下，看采出的点连起来变成了完全错误的慢波！',
+    key: '香农采样定理：f_s ≥ 2f_max（工程常取 5~10 倍）；还原信号需配合零阶保持器/低通滤波器。'
+  }],
+  [/映射几何|离散系统稳定域/, {
+    essence: 'z = e^{sT} 把连续 s 平面整个「稳定左半平面」卷进离散 z 平面的「单位圆 |z|<1 内部」。',
+    diagram: '左图 s 平面与右图 z 平面联动；拖动极点位置，看 Re(s)<0 如何一一对应到单位圆内 |z|<1。',
+    key: '连续系统看左半平面，离散系统看单位圆内 |z|<1（可用双线性变换回劳斯判据或直接用朱利判据）。'
+  }],
+  [/描述函数/, {
+    essence: '面对非线性环节，把正弦输入产生的输出只保留基波近似为「与振幅 A 有关的等效增益 N(A)」，用 −1/N(A) 与线性部分 G(jω) 的交点判断是否会产生自激振荡。',
+    diagram: '复平面上蓝线是 G(jω)，橙线是负倒描述函数 −1/N(A)；拖动振幅 A 看两线交点是否稳定（从内穿出稳定自振）。',
+    key: '四大前提：奇对称静态非线性、线性部分具充分低通滤波性、无外输入、谐波平衡求交点。'
+  }],
+  [/对偶原理/, {
+    essence: '把系统 (A, B, C) 转置成对偶系统 (Aᵀ, Cᵀ, Bᵀ)，原系统的「能控性」与对偶系统的「能观性」完全等价，设计观测器可直接复用极点配置算法。',
+    diagram: '图中上下对照原系统与对偶系统矩阵流向，切换视角可直观看到输入 B 与输出 C 的完美镜像互换。',
+    key: 'Σ₁ 能控 ⇔ Σ₂ 能观；Σ₁ 能观 ⇔ Σ₂ 能控，特征值完全一致。'
+  }],
+  [/信号流图|梅森|自回路/, {
+    essence: '信号流图是简化版的方框图，梅森增益公式不用一步步化简就能「一步写出」从输入到输出的总传递函数。',
+    diagram: '高亮前向通道与各个独立反馈回路；拖动步骤依次点亮不接触回路组合以核对特征式 Δ。',
+    key: '梅森公式 G = (∑ P_k Δ_k) / Δ，其中 Δ = 1 − ∑Lᵢ + ∑LᵢLⱼ(两两不接触) − …，漏数自回路是头号扣分坑！'
+  }]
+];
+
+function resolveStemGuide(item, spec) {
+  const title = String(item?.title || spec?.title || '').trim();
+  const custom = item?.customCard || (title && typeof aiConceptCardCache !== 'undefined' && aiConceptCardCache.get(title));
+  if (custom && custom.essence) {
+    return {
+      essence: custom.essence.replace(/\{\{([^}]+)\}\}/g, '$1'),
+      diagram: custom.diagramGuide || custom.example || '',
+      key: custom.formula || custom.trap || ''
+    };
+  }
+  const probe = title + ' ' + String(spec?.title || '') + ' ' + String(spec?.exampleTopic || '');
+  const hit = STEM_CONCEPT_GUIDES.find(([re]) => re.test(probe));
+  if (hit) return hit[1];
+  return {
+    essence: `本图将「${title || '该知识点'}」转化为可交互动态模型，拖动下方滑块可实时观察核心量随参数变化的规律。`,
+    diagram: '蓝线/主图形表示基础对象，橙色高亮标注当前滑块位置的瞬时状态或切线/关键点。',
+    key: '配合下方关联例题一起看，先建立直观几何/物理感觉再记公式，不容易忘。'
+  };
+}
+
+function renderStemGuideHtml(item, spec) {
+  const g = resolveStemGuide(item, spec);
+  if (!g) return '';
+  return `<div class="stem-guide-card">
+    <div class="stem-guide-row"><span class="stem-guide-lbl">💡 一句话初识</span><span>${esc(g.essence)}</span></div>
+    ${g.diagram ? `<div class="stem-guide-row"><span class="stem-guide-lbl eye">👀 怎么看图</span><span>${esc(g.diagram)}</span></div>` : ''}
+    ${g.key ? `<div class="stem-guide-row"><span class="stem-guide-lbl key">🎯 考场抓手</span><span>${esc(g.key)}</span></div>` : ''}
+  </div>`;
+}
+
 function conceptDemoHtml(item) {
   const spec=conceptSpec(item);
   const examples=item.examples||[];
   const bodyHtml = spec?.isHumanitiesCard
     ? renderHumanitiesCardHtml(spec.card)
-    : (spec ? `<div class="demo-top"><b>${esc(spec.title)}</b><button type="button" data-play>播放</button></div>
+    : (spec ? `${renderStemGuideHtml(item, spec)}
+      <div class="demo-top"><b>${esc(spec.title)}</b><button type="button" data-play>播放</button></div>
       <svg class="demo-canvas" viewBox="0 0 340 174" role="img" aria-label="${esc(spec.title)}"></svg>
       <div class="demo-slider"><label>${esc(spec.variable)}<output></output>
         <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${spec.initial}">
@@ -1887,11 +2051,52 @@ function visColorToken(c, fallback = demoBlue) {
   return m[String(c || '').toLowerCase()] || fallback;
 }
 
+function compileSafeMathExpr(rawExpr, vars = ['x', 'y', 'z', 't', 's']) {
+  let s = String(rawExpr || '').trim();
+  if (!s || s.length > 120) return null;
+  s = s.replace(/\s+/g, '')
+    .replace(/π/g, 'pi')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/−/g, '-');
+  if (!/^[0-9a-zA-Z_+\-*/^().,]+$/.test(s)) return null;
+  const allowedIds = new Set([...vars, 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sqrt', 'abs', 'exp', 'ln', 'log', 'pow', 'min', 'max', 'pi', 'e']);
+  const ids = s.match(/[a-zA-Z_][a-zA-Z0-9_]*/g) || [];
+  for (const id of ids) {
+    if (!allowedIds.has(id.toLowerCase())) return null;
+  }
+  let js = s
+    .replace(/(\d)([a-zA-Z(])/g, '$1*$2')
+    .replace(/\)(\d|[a-zA-Z(])/g, ')*$1')
+    .replace(/\^/g, '**');
+  js = js.replace(/\b(sin|cos|tan|asin|acos|atan|sqrt|abs|exp|pow|min|max)\b/gi, m => 'Math.' + m.toLowerCase())
+    .replace(/\b(ln|log)\b/gi, 'Math.log')
+    .replace(/\bpi\b/gi, 'Math.PI')
+    .replace(/\be\b/gi, 'Math.E');
+  try {
+    return new Function(...vars, `"use strict"; try { const v = (${js}); return Number.isFinite(v) ? v : NaN; } catch { return NaN; }`);
+  } catch {
+    return null;
+  }
+}
+
 function buildCustomVisualSpecLab(spec) {
   if (!spec || typeof spec !== 'object') return null;
-  const kind = String(spec.type || '').toLowerCase();
-  const title = String(spec.title || '定制交互图解').slice(0, 36);
-  const caption = String(spec.caption || '拖动下方滑块交互观察关键变化').slice(0, 120);
+  let kind = String(spec.type || '').toLowerCase();
+  if (kind === 'surface3d' || kind === 'solid3d') kind = '3d';
+  const title = String(spec.title || '定制交互图解').slice(0, 48);
+  const caption = String(spec.caption || '拖拽或拖动滑块交互观察关键变化').slice(0, 150);
+
+  // 0. Interactive 3D Spatial Viewer (Revolution solids, 3D surfaces, cutting planes, spatial curves & vectors)
+  if (kind === '3d' && Array.isArray(spec.objects) && spec.objects.length) {
+    return {
+      is3D: true,
+      tabLabel: '🧊 3D 空间图',
+      title,
+      caption,
+      spec3d: spec,
+    };
+  }
 
   // 1. Universal Function Plot Renderer (Math / Physics / Probability / Economics)
   if (kind === 'function' && Array.isArray(spec.curves) && spec.curves.length) {
@@ -2369,6 +2574,405 @@ function buildQuestionVisualSpecs(q, subjectId) {
 const _qVisualRegistry = new Map();
 let _qVisualSeq = 0;
 
+const Q3D_COLORS = {
+  blue:   { stroke: '#2563EB', fill: [37, 99, 235] },
+  teal:   { stroke: '#0D9488', fill: [13, 148, 136] },
+  orange: { stroke: '#EA580C', fill: [234, 88, 12] },
+  amber:  { stroke: '#D97706', fill: [217, 119, 6] },
+  red:    { stroke: '#DC2626', fill: [220, 38, 38] },
+  purple: { stroke: '#7C3AED', fill: [124, 58, 237] },
+  green:  { stroke: '#16A34A', fill: [22, 163, 74] },
+};
+
+function mount3DSpec(box, spec) {
+  if (!box || !spec?.spec3d) return;
+  if (typeof box.__stopDemo === 'function') box.__stopDemo();
+  const s3d = spec.spec3d;
+  const sliderCfg = s3d.slider || null;
+  const initS = sliderCfg ? Number(sliderCfg.initial ?? 0) : 0;
+
+  box.innerHTML = `
+    <div class="demo-top"><b>${esc(spec.title)}</b><button type="button" data-spin3d>旋转</button></div>
+    <div class="q3d-stage">
+      <canvas class="q3d-canvas" aria-label="${esc(spec.title)}"></canvas>
+    </div>
+    <div class="q3d-hud">
+      <div class="q3d-views">
+        <button type="button" class="q3d-btn active" data-v3d="iso">等轴测</button>
+        <button type="button" class="q3d-btn" data-v3d="top">俯视 XY</button>
+        <button type="button" class="q3d-btn" data-v3d="front">正视 XZ</button>
+        <button type="button" class="q3d-btn" data-v3d="side">侧视 YZ</button>
+      </div>
+      <span class="q3d-hint">👆 拖拽画布 360° 旋转</span>
+    </div>
+    ${sliderCfg ? `<div class="demo-slider"><label>${esc(sliderCfg.label || '切面参数')}<output>${initS}</output>
+      <input type="range" min="${sliderCfg.min}" max="${sliderCfg.max}" step="${sliderCfg.step || 0.1}" value="${initS}">
+    </label><button type="button" data-reset3d>复位</button></div>` : ''}
+    <p class="demo-note">${esc(spec.caption || '')}</p>`;
+
+  const canvas = box.querySelector('.q3d-canvas');
+  const stage = box.querySelector('.q3d-stage');
+  const spinBtn = box.querySelector('[data-spin3d]');
+  const sliderEl = box.querySelector('.demo-slider input');
+  const sliderOut = box.querySelector('.demo-slider output');
+  const resetBtn = box.querySelector('[data-reset3d]');
+  const viewBtns = [...box.querySelectorAll('[data-v3d]')];
+
+  let yaw = ((s3d.camera?.yaw ?? 38) * Math.PI) / 180;
+  let pitch = ((s3d.camera?.pitch ?? 24) * Math.PI) / 180;
+  let paramS = initS;
+  let spinning = false;
+  let rafId = 0;
+
+  const objs = (s3d.objects || []).map(o => {
+    const col = Q3D_COLORS[String(o.color || 'blue').toLowerCase()] || Q3D_COLORS.blue;
+    const kind = String(o.kind || '').toLowerCase();
+    if (kind === 'revolution') {
+      return { ...o, kind, col, rFn: compileSafeMathExpr(o.rExpr || '1', ['t', 'z', 'x', 'y', 's']) };
+    }
+    if (kind === 'surface') {
+      return { ...o, kind, col, zFn: compileSafeMathExpr(o.expr || '0', ['x', 'y', 'z', 't', 's']) };
+    }
+    if (kind === 'curve') {
+      return {
+        ...o, kind, col,
+        xFn: compileSafeMathExpr(o.xExpr || '0', ['t', 's', 'x', 'y', 'z']),
+        yFn: compileSafeMathExpr(o.yExpr || '0', ['t', 's', 'x', 'y', 'z']),
+        zFn: compileSafeMathExpr(o.zExpr || '0', ['t', 's', 'x', 'y', 'z']),
+      };
+    }
+    return { ...o, kind, col };
+  });
+
+  const dom = Array.isArray(s3d.domain) && s3d.domain.length === 2 ? s3d.domain : [-2.8, 2.8];
+  const worldSpan = Math.max(2, Number(dom[1]) - Number(dom[0]));
+
+  function project(x, y, z, w, h) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const x1 = x * cy - y * sy;
+    const y1 = x * sy + y * cy;
+    const z2 = z * cp - y1 * sp;
+    const depth = y1 * cp + z * sp;
+    const fov = worldSpan * 2.75;
+    const scale = (Math.min(w, h) * 0.35) / (worldSpan * 0.54) * (fov / Math.max(0.8, fov - depth * 0.38));
+    return { sx: w * 0.52 + x1 * scale, sy: h * 0.58 - z2 * scale, depth };
+  }
+
+  function render3D() {
+    if (!canvas.isConnected) { stopSpin(); return; }
+    const rect = stage.getBoundingClientRect();
+    const cssW = Math.max(240, Math.round(rect.width || 320));
+    const cssH = 230;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const isDark = document.body.classList.contains('dark');
+    const axisCol = isDark ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.48)';
+    const labelCol = isDark ? '#e2e8f0' : '#1e293b';
+    const prims = [];
+
+    const pushSeg = (a, b, stroke, lw = 1.5, dash = null, arrow = false, label = '') => {
+      const p1 = project(a[0], a[1], a[2], cssW, cssH);
+      const p2 = project(b[0], b[1], b[2], cssW, cssH);
+      prims.push({ type: 'seg', depth: (p1.depth + p2.depth) / 2, p1, p2, stroke, lw, dash, arrow, label });
+    };
+
+    const axLen = worldSpan * 0.56;
+    pushSeg([-axLen * 0.65, 0, 0], [axLen, 0, 0], axisCol, 1.2, null, true, 'x');
+    pushSeg([0, -axLen * 0.65, 0], [0, axLen, 0], axisCol, 1.2, null, true, 'y');
+    pushSeg([0, 0, -axLen * 0.35], [0, 0, axLen], axisCol, 1.2, null, true, 'z');
+
+    for (const o of objs) {
+      const [cr, cg, cb] = o.col.fill;
+      const alpha = Number.isFinite(Number(o.alpha)) ? Number(o.alpha) : 0.24;
+
+      if (o.kind === 'revolution' && o.rFn) {
+        const axis = String(o.axis || 'z').toLowerCase();
+        const zr = Array.isArray(o.zRange || o.range) ? (o.zRange || o.range) : [-1, 2.5];
+        const z0 = Number(zr[0]), z1 = Number(zr[1]);
+        const nz = 12, nt = 24;
+        const grid = [];
+        for (let i = 0; i <= nz; i++) {
+          const u = z0 + (z1 - z0) * (i / nz);
+          const rVal = Math.max(0, Number(o.rFn(u, u, u, u, paramS)) || 0);
+          const ring = [];
+          for (let j = 0; j <= nt; j++) {
+            const th = (j / nt) * Math.PI * 2;
+            const c = Math.cos(th), sn = Math.sin(th);
+            const pt = axis === 'x' ? [u, rVal * c, rVal * sn]
+              : (axis === 'y' ? [rVal * c, u, rVal * sn] : [rVal * c, rVal * sn, u]);
+            ring.push(project(pt[0], pt[1], pt[2], cssW, cssH));
+          }
+          grid.push(ring);
+        }
+        for (let i = 0; i < nz; i++) {
+          for (let j = 0; j < nt; j++) {
+            const p00 = grid[i][j], p10 = grid[i + 1][j], p11 = grid[i + 1][j + 1], p01 = grid[i][j + 1];
+            const depth = (p00.depth + p10.depth + p11.depth + p01.depth) / 4;
+            const shade = 0.78 + 0.22 * Math.sin((j / nt) * Math.PI * 2 + 0.7);
+            prims.push({
+              type: 'poly', depth,
+              pts: [p00, p10, p11, p01],
+              fill: `rgba(${Math.round(cr * shade)},${Math.round(cg * shade)},${Math.round(cb * shade)},${alpha})`,
+              stroke: (i % 3 === 0 || j % 4 === 0) ? `rgba(${cr},${cg},${cb},0.42)` : `rgba(${cr},${cg},${cb},0.16)`,
+              lw: (i === 0 || i === nz - 1) ? 1.2 : 0.7
+            });
+          }
+        }
+        if (o.caps) {
+          for (const endIdx of [0, nz]) {
+            const ringPts = grid[endIdx].slice(0, nt);
+            const depth = ringPts.reduce((acc, p) => acc + p.depth, 0) / ringPts.length;
+            prims.push({
+              type: 'poly', depth, pts: ringPts,
+              fill: `rgba(${cr},${cg},${cb},${Math.min(0.45, alpha + 0.1)})`,
+              stroke: `rgba(${cr},${cg},${cb},0.65)`, lw: 1.4
+            });
+          }
+        }
+      } else if (o.kind === 'surface' && o.zFn) {
+        const xr = Array.isArray(o.xRange) ? o.xRange : dom;
+        const yr = Array.isArray(o.yRange) ? o.yRange : dom;
+        const n = 13;
+        const grid = [];
+        for (let i = 0; i <= n; i++) {
+          const xv = Number(xr[0]) + (Number(xr[1]) - Number(xr[0])) * (i / n);
+          const row = [];
+          for (let j = 0; j <= n; j++) {
+            const yv = Number(yr[0]) + (Number(yr[1]) - Number(yr[0])) * (j / n);
+            let zv = o.zFn(xv, yv, 0, 0, paramS);
+            if (!Number.isFinite(zv)) { row.push(null); continue; }
+            zv = Math.max(-worldSpan * 1.4, Math.min(worldSpan * 1.4, zv));
+            row.push({ proj: project(xv, yv, zv, cssW, cssH), zv });
+          }
+          grid.push(row);
+        }
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < n; j++) {
+            const a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1], d = grid[i][j + 1];
+            if (!a || !b || !c || !d) continue;
+            const depth = (a.proj.depth + b.proj.depth + c.proj.depth + d.proj.depth) / 4;
+            const zAvg = (a.zv + b.zv + c.zv + d.zv) / 4;
+            const boost = Math.max(0.7, Math.min(1.25, 0.92 + zAvg * 0.08));
+            prims.push({
+              type: 'poly', depth,
+              pts: [a.proj, b.proj, c.proj, d.proj],
+              fill: `rgba(${Math.min(255, Math.round(cr * boost))},${Math.min(255, Math.round(cg * boost))},${Math.min(255, Math.round(cb * boost))},${alpha})`,
+              stroke: `rgba(${cr},${cg},${cb},0.46)`, lw: 0.8
+            });
+          }
+        }
+      } else if (o.kind === 'polygon' && Array.isArray(o.pts) && o.pts.length >= 3) {
+        const pts = o.pts.map(p => project(Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0, cssW, cssH));
+        const depth = pts.reduce((acc, p) => acc + p.depth, 0) / pts.length;
+        prims.push({
+          type: 'poly', depth, pts,
+          fill: `rgba(${cr},${cg},${cb},${alpha})`,
+          stroke: o.col.stroke, lw: 1.8
+        });
+      } else if (o.kind === 'curve' && o.xFn && o.yFn && o.zFn) {
+        const tr = Array.isArray(o.tRange) ? o.tRange : [0, Math.PI * 2];
+        const steps = 64;
+        const lw = Number(o.width) || 3.0;
+        let prev = null;
+        for (let i = 0; i <= steps; i++) {
+          const tv = Number(tr[0]) + (Number(tr[1]) - Number(tr[0])) * (i / steps);
+          const xv = o.xFn(tv, paramS, 0, 0, 0);
+          const yv = o.yFn(tv, paramS, 0, 0, 0);
+          const zv = o.zFn(tv, paramS, 0, 0, 0);
+          if (!Number.isFinite(xv) || !Number.isFinite(yv) || !Number.isFinite(zv)) { prev = null; continue; }
+          const cur = project(xv, yv, zv, cssW, cssH);
+          if (prev) {
+            prims.push({ type: 'seg', depth: (prev.depth + cur.depth) / 2 + 0.15, p1: prev, p2: cur, stroke: o.col.stroke, lw, arrow: false });
+          }
+          prev = cur;
+        }
+      } else if ((o.kind === 'vector' || o.kind === 'segment') && Array.isArray(o.from) && Array.isArray(o.to)) {
+        const evalCoord = v => typeof v === 'string' ? (compileSafeMathExpr(v, ['s'])?.(paramS) ?? 0) : (Number(v) || 0);
+        const a = o.from.map(evalCoord), b = o.to.map(evalCoord);
+        pushSeg(a, b, o.col.stroke, 2.4, o.dashed ? [4, 3] : null, o.kind === 'vector', o.label || '');
+      } else if (o.kind === 'point' && Array.isArray(o.pos)) {
+        const p = project(Number(o.pos[0]) || 0, Number(o.pos[1]) || 0, Number(o.pos[2]) || 0, cssW, cssH);
+        prims.push({ type: 'pt', depth: p.depth + 0.3, p, stroke: o.col.stroke, label: o.label || '' });
+      }
+    }
+
+    prims.sort((a, b) => a.depth - b.depth);
+
+    for (const pr of prims) {
+      if (pr.type === 'poly') {
+        ctx.beginPath();
+        ctx.moveTo(pr.pts[0].sx, pr.pts[0].sy);
+        for (let i = 1; i < pr.pts.length; i++) ctx.lineTo(pr.pts[i].sx, pr.pts[i].sy);
+        ctx.closePath();
+        ctx.fillStyle = pr.fill;
+        ctx.fill();
+        if (pr.stroke) {
+          ctx.strokeStyle = pr.stroke;
+          ctx.lineWidth = pr.lw || 0.8;
+          ctx.stroke();
+        }
+      } else if (pr.type === 'seg') {
+        ctx.save();
+        ctx.beginPath();
+        if (pr.dash) ctx.setLineDash(pr.dash);
+        ctx.moveTo(pr.p1.sx, pr.p1.sy);
+        ctx.lineTo(pr.p2.sx, pr.p2.sy);
+        ctx.strokeStyle = pr.stroke;
+        ctx.lineWidth = pr.lw || 1.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        if (pr.arrow) {
+          const dx = pr.p2.sx - pr.p1.sx, dy = pr.p2.sy - pr.p1.sy;
+          const len = Math.hypot(dx, dy);
+          if (len > 4) {
+            const ang = Math.atan2(dy, dx), sz = 6.5;
+            ctx.beginPath();
+            ctx.moveTo(pr.p2.sx, pr.p2.sy);
+            ctx.lineTo(pr.p2.sx - sz * Math.cos(ang - 0.45), pr.p2.sy - sz * Math.sin(ang - 0.45));
+            ctx.lineTo(pr.p2.sx - sz * Math.cos(ang + 0.45), pr.p2.sy - sz * Math.sin(ang + 0.45));
+            ctx.closePath();
+            ctx.fillStyle = pr.stroke;
+            ctx.fill();
+          }
+        }
+        if (pr.label) {
+          ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = pr.stroke === axisCol ? labelCol : pr.stroke;
+          ctx.fillText(pr.label, pr.p2.sx + 5, pr.p2.sy + 3);
+        }
+        ctx.restore();
+      } else if (pr.type === 'pt') {
+        ctx.beginPath();
+        ctx.arc(pr.p.sx, pr.p.sy, 4.8, 0, Math.PI * 2);
+        ctx.fillStyle = pr.stroke;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+        ctx.stroke();
+        if (pr.label) {
+          ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = pr.stroke;
+          ctx.fillText(pr.label, pr.p.sx + 7, pr.p.sy - 4);
+        }
+      }
+    }
+
+    const legendObjs = objs.filter(o => o.label && o.kind !== 'vector' && o.kind !== 'point').slice(0, 4);
+    legendObjs.forEach((o, idx) => {
+      const ly = 16 + idx * 15;
+      ctx.fillStyle = o.col.stroke;
+      ctx.fillRect(10, ly - 8, 9, 9);
+      ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = labelCol;
+      ctx.fillText(String(o.label).slice(0, 18), 23, ly);
+    });
+  }
+
+  function stopSpin() {
+    spinning = false;
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    if (spinBtn) spinBtn.textContent = '旋转';
+  }
+  function tickSpin() {
+    if (!spinning || !canvas.isConnected) { stopSpin(); return; }
+    yaw += 0.012;
+    render3D();
+    rafId = requestAnimationFrame(tickSpin);
+  }
+  box.__stopDemo = stopSpin;
+
+  if (spinBtn) {
+    spinBtn.onclick = () => {
+      if (spinning) { stopSpin(); return; }
+      spinning = true;
+      spinBtn.textContent = '暂停';
+      rafId = requestAnimationFrame(tickSpin);
+    };
+  }
+
+  let dragId = null, lastX = 0, lastY = 0;
+  stage.onpointerdown = e => {
+    if (dragId !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    stopSpin();
+    dragId = e.pointerId;
+    lastX = e.clientX; lastY = e.clientY;
+    stage.setPointerCapture(dragId);
+  };
+  stage.onpointermove = e => {
+    if (e.pointerId !== dragId) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    yaw += dx * 0.011;
+    pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.011));
+    viewBtns.forEach(b => b.classList.remove('active'));
+    render3D();
+  };
+  stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = e => {
+    if (e.pointerId === dragId) dragId = null;
+  };
+
+  viewBtns.forEach(btn => {
+    btn.onclick = () => {
+      stopSpin();
+      viewBtns.forEach(b => b.classList.toggle('active', b === btn));
+      const v = btn.dataset.v3d;
+      if (v === 'iso') { yaw = ((s3d.camera?.yaw ?? 38) * Math.PI) / 180; pitch = ((s3d.camera?.pitch ?? 24) * Math.PI) / 180; }
+      else if (v === 'top') { yaw = 0; pitch = 1.42; }
+      else if (v === 'front') { yaw = 0; pitch = 0.04; }
+      else if (v === 'side') { yaw = Math.PI / 2; pitch = 0.04; }
+      render3D();
+    };
+  });
+
+  if (sliderEl) {
+    sliderEl.oninput = () => {
+      paramS = Number(sliderEl.value);
+      if (sliderOut) sliderOut.textContent = String(paramS);
+      render3D();
+    };
+  }
+  if (resetBtn && sliderEl) {
+    resetBtn.onclick = () => {
+      paramS = initS;
+      sliderEl.value = String(initS);
+      if (sliderOut) sliderOut.textContent = String(initS);
+      yaw = ((s3d.camera?.yaw ?? 38) * Math.PI) / 180;
+      pitch = ((s3d.camera?.pitch ?? 24) * Math.PI) / 180;
+      render3D();
+    };
+  }
+
+  render3D();
+}
+
+function mountQuestionVisualSpec(box, spec) {
+  if (!box || !spec) return;
+  if (typeof box.__stopDemo === 'function') box.__stopDemo();
+  if (spec.is3D) {
+    mount3DSpec(box, spec);
+    return;
+  }
+  if (!box.querySelector('.demo-canvas')) {
+    box.innerHTML = `<div class="demo-top"><b>${esc(spec.title)}</b><button type="button" data-play>播放</button></div>
+      <svg class="demo-canvas" viewBox="0 0 340 174" role="img" aria-label="${esc(spec.title)}"></svg>
+      <div class="demo-slider"><label>${esc(spec.variable)}<output></output>
+        <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${spec.initial}">
+      </label><button type="button" data-reset>复位</button></div>
+      <b class="demo-value"></b><p class="demo-note"></p>
+      <button type="button" data-full style="${spec.full ? '' : 'display:none'}">放大操作 · 拖动两点 ↗</button>`;
+  }
+  mountDemoSpec(box, spec, { topicLabel: spec.exampleTopic || spec.title, inWall: false });
+}
+
 function questionVisualHtml(q, subjectId) {
   const specs = buildQuestionVisualSpecs(q, subjectId);
   if (!specs.length) return '';
@@ -2376,25 +2980,27 @@ function questionVisualHtml(q, subjectId) {
   const id = 'qv_' + (++_qVisualSeq);
   _qVisualRegistry.set(id, specs);
   const first = specs[0];
+  const has3D = specs.some(s => s.is3D);
   const tabsHtml = specs.length > 1
     ? `<div class="q-visual-tabs">${specs.map((sp, i) =>
         `<button type="button" class="q-visual-tab ${i === 0 ? 'active' : ''}" data-qvis-tab="${i}">${esc(sp.tabLabel)}</button>`
       ).join('')}</div>`
     : '';
-  return `<div class="q-visual-wrap" data-qvis-id="${id}">
-    <div class="q-visual-head">
-      <span class="q-visual-badge">📊 交互式原理解析图</span>
-      ${tabsHtml}
-    </div>
-    <section class="concept-demo">
-      <div class="demo-top"><b>${esc(first.title)}</b><button type="button" data-play>播放</button></div>
+  const bodyHtml = first.is3D
+    ? `<div class="demo-top"><b>${esc(first.title)}</b></div>`
+    : `<div class="demo-top"><b>${esc(first.title)}</b><button type="button" data-play>播放</button></div>
       <svg class="demo-canvas" viewBox="0 0 340 174" role="img" aria-label="${esc(first.title)}"></svg>
       <div class="demo-slider"><label>${esc(first.variable)}<output></output>
         <input type="range" min="${first.min}" max="${first.max}" step="${first.step}" value="${first.initial}">
       </label><button type="button" data-reset>复位</button></div>
       <b class="demo-value"></b><p class="demo-note"></p>
-      <button type="button" data-full style="${first.full ? '' : 'display:none'}">放大操作 · 拖动两点 ↗</button>
-    </section>
+      <button type="button" data-full style="${first.full ? '' : 'display:none'}">放大操作 · 拖动两点 ↗</button>`;
+  return `<div class="q-visual-wrap" data-qvis-id="${id}">
+    <div class="q-visual-head">
+      <span class="q-visual-badge">${has3D ? '🧊 3D 交互式原理解析图' : '📊 交互式原理解析图'}</span>
+      ${tabsHtml}
+    </div>
+    <section class="concept-demo">${bodyHtml}</section>
   </div>`;
 }
 
@@ -2407,14 +3013,14 @@ function activateQuestionVisual(rootEl) {
     const specs = _qVisualRegistry.get(wrap.dataset.qvisId);
     const box = wrap.querySelector('.concept-demo');
     if (!specs || !specs.length || !box) continue;
-    mountDemoSpec(box, specs[0], { topicLabel: specs[0].exampleTopic || specs[0].title, inWall: false });
+    mountQuestionVisualSpec(box, specs[0]);
     const tabs = wrap.querySelectorAll('[data-qvis-tab]');
     tabs.forEach(btn => {
       btn.onclick = () => {
         const idx = Number(btn.dataset.qvisTab || 0);
         if (!specs[idx]) return;
         tabs.forEach(b => b.classList.toggle('active', b === btn));
-        mountDemoSpec(box, specs[idx], { topicLabel: specs[idx].exampleTopic || specs[idx].title, inWall: false });
+        mountQuestionVisualSpec(box, specs[idx]);
       };
     });
   }

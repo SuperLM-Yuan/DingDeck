@@ -18,13 +18,38 @@ function importType(label) {
 
 function normalizeVisualSpec(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const type = String(raw.type || raw.类型 || '').trim().toLowerCase();
-  if (!['function', 'geometry', 'flow', 'concept'].includes(type)) return null;
+  let type = String(raw.type || raw.类型 || '').trim().toLowerCase();
+  if (type === 'surface3d' || type === 'solid3d') type = '3d';
+  if (!['function', 'geometry', 'flow', 'concept', '3d'].includes(type)) return null;
   const base = {
     type,
-    title: String(raw.title || raw.标题 || '').trim().slice(0, 40),
-    caption: String(raw.caption || raw.说明 || '').trim().slice(0, 120),
+    title: String(raw.title || raw.标题 || '').trim().slice(0, 48),
+    caption: String(raw.caption || raw.说明 || '').trim().slice(0, 150),
   };
+  if (type === '3d') {
+    const objects = Array.isArray(raw.objects) ? raw.objects.slice(0, 12).filter(o => o && typeof o === 'object' && o.kind) : [];
+    if (!objects.length) return null;
+    base.objects = objects;
+    if (Array.isArray(raw.domain) && raw.domain.length === 2 && Number.isFinite(Number(raw.domain[0])) && Number.isFinite(Number(raw.domain[1]))) {
+      base.domain = [Number(raw.domain[0]), Number(raw.domain[1])];
+    }
+    if (raw.camera && typeof raw.camera === 'object') {
+      base.camera = {
+        yaw: Number.isFinite(Number(raw.camera.yaw)) ? Number(raw.camera.yaw) : 38,
+        pitch: Number.isFinite(Number(raw.camera.pitch)) ? Number(raw.camera.pitch) : 24,
+      };
+    }
+    if (raw.slider && typeof raw.slider === 'object' && Number.isFinite(Number(raw.slider.min)) && Number.isFinite(Number(raw.slider.max))) {
+      base.slider = {
+        label: String(raw.slider.label || '切面参数 s').trim().slice(0, 18),
+        min: Number(raw.slider.min),
+        max: Number(raw.slider.max),
+        step: Number(raw.slider.step) || 0.1,
+        initial: Number.isFinite(Number(raw.slider.initial)) ? Number(raw.slider.initial) : 0,
+      };
+    }
+    return base;
+  }
   if (type === 'function') {
     const curves = Array.isArray(raw.curves) ? raw.curves.slice(0, 3).map(c => ({
       expr: String(c?.expr || c?.formula || '').trim().slice(0, 80),
@@ -95,6 +120,16 @@ function normalizeConceptCard(raw, fallbackTopic = '') {
   if (raw.trap || raw.避坑) {
     card.trapTitle = String(raw.trapTitle || '⚠️ 考场高频坑').trim().slice(0, 20);
     card.trap = String(raw.trap || raw.避坑).trim().slice(0, 200);
+  }
+  if (raw.diagramGuide || raw.看图指引) {
+    card.diagramGuide = String(raw.diagramGuide || raw.看图指引).trim().slice(0, 200);
+  }
+  if (raw.formula || raw.核心公式 || raw.考场抓手) {
+    card.formula = String(raw.formula || raw.核心公式 || raw.考场抓手).trim().slice(0, 200);
+  }
+  if (rawKind === 'stem' || rawKind === 'guide') {
+    card.kind = 'guide';
+    return card;
   }
   if (card.kind === 'dialectic' && raw.left && raw.right) {
     card.left = {

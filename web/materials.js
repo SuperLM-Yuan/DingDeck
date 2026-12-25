@@ -130,13 +130,19 @@ function copyMaterialAiPrompt() {
   }
   const isBook = material.mode === 'book';
   const conceptCardSpec = `
-- 顶层可选字段 "conceptCards"（专供「成就墙」展示的知识点精编卡，**尤其针对政治/历史/法学/医学/管理等文科概念或重要原理强烈建议提供**，关键词用 {{双花括号}} 包裹以支持遮词自测）：
-  - 成对辩证/易混概念用 kind="dialectic"（左右双向箭型互推）：{"topic":"知识点名","kind":"dialectic","tag":"辩证互推","title":"卡片标题","essence":"一句话大白话讲透，核心踩分词用{{实践}}包裹","left":{"title":"左概念","body":"简述","foot":"定位：{{关键词}}"},"arrows":[{"text":"决定 →","cls":"fwd"},{"text":"← 能动反作用","cls":"rev"}],"right":{"title":"右概念","body":"简述","foot":"定位：{{关键词}}"},"example":"1句秒懂生活/真题例子","trap":"✕ 常见错项；✓ {{正解避坑}}"}
-  - 多环节流程/拆分概念用 kind="chain"（带箭头推导方框链）：{"topic":"知识点名","kind":"chain","tag":"流程箭链","title":"卡片标题","essence":"一句话讲透","steps":[{"name":"环节1","badge":"定位","body":"主体与作用"},{"name":"环节2","badge":"定位","body":"主体与作用"},{"name":"环节3","badge":"定位","body":"主体与作用"}],"footer":"↳ 闭环总结","example":"1句秒懂例子","trap":"✕ 常见错项；✓ {{正解避坑}}"}`;
+- 顶层可选字段 "conceptCards"（专供「成就墙」展示的知识点初识与精编卡，关键词用 {{双花括号}} 包裹支持遮词自测）：
+  - ① 文科成对辩证/易混概念用 kind="dialectic"（左右双向箭型互推）：{"topic":"知识点名","kind":"dialectic","tag":"辩证互推","title":"卡片标题","essence":"一句话大白话讲透，核心踩分词用{{实践}}包裹","left":{"title":"左概念","body":"简述","foot":"定位：{{关键词}}"},"arrows":[{"text":"决定 →","cls":"fwd"},{"text":"← 能动反作用","cls":"rev"}],"right":{"title":"右概念","body":"简述","foot":"定位：{{关键词}}"},"example":"1句秒懂生活/真题例子","trap":"✕ 常见错项；✓ {{正解避坑}}"}
+  - ② 多环节流程/拆分概念用 kind="chain"（带箭头推导方框链）：{"topic":"知识点名","kind":"chain","tag":"流程箭链","title":"卡片标题","essence":"一句话讲透","steps":[{"name":"环节1","badge":"定位","body":"主体与作用"},{"name":"环节2","badge":"定位","body":"主体与作用"},{"name":"环节3","badge":"定位","body":"主体与作用"}],"footer":"↳ 闭环总结","example":"1句秒懂例子","trap":"✕ 常见错项；✓ {{正解避坑}}"}
+  - ③ 理工科公式/原理初识说明用 kind="guide"（配合交互图帮助零基础快速初识）：{"topic":"知识点名","kind":"guide","title":"知识点名","essence":"一句话大白话讲透概念本质","diagramGuide":"告诉读者怎么看图/拖动时关注什么变化","formula":"核心公式与考场常见避坑点"}
+- 题目可选字段 "visualSpec"（展示在题目解析中的交互式原理图，按需附带，不适合画图则省略）：
+  - 函数图 {"type":"function","title":"…","caption":"…","domain":[-3,3],"curves":[{"expr":"x^3-3*x","label":"f(x)"}],"points":[{"x":1,"y":-2,"label":"极小值"}],"shade":[0,1]}
+  - 2D几何/受力图 {"type":"geometry","title":"…","caption":"…","steps":["步骤1","步骤2"],"items":[{"kind":"polygon","pts":[[40,145],[280,145],[280,55]],"label":"斜面"},{"kind":"vector","from":[175,96],"to":[175,150],"color":"orange","label":"G","step":1}]}
+  - 框图/流程图 {"type":"flow","title":"…","caption":"…","nodes":[{"id":"a","label":"输入"},{"id":"b","label":"处理","row":0}],"edges":[{"from":"a","to":"b","label":"信号"}]}
+  - 🧊 3D可拖拽旋转空间图（旋转体、曲面截切、切平面、空间曲线、三维向量等需要空间感的题目强烈推荐）：{"type":"3d","title":"圆柱面与斜平面截线 Γ","caption":"拖拽360°旋转视角观察空间交线","domain":[-2.8,2.8],"camera":{"yaw":38,"pitch":24},"slider":{"label":"切面高度 s","min":-1.5,"max":1.5,"step":0.1,"initial":0},"objects":[{"kind":"revolution","axis":"z","rExpr":"2","zRange":[-1,4],"color":"blue","alpha":0.2,"label":"圆柱"},{"kind":"surface","expr":"2+s-x-y","xRange":[-2.5,2.5],"yRange":[-2.5,2.5],"color":"amber","alpha":0.25,"label":"斜平面"},{"kind":"curve","xExpr":"2*cos(t)","yExpr":"2*sin(t)","zExpr":"2+s-2*cos(t)-2*sin(t)","tRange":[0,6.283],"color":"red","width":3.2,"label":"截交曲线"},{"kind":"vector","from":[0,0,2],"to":[1,1,3],"color":"orange","label":"法向量"},{"kind":"point","pos":[2,0,0],"color":"teal","label":"特征点"}]}（对象还支持 polygon 多边形面片 {"kind":"polygon","pts":[[3,0,0],[0,6,0],[0,0,3]],"color":"blue"}）`;
   const promptText = isBook
     ? `请把我发给你的教材、讲义、知识点总结或课堂笔记（无论文科/政治/历史/法学/医学还是理工科），系统梳理成「刷完即学完」的高质量复习刷题卡（严禁机械截取原文或胡乱挖空），并按学科特点针对性出题：
 - 若是政治/历史/法学/医学/管理等文科考点总结或背诵提纲：deckCategory 填 "memorize"，重点生成「核心考点背诵简答卡 + 易混概念辨析单选题（设计典型干扰项）」，并在顶层 conceptCards 中为每个核心考点生成精编概念卡（左右辩证箭型互推或流程方框链 + 秒懂例子 + 考场避坑 + {{遮词关键词}}）；
-- 若是数学/物理/自控/电路/408计算机等理工教材或讲义：deckCategory 填 "stem"，重点生成「核心公式/原理问答卡 + 经典例题与易错判断」，适合处附带 visualSpec（function 函数图 / geometry 几何受力图 / flow 框图流程图）。${conceptCardSpec}
+- 若是数学/物理/自控/电路/408计算机等理工教材或讲义：deckCategory 填 "stem"，重点生成「核心公式/原理问答卡 + 经典例题与易错判断」，在 conceptCards 中补充 kind="guide" 的大白话初识与看图指引，并在解析中为适合画图的题目附带 visualSpec（2D function/geometry/flow 或 3D 可旋转空间图 "3d"）。${conceptCardSpec}
 
 请严格只输出一个 JSON 代码块（不要额外解释）：
 \`\`\`json
@@ -511,15 +517,17 @@ async function previewMaterial(ai) {
       if (task.signal.aborted) return;
       confirmModel(config,'约 '+text.length+' 字的资料，分 '+chunks.length+' 次请求'+(syncWallChecked?'（含成就墙新知识点精编卡同步）':''));
       const visualSpecInstruction =
-        '若该题适合用交互示意图辅助理解（函数曲线、几何受力、系统框图/算法流程、概念对比/时间轴），请额外附带可选字段 visualSpec（不适合画图则省略，切勿强行编造）：' +
+        '若该题适合用交互示意图辅助理解（函数曲线、几何受力、系统框图/算法流程、概念对比/时间轴、或需要3D空间感的旋转体/曲面截切/切平面/空间曲线），请额外附带可选字段 visualSpec（不适合画图则省略，切勿强行编造）：' +
         '①函数图 {"type":"function","title":"…","caption":"…","domain":[-3,3],"curves":[{"expr":"x^3-3*x","label":"f(x)"}],"points":[{"x":1,"y":-2,"label":"极小值"}],"shade":[0,1]}（expr用标准ASCII表达式如 x^2,sin(x),exp(x),ln(x),sqrt(x)）；' +
         '②2D几何/受力图 {"type":"geometry","title":"…","caption":"…","steps":["步骤1","步骤2"],"items":[{"kind":"polygon","pts":[[40,145],[280,145],[280,55]],"label":"斜面"},{"kind":"vector","from":[175,96],"to":[175,150],"color":"orange","label":"G","step":1}]}（坐标范围推荐 0..340 x 0..174）；' +
         '③框图/流程图 {"type":"flow","title":"…","caption":"…","nodes":[{"id":"a","label":"输入"},{"id":"b","label":"处理","row":0},{"id":"c","label":"反馈","row":1}],"edges":[{"from":"a","to":"b","label":"信号"}]}；' +
-        '④概念/时间轴 {"type":"concept","layout":"timeline|radial|compare","title":"…","hub":"核心","items":[{"title":"要点1","sub":"简述","note":"详解"}]}。';
+        '④概念/时间轴 {"type":"concept","layout":"timeline|radial|compare","title":"…","hub":"核心","items":[{"title":"要点1","sub":"简述","note":"详解"}]}；' +
+        '⑤3D可旋转空间图 {"type":"3d","title":"…","caption":"…","domain":[-2.8,2.8],"camera":{"yaw":38,"pitch":24},"slider":{"label":"切面s","min":-1.5,"max":1.5,"step":0.1,"initial":0},"objects":[{"kind":"revolution","axis":"z","rExpr":"2","zRange":[-1,3],"color":"blue","label":"圆柱"},{"kind":"surface","expr":"2+s-x-y","xRange":[-2.4,2.4],"yRange":[-2.4,2.4],"color":"amber","label":"斜平面"},{"kind":"curve","xExpr":"2*cos(t)","yExpr":"2*sin(t)","zExpr":"2+s-2*cos(t)-2*sin(t)","tRange":[0,6.283],"color":"red","label":"交线"},{"kind":"vector","from":[0,0,2],"to":[1,1,3],"color":"orange","label":"法向量"},{"kind":"point","pos":[2,0,0],"color":"teal","label":"特征点"}]}（亦支持 polygon 空间多边形）。';
       const conceptCardsInstruction = syncWallChecked
-        ? ('此外，请在顶层可选字段 conceptCards 数组中，为本段最核心的 1-4 个概念型知识点生成「成就墙精编概念卡」（踩分关键词用 {{双花括号}} 包裹支持遮词自测）：' +
+        ? ('此外，请在顶层可选字段 conceptCards 数组中，为本段最核心的 1-4 个知识点生成「成就墙精编概念卡」（踩分关键词用 {{双花括号}} 包裹支持遮词自测）：' +
            '成对辩证/易混关系用 {"topic":"知识点名","kind":"dialectic","tag":"辩证互推","title":"标题","essence":"一句话白话讲透","left":{"title":"左概念","body":"简述","foot":"定位：{{词}}"},"arrows":[{"text":"决定 →","cls":"fwd"},{"text":"← 反作用","cls":"rev"}],"right":{"title":"右概念","body":"简述","foot":"定位：{{词}}"},"example":"生活/真题例子","trap":"✕ 错项；✓ {{正解}}"}；' +
-           '流程/拆分概念用 {"topic":"知识点名","kind":"chain","tag":"推导箭链","title":"标题","essence":"一句话讲透","steps":[{"name":"环节1","badge":"定位","body":"作用"},{"name":"环节2","badge":"定位","body":"作用"}],"footer":"↳ 总结","example":"例子","trap":"避坑"}。')
+           '流程/拆分概念用 {"topic":"知识点名","kind":"chain","tag":"推导箭链","title":"标题","essence":"一句话讲透","steps":[{"name":"环节1","badge":"定位","body":"作用"},{"name":"环节2","badge":"定位","body":"作用"}],"footer":"↳ 总结","example":"例子","trap":"避坑"}；' +
+           '理工科定理/公式类用 {"topic":"知识点名","kind":"guide","title":"知识点名","essence":"一句话大白话初识本质","diagramGuide":"看图与参数变化指引","formula":"核心公式与考场抓手"}。')
         : '';
       const prompt=(book
         ? '依据原文（可能是教材、讲义、政治/文科考点总结或课堂笔记）系统提炼「刷完即学完」的高质量复习刷题卡（严禁胡乱截取句子）：若是政治/历史/法学/医学/管理等文科总结，重点生成核心背诵简答卡与易混概念辨析单选题并附带 conceptCards 精编概念卡；若是数学/物理/自控/电路/计算机等理工讲义，重点生成核心公式/方法卡与经典例题并优先附带 function/geometry/flow 交互图。不要编造原文没有的结论。'
@@ -578,7 +586,8 @@ async function previewMaterial(ai) {
             '你是名校考研与各科金牌讲师。下面给你一批本套新导入资料涉及、但学习成就墙尚未收录的「新知识点」列表及关联题干片段。' +
             '请为列表中的**每一个知识点**各生成 1 张高信息密度的「成就墙精编概念卡」，严格返回 JSON 对象 {"conceptCards":[...]}（不要多余解释）：' +
             '① 成对辩证/对比/易混概念优先用 kind="dialectic"（左右双向箭型互推）：{"topic":"原知识点名","kind":"dialectic","tag":"辩证互推 · AI 同步","title":"清晰标题","essence":"1-2句大白话讲透，核心踩分词用{{双花括号}}包裹","left":{"title":"左概念","body":"核心内涵","foot":"定位：{{关键词}}"},"arrows":[{"text":"决定/推动 →","cls":"fwd"},{"text":"← 反作用/制约","cls":"rev"}],"right":{"title":"右概念","body":"核心内涵","foot":"定位：{{关键词}}"},"example":"1句秒懂生活/真题例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}；' +
-            '② 流程/机制/原理拆分概念用 kind="chain"（带箭头方框链）：{"topic":"原知识点名","kind":"chain","tag":"推导箭链 · AI 同步","title":"清晰标题","essence":"1-2句大白话讲透（关键词用{{双花括号}}包裹）","steps":[{"name":"环节1","badge":"定位","body":"核心作用"},{"name":"环节2","badge":"定位","body":"核心作用"},{"name":"环节3","badge":"定位","body":"核心作用"}],"footer":"↳ 闭环总结","example":"1句秒懂例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}。' +
+            '② 流程/机制/原理拆分概念用 kind="chain"（带箭头方框链）：{"topic":"原知识点名","kind":"chain","tag":"推导箭链 · AI 同步","title":"清晰标题","essence":"1-2句大白话讲透（关键词用{{双花括号}}包裹）","steps":[{"name":"环节1","badge":"定位","body":"核心作用"},{"name":"环节2","badge":"定位","body":"核心作用"},{"name":"环节3","badge":"定位","body":"核心作用"}],"footer":"↳ 闭环总结","example":"1句秒懂例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}；' +
+            '③ 若为理工科定理/公式/算法类考点，可用 kind="guide"：{"topic":"原知识点名","kind":"guide","title":"原知识点名","essence":"一句话大白话初识概念","diagramGuide":"图形与直觉理解指引","formula":"核心公式与考场避坑"}。' +
             '注意：每张卡的 "topic" 字段必须严格等于输入的知识点原名！';
           try {
             for (let b = 0; b < totalBatches; b++) {

@@ -668,7 +668,9 @@ function archiveDeckToKnowledgeVault(id, deckObj) {
       if (!v) continue;
       if (label && !v.decks.includes(label)) v.decks.push(label);
       if (item.customCard) v.customCard = item.customCard;
-      v.archivedByDeck[id] = {
+      const archKey = id + '#arch_' + Date.now();
+      v.archivedByDeck[archKey] = {
+        origDeckId: id,
         label,
         s: item.s || 0,
         seenXp: item.seenXp || 0,
@@ -689,7 +691,7 @@ function archiveDeckToKnowledgeVault(id, deckObj) {
     return;
   }
 
-  // 2) Vocab deck -> archive every studied word (s > 0 || f > 0 || srs) into state.vocabVault
+  // 2) Vocab deck -> archive every studied word (s > 0 || f > 0 || srs) into state.vocabVault with rich preview fields
   const vProg = state.vocabProg?.[id];
   if (deckObj?.vocab && vProg) {
     if (!state.vocabVault || typeof state.vocabVault !== 'object') state.vocabVault = {};
@@ -708,6 +710,7 @@ function archiveDeckToKnowledgeVault(id, deckObj) {
         daysByUid[uid].add(dayTag);
       }
     }
+    const archKey = id + '#arch_' + Date.now();
     for (const x of deckObj.vocab) {
       const uid = 'v_' + x.r;
       const s = seen[uid] || 0, f = filled[uid] || 0;
@@ -720,10 +723,19 @@ function archiveDeckToKnowledgeVault(id, deckObj) {
       }
       const v = state.vocabVault[wKey];
       if (!v.m && x.m) v.m = x.m;
+      if (!v.p && x.p) v.p = x.p;
+      if (!v.ph && x.ph) v.ph = x.ph;
+      if (!v.c && x.c) v.c = x.c;
+      if (!v.ex && x.ex) v.ex = x.ex;
+      if (!v.ex_cn && x.ex_cn) v.ex_cn = x.ex_cn;
+      if (!v.en && x.en) v.en = x.en;
+      if (!v.f && x.f) v.f = x.f;
+      if (!v.deep && x.deep) v.deep = x.deep;
       if (!Array.isArray(v.decks)) v.decks = [];
       if (label && !v.decks.includes(label)) v.decks.push(label);
       if (!v.archivedByDeck || typeof v.archivedByDeck !== 'object') v.archivedByDeck = {};
-      v.archivedByDeck[id] = {
+      v.archivedByDeck[archKey] = {
+        origDeckId: id,
         label,
         s,
         f,

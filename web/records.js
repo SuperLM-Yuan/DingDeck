@@ -274,6 +274,7 @@ async function loadWall(allDecks) {
       const entry = {
         title: v.w || wKey, detail: v.m || '', s: 0, f: 0,
         days: new Set(), rec: null, d: null, uid: 'vault_' + wKey,
+        wordData: { w: v.w || wKey, p: v.p || '', ph: v.ph || '', m: v.m || '', c: v.c || '', ex: v.ex || '', ex_cn: v.ex_cn || '', en: v.en || '', f: v.f || '', deep: v.deep || null },
         decks: new Set(), deckIds: new Set(), archivedDecks: new Set(), concept: false
       };
       for (const [did, snap] of Object.entries(v.archivedByDeck || {})) {
@@ -318,9 +319,21 @@ async function loadWall(allDecks) {
             it = {
               title, detail: x.m || x.stem || '', s: 0, f: 0,
               days: new Set(), rec: null, d, uid,
+              wordData: { w: title, p: x.p || '', ph: x.ph || '', m: x.m || '', c: x.c || '', ex: x.ex || '', ex_cn: x.ex_cn || '', en: x.en || '', f: x.f || '', deep: x.deep || null },
               decks: new Set(), deckIds: new Set(), archivedDecks: new Set(), concept: false
             };
             vocabMap.set(wKey, it);
+          } else if (it.wordData) {
+            const wd = it.wordData;
+            if (!wd.p && x.p) wd.p = x.p;
+            if (!wd.ph && x.ph) wd.ph = x.ph;
+            if (!wd.m && x.m) wd.m = x.m;
+            if ((!wd.c || (x.c && x.c.includes('变体') && !wd.c.includes('变体'))) && x.c) wd.c = x.c;
+            if (!wd.ex && x.ex) wd.ex = x.ex;
+            if (!wd.ex_cn && x.ex_cn) wd.ex_cn = x.ex_cn;
+            if (!wd.en && x.en) wd.en = x.en;
+            if (!wd.f && x.f) wd.f = x.f;
+            if (!wd.deep && x.deep) wd.deep = x.deep;
           }
           it.s += s;
           it.f += f;
@@ -388,21 +401,79 @@ function toggleWallRuleHelp(btn, force) {
   }
 }
 
+function wallVocabPreviewHtml(x) {
+  const wd = x.wordData || {};
+  const word = String(x.title || wd.w || '').trim();
+  const pos = String(wd.p || '').trim();
+  const rawPh = String(wd.ph || '').trim();
+  const ph = rawPh ? (rawPh.startsWith('/') ? rawPh : `/${rawPh}/`) : '';
+  const meaning = String(wd.m || x.detail || '').trim();
+  const formsLine = String(wd.c || '').trim();
+  const ex = String(wd.ex || '').trim();
+  const exCn = String(wd.ex_cn || '').trim();
+  const enDef = String(wd.en || '').split('\n')[0].trim();
+  const deep = wd.deep && typeof wd.deep === 'object' ? wd.deep : null;
+  const safeWord = esc(word).replace(/'/g, "\\'");
+  const safeEx = esc(ex).replace(/'/g, "\\'");
+
+  // Highlight target word cleanly in example sentence
+  let exHtml = esc(ex);
+  if (ex && word && /^[a-zA-Z-]+$/.test(word)) {
+    try {
+      const re = new RegExp(`\\b(${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-z]*)\\b`, 'ig');
+      exHtml = exHtml.replace(re, '<b>$1</b>');
+    } catch {}
+  }
+
+  const collocs = Array.isArray(deep?.collocs) ? deep.collocs.filter(Boolean).slice(0, 3) : [];
+  const mnemonic = String(deep?.mnemonic || '').trim();
+  const synonyms = String(deep?.synonyms || '').trim();
+
+  return `<div class="wv-card">
+    <div class="wv-meta-row">
+      ${pos ? `<span class="wv-pos">${esc(pos)}</span>` : ''}
+      ${ph ? `<span class="wv-ph">${esc(ph)}</span>` : ''}
+      ${word ? `<button type="button" class="wv-spk-btn" onclick="event.stopPropagation();if(typeof speakWord==='function')speakWord('${safeWord}')">🔊 朗读</button>` : ''}
+      ${wd.f ? `<span class="wv-freq">${esc(wd.f)}</span>` : ''}
+    </div>
+    ${meaning ? `<div class="wv-meaning">${esc(meaning)}</div>` : ''}
+    ${formsLine ? `<div class="wv-forms"><span class="wv-lbl">词形 / 标签</span><span>${esc(formsLine)}</span></div>` : ''}
+    ${enDef ? `<div class="wv-en"><span class="wv-lbl">英英</span><span>${esc(enDef)}</span></div>` : ''}
+    ${ex ? `<div class="wv-ex-box">
+      <div class="wv-ex-en">${exHtml}<button type="button" class="wv-ex-spk" title="朗读例句" onclick="event.stopPropagation();if(typeof speakWord==='function')speakWord('${safeEx}')">🔊</button></div>
+      ${exCn ? `<div class="wv-ex-cn">${esc(exCn)}</div>` : ''}
+    </div>` : ''}
+    ${(mnemonic || collocs.length || synonyms) ? `<div class="wv-deep">
+      ${mnemonic ? `<div class="wv-deep-row"><b>💡 助记</b><span>${esc(mnemonic)}</span></div>` : ''}
+      ${collocs.length ? `<div class="wv-deep-row"><b>🧩 搭配</b><span>${collocs.map(c => esc(c)).join(' · ')}</span></div>` : ''}
+      ${synonyms ? `<div class="wv-deep-row"><b>⚖️ 辨析</b><span>${esc(synonyms)}</span></div>` : ''}
+    </div>` : ''}
+  </div>`;
+}
+
 function recallPlot(item) {
   const rec = item.rec;
-  if (!rec?.firstDay) return '<p>首次学习后显示记忆曲线</p>';
-  if (!item.d?.p) return '<p>原词库已删除 · 经验与记忆等级已永久保留</p>';
+  if (!rec?.firstDay) return '<div class="wall-recall-compact empty"><small>首次学习后显示紧凑记忆曲线</small></div>';
+  if (!item.d?.p) return '<div class="wall-recall-compact empty"><small>📦 原词库已删除 · 经验与记忆等级已永久保留</small></div>';
   const age = Math.max(0,getCurrentPlanDayNum(item.d.p.plan || item.d.p)-rec.lastDay);
   const interval = Math.max(1, rec.dueDay-rec.lastDay);
-  const horizon = Math.max(age,interval*2), px = t=>19+213*t/horizon;
-  const py = t=>76-66*Math.exp(-0.69*t/interval);
-  return `<svg class="recall-plot" viewBox="0 0 248 98" role="img" aria-label="记忆衰减示意，距上次学习 ${age} 天">
-    <path d="M19 5V76H240M15 10L19 5 23 10M235 72L240 76 235 80" fill="none" stroke="var(--muted)"/>
-    <path d="M${px(interval)} 9V76" stroke="var(--muted)" stroke-dasharray="3 3"/>
-    <polyline fill="none" stroke="#26ac9b" stroke-width="2.7" points="${Array.from({length:41},(_,i)=>px(i*horizon/40)+','+py(i*horizon/40)).join(' ')}"/>
-    <circle cx="${px(age)}" cy="${py(age)}" r="4.5" fill="#f98437" stroke="var(--card)"/>
-    <text x="8" y="87">0</text><text x="${px(interval)+3}" y="90">复习</text><text x="242" text-anchor="end" y="65">${horizon}天</text>
-    </svg><small>记忆曲线示意 · 橙点为当前第 ${age} 天<br>复习间隔 ${interval} 天 · ${age>=interval?'已到期':(interval-age)+' 天后复习'}</small>`;
+  const horizon = Math.max(age,interval*2), px = t=>12+114*t/horizon;
+  const py = t=>42-34*Math.exp(-0.69*t/interval);
+  return `<div class="wall-recall-compact">
+    <svg class="recall-plot-mini" viewBox="0 0 136 52" role="img" aria-label="记忆衰减示意，距上次学习 ${age} 天">
+      <path d="M12 4V42H130" fill="none" stroke="var(--border)" stroke-width="1.2"/>
+      <path d="M${px(interval).toFixed(1)} 6V42" stroke="var(--muted)" stroke-dasharray="2.5 2.5" stroke-width="1"/>
+      <polyline fill="none" stroke="#26ac9b" stroke-width="2.2" points="${Array.from({length:25},(_,i)=>px(i*horizon/24).toFixed(1)+','+py(i*horizon/24).toFixed(1)).join(' ')}"/>
+      <circle cx="${px(age).toFixed(1)}" cy="${py(age).toFixed(1)}" r="3.6" fill="#f98437" stroke="var(--card)" stroke-width="1"/>
+      <text x="12" y="50" font-size="7.5" fill="var(--muted)">0</text>
+      <text x="${px(interval).toFixed(1)}" y="50" text-anchor="middle" font-size="7.5" fill="var(--muted)">复习</text>
+      <text x="130" y="50" text-anchor="end" font-size="7.5" fill="var(--muted)">${horizon}天</text>
+    </svg>
+    <div class="wall-recall-meta">
+      <b>记忆曲线 · 第 ${age} 天</b>
+      <small>间隔 ${interval} 天 · ${age>=interval?'今日已到期':'还剩 '+(interval-age)+' 天复习'}</small>
+    </div>
+  </div>`;
 }
 
 function renderWall() {
@@ -475,8 +546,8 @@ function wallDetail(x) {
     ? (archLabels ? `${activeLabels} · 含已删库保留经验（${archLabels}）` : activeLabels)
     : (archLabels ? `📦 原库已删除（${archLabels}）· 经验永久保留` : '📦 已归档知识库 · 经验永久保留');
   return `<div class="mastery-body"><div class="wall-deck-row"><small>${esc(deckHeader)}</small>${srsBadge}</div>
-    ${x.concept ? conceptDemoHtml(x) : ''}
-    <p>${esc(x.detail)}</p>
+    ${x.concept ? conceptDemoHtml(x) : wallVocabPreviewHtml(x)}
+    ${x.concept ? `<p>${esc(x.detail)}</p>` : ''}
     ${x.concept ? `<small class="topic-breakdown">${x.seenXp > 0 ? `遇见 +${x.seenXp}` : '理工科实练计分'}${directXp ? `　直答 +${directXp}` : ''}${offWorkXp ? `　离线思路 +${offWorkXp}` : ''}${usedXp ? `　AI运用 +${usedXp}` : ''} XP${x.fWrong ? `（含答错思路 ${x.fWrong} 次）` : ''}</small>` : ''}
     <div class="record-heading" style="color:${color}">${name}<small>${x.xp}${next?' / '+next:''} XP</small></div>
     <div class="bar"><div class="bar-fill" style="background:${color};width:${pct}%"></div></div>

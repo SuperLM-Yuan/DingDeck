@@ -36,6 +36,7 @@ let zenAnimTimer = null;
 let zenAnimSeq = 0;
 
 function getAllSubjects() {
+  const hidden = new Set(Array.isArray(state.hiddenBuiltinDecks) ? state.hiddenBuiltinDecks : []);
   const custom = (state.customDecks || []).map(d => ({
     id: d.id,
     label: d.name,
@@ -48,7 +49,9 @@ function getAllSubjects() {
     isCustom: true,
     isOfficialPack: !!d.isOfficialPack,
   }));
-  return [...SUBJECT_LIST, ...custom];
+  const builtins = SUBJECT_LIST.filter(s => !hidden.has(s.id));
+  const combined = [...builtins, ...custom];
+  return combined.length ? combined : [SUBJECT_LIST[0]];
 }
 
 /* ==================== WEB AUDIO CRISP RHYTHM SFX ENGINE ==================== */
@@ -220,6 +223,7 @@ let state = {
   activeDaysMap: {},
   conceptVault: {},
   vocabVault: {},
+  hiddenBuiltinDecks: [],
   customDecks: [],
   vocabUI: {
     cet6: { day: "d1", sub: "all", mode: "card" },
@@ -372,6 +376,9 @@ function mergeState(saved) {
   }
   if (saved.vocabVault && typeof saved.vocabVault === "object") {
     state.vocabVault = Object.assign({}, state.vocabVault || {}, saved.vocabVault);
+  }
+  if (Array.isArray(saved.hiddenBuiltinDecks)) {
+    state.hiddenBuiltinDecks = [...new Set(saved.hiddenBuiltinDecks.filter(Boolean))];
   }
   if (readExamCountdowns(saved.examCountdowns)) state.examCountdowns = saved.examCountdowns;
   if (saved.layout && typeof saved.layout === "object") {
@@ -4572,13 +4579,14 @@ const AI_DECK_PROMPT = `请把我发给你的单词表整理成「叮卡 DingDec
    - "p": 标准词性（如 "n."、"v."、"adj."、"v./n."）
    - "f": 词频或标签（如 "高频" 或 "18次"）
    - "m": 精准中文释义（多个义项用分号隔开）
-   - "c": 1-2 个高频英文搭配及中文
+   - "c": 词形变形与标签（如 "高频 · 变体：mitigated, mitigating, mitigation"，供刷词与成就墙快速初识变形）
+   - "en": (可选推荐) 1 句简明英英释义（如 "v. to make something less severe or painful"）
    - "ex": 1 句自然地道的考场风英文例句（10-18词，务必包含该单词）
    - "ex_cn": 该例句的准确中文翻译
-   - "deep": (可选推荐) 深度精讲对象 {"mnemonic":"一句话词根/联想助记","collocs":["搭配1 中文","搭配2 中文"],"synonyms":"近义/形近词极简辨析"}，填写后刷词展开完整释义可秒出精讲、无需再等 AI
+   - "deep": (强烈推荐) 深度精讲对象 {"mnemonic":"一句话词根/联想助记","collocs":["搭配1 中文","搭配2 中文"],"synonyms":"近义/形近词极简辨析"}，填写后刷词展开完整释义与成就墙预览均可秒出精讲、无需再等 AI
    - "scene": (可选) 2-4 个英文场景关键词（供沉浸模式自动配图，如 "mountain sunrise" 或 "modern laboratory"）
 示例格式：
-{"name":"自定义高频词","meta":"按重要度排序","vocab":[{"r":1,"w":"mitigate","ph":"/ˈmɪtɪɡeɪt/","p":"v.","f":"高频","m":"缓和；减轻","c":"mitigate risks 降低风险","ex":"Early policies can mitigate the economic impact of the crisis.","ex_cn":"早期政策可以减轻危机带来的经济影响。","deep":{"mnemonic":"mit(温和)+igate(使) → 使缓和减轻","collocs":["mitigate risks 降低风险","mitigate the impact 减轻影响"],"synonyms":"alleviate 侧重缓解痛苦；mitigate 侧重减轻危害程度"}}]}
+{"name":"自定义高频词","meta":"按重要度排序","vocab":[{"r":1,"w":"mitigate","ph":"/ˈmɪtɪɡeɪt/","p":"v.","f":"高频","m":"缓和；减轻","c":"高频 · 变体：mitigated, mitigating, mitigation","en":"v. to make something less harmful, unpleasant, or bad","ex":"Early policies can mitigate the economic impact of the crisis.","ex_cn":"早期政策可以减轻危机带来的经济影响。","deep":{"mnemonic":"mit(温和)+igate(使) → 使缓和减轻","collocs":["mitigate risks 降低风险","mitigate the impact 减轻影响"],"synonyms":"alleviate 侧重缓解痛苦；mitigate 侧重减轻危害程度"}}]}
 
 现在请处理我接下来发给你的单词表：`;
 
@@ -4650,6 +4658,7 @@ function importVocabJsonText(rawInput, nameOverride = "") {
       img: String(x.img || "").trim(),
     };
     if (x.ph || x.phonetic) row.ph = String(x.ph || x.phonetic).trim();
+    if (x.en) row.en = String(x.en).trim();
     if (x.deep && typeof x.deep === "object") row.deep = x.deep;
     return row;
   });
@@ -4699,6 +4708,10 @@ function submitImportDeck() {
 }
 
 function deleteCustomDeck(id) {
+  if (getAllSubjects().length <= 1) {
+    showKeyToast("至少需要保留 1 个学科或词库哦！", "");
+    return;
+  }
   if (!confirm("确定删除这个自定义库吗？\n\n已识别的知识点与攒下的经验值会永久保留在「成就墙」中，后续新导入含同名知识点的题库可继续累加。")) return;
   const deckObj = (state.customDecks || []).find(d => d.id === id) || DATA_CACHE[id] || null;
   if (typeof archiveDeckToKnowledgeVault === "function") {
@@ -4710,11 +4723,43 @@ function deleteCustomDeck(id) {
   delete state.quizUI[id];
   delete state.quizProg[id];
   delete DATA_CACHE[id];
-  if (state.subject === id) state.subject = "cet6_merged_full";
+  if (state.subject === id) state.subject = getAllSubjects()[0].id;
   saveState();
   buildBottomCarousel();
-  openAllDecksModal();
+  if (typeof renderDesktopSidebarSubjects === "function") renderDesktopSidebarSubjects();
+  if (document.getElementById("allDecksModal")?.classList.contains("open")) renderAllDecksModal();
   switchSubject(state.subject, true);
+}
+
+async function removeBuiltinDeck(id) {
+  const meta = SUBJECT_LIST.find(s => s.id === id);
+  if (!meta) return;
+  if (getAllSubjects().length <= 1) {
+    showKeyToast("至少需要保留 1 个学科或词库哦！", "");
+    return;
+  }
+  if (!confirm(`确定移除官方内置库「${meta.label}」吗？\n\n已获得的知识点与经验值会永久保留在「成就墙」中，且随时可在「官方下载中心」一键重新添回！`)) return;
+  let deckObj = DATA_CACHE[id] || null;
+  if (!deckObj) {
+    try { deckObj = await loadSubjectData(id); } catch (e) {}
+  }
+  if (typeof archiveDeckToKnowledgeVault === "function") {
+    try { archiveDeckToKnowledgeVault(id, deckObj || { id, name: meta.label }); } catch (e) {}
+  }
+  if (!Array.isArray(state.hiddenBuiltinDecks)) state.hiddenBuiltinDecks = [];
+  if (!state.hiddenBuiltinDecks.includes(id)) state.hiddenBuiltinDecks.push(id);
+  delete state.vocabUI[id];
+  delete state.vocabProg[id];
+  delete state.quizUI[id];
+  delete state.quizProg[id];
+  delete DATA_CACHE[id];
+  if (state.subject === id) state.subject = getAllSubjects()[0].id;
+  saveState();
+  buildBottomCarousel();
+  if (typeof renderDesktopSidebarSubjects === "function") renderDesktopSidebarSubjects();
+  if (document.getElementById("allDecksModal")?.classList.contains("open")) renderAllDecksModal();
+  await switchSubject(state.subject, true);
+  showKeyToast(`已移除「${meta.label}」（经验已保留，可在下载中心随时添回）`, "ok");
 }
 
 function ensureUsageTenureRecorded() {

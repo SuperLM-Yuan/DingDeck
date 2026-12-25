@@ -304,6 +304,9 @@ function applyRemoteStateSafely(remoteState) {
     }
   }
 
+  if (Array.isArray(remoteState.hiddenBuiltinDecks)) {
+    state.hiddenBuiltinDecks = [...new Set([...(state.hiddenBuiltinDecks || []), ...remoteState.hiddenBuiltinDecks])];
+  }
   const exams = readExamCountdowns(remoteState.examCountdowns);
   if (exams && exams.updatedAt > (state.examCountdowns?.updatedAt ?? -1)) {
     state.examCountdowns = exams;

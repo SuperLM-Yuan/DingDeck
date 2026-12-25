@@ -1735,3 +1735,243 @@ body.dark .hc-extra-box.trap .hc-extra-hd { color:#FCA5A5; }
   .hc-chain-arrow { transform:rotate(90deg); height:14px; }
   .hc-extra-grid { grid-template-columns:1fr; }
 }
+
+
+/* ==================== ACHIEVEMENT WALL: RICH VOCAB QUICK-PREVIEW & COMPACT RECALL ==================== */
+.wv-card {
+  margin: 8px 0 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.wv-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wv-pos {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  font-style: italic;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+.wv-ph {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.wv-spk-btn {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.wv-spk-btn:hover { border-color: var(--primary); }
+.wv-freq {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.wv-meaning {
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--text);
+  line-height: 1.45;
+}
+.wv-forms, .wv-en {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.8px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.wv-lbl {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 750;
+  color: var(--primary);
+  background: var(--card);
+  border: 1px solid var(--border);
+  padding: 0 5px;
+  border-radius: 5px;
+}
+.wv-ex-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.wv-ex-en {
+  font-size: 12.2px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.wv-ex-en b { color: var(--primary); font-weight: 800; }
+.wv-ex-spk {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  margin-left: 5px;
+  padding: 0 3px;
+  opacity: 0.78;
+}
+.wv-ex-spk:hover { opacity: 1; }
+.wv-ex-cn {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.wv-deep {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+.wv-deep-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.6px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.wv-deep-row b {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--primary);
+}
+.wall-recall-compact {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wall-recall-compact.empty {
+  padding: 6px 10px;
+  color: var(--muted);
+}
+.recall-plot-mini {
+  width: 124px;
+  height: 48px;
+  flex-shrink: 0;
+  display: block;
+}
+.wall-recall-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wall-recall-meta b {
+  font-size: 11.8px;
+  color: var(--text);
+}
+.wall-recall-meta small {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0;
+}
+
+/* ==================== ACHIEVEMENT WALL: STEM CONCEPT INTRO GUIDE ==================== */
+.stem-guide-card {
+  margin: 0 0 9px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.stem-guide-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.stem-guide-lbl {
+  flex-shrink: 0;
+  font-size: 10.8px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.stem-guide-lbl.eye { background: rgba(20, 124, 113, 0.12); color: #147c71; }
+.stem-guide-lbl.key { background: rgba(217, 119, 6, 0.12); color: #b45309; }
+
+/* ==================== INTERACTIVE 3D SOLUTION VIEWER ==================== */
+.q3d-stage {
+  position: relative;
+  border-radius: 11px;
+  background: radial-gradient(circle at 50% 42%, rgba(31, 78, 121, 0.06), rgba(15, 23, 42, 0.03));
+  border: 1px solid var(--border);
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.q3d-stage:active { cursor: grabbing; }
+.q3d-canvas {
+  display: block;
+  width: 100%;
+  height: 230px;
+}
+.q3d-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.q3d-views {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.q3d-btn {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.q3d-btn:hover, .q3d-btn.active {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.q3d-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
