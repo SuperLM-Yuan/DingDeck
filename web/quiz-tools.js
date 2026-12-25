@@ -6,6 +6,130 @@ function scanQuizType(type) {
   setQuizView('scan');
 }
 
+window.lastScanItems = [];
+window.scanInk = {
+  active: false,
+  subject: '',
+  items: [],
+  index: 0,
+  savedQueue: [],
+  visitedInkIds: new Set(),
+  answeredIds: new Set(),
+};
+
+function setScanInkReviewExpand(expanded, animate = true) {
+  if (!window.scanInk?.active) {
+    document.body.classList.remove('ink-review-expand', 'ink-review-peek');
+    return;
+  }
+  const want = !!expanded;
+  const already = document.body.classList.contains('ink-review-expand') && !document.body.classList.contains('ink-review-peek');
+  if (want === already) return;
+  const apply = () => {
+    document.body.classList.toggle('ink-review-expand', want);
+    document.body.classList.remove('ink-review-peek');
+    const btn = document.getElementById('inkExpandToggle');
+    if (btn) btn.textContent = '⤢ 展开草稿';
+  };
+  if (animate && typeof animateInkSplitRatio === 'function') {
+    animateInkSplitRatio(apply);
+  } else {
+    apply();
+  }
+}
+
+function enterScanInkMode(startIdx = 0) {
+  if (isVocabSubject()) return;
+  const items = Array.isArray(window.lastScanItems) ? window.lastScanItems : [];
+  if (!items.length) {
+    if (typeof showKeyToast === 'function') showKeyToast('当前筛选结果为空，请先调整筛选条件', '');
+    return;
+  }
+  clearQuizCorrectAutoTimer();
+  clearQuizTransitions();
+  if (typeof resetChoiceKeySession === 'function') resetChoiceKeySession();
+  const idx = Math.max(0, Math.min(items.length - 1, Number(startIdx) || 0));
+  window.scanInk = {
+    active: true,
+    subject: state.subject,
+    items: items.slice(),
+    index: idx,
+    savedQueue: Array.isArray(queue) ? queue.slice() : [],
+    visitedInkIds: new Set([String(items[idx].id)]),
+    answeredIds: new Set(),
+  };
+  queue = [items[idx]];
+  revealed = false;
+  hintOpen = false;
+  quizAnswered = false;
+  fillDraft = '';
+  solutionDraft = null;
+  multiSelected.clear();
+  document.body.classList.add('scan-ink-mode');
+  document.body.classList.remove('ink-review-expand', 'ink-review-peek');
+  if (typeof playSfx === 'function') playSfx('flip');
+  renderCurrentSubject();
+  if (typeof openHandwriting === 'function') {
+    openHandwriting(false, true);
+  }
+}
+
+function exitScanInkMode(fromCloseHandwriting = false) {
+  if (!window.scanInk?.active) return;
+  clearQuizCorrectAutoTimer();
+  clearQuizTransitions();
+  if (typeof resetChoiceKeySession === 'function') resetChoiceKeySession();
+  const saved = Array.isArray(window.scanInk.savedQueue) ? window.scanInk.savedQueue : [];
+  window.scanInk.active = false;
+  window.scanInk.items = [];
+  window.scanInk.index = 0;
+  window.scanInk.visitedInkIds = new Set();
+  window.scanInk.answeredIds = new Set();
+  document.body.classList.remove('scan-ink-mode', 'ink-review-expand', 'ink-review-peek');
+  queue = saved;
+  revealed = false;
+  hintOpen = false;
+  quizAnswered = false;
+  fillDraft = '';
+  solutionDraft = null;
+  multiSelected.clear();
+  if (!fromCloseHandwriting && typeof closeHandwriting === 'function' && typeof ink !== 'undefined' && ink.key) {
+    closeHandwriting(true);
+  }
+  renderCurrentSubject();
+}
+
+function stepScanInk(delta, dragY = 0) {
+  if (!window.scanInk?.active) return false;
+  const items = window.scanInk.items || [];
+  if (!items.length) return false;
+  const nextIdx = window.scanInk.index + (delta >= 0 ? 1 : -1);
+  if (nextIdx < 0) {
+    if (typeof showKeyToast === 'function') showKeyToast('已经是第 1 题啦', '');
+    return false;
+  }
+  if (nextIdx >= items.length) {
+    if (typeof showKeyToast === 'function') showKeyToast('🎉 本套扫卷已全部刷完！可点右上角「退出手写」返回', 'ok');
+    if (typeof playSfx === 'function') playSfx('ok');
+    return false;
+  }
+  clearQuizCorrectAutoTimer();
+  if (typeof resetChoiceKeySession === 'function') resetChoiceKeySession();
+  setScanInkReviewExpand(false);
+  window.scanInk.index = nextIdx;
+  queue = [items[nextIdx]];
+  revealed = false;
+  hintOpen = false;
+  quizAnswered = false;
+  fillDraft = '';
+  solutionDraft = null;
+  multiSelected.clear();
+  const sc = document.querySelector('.stage-scroll');
+  if (sc) sc.scrollTop = 0;
+  renderScanInkTurn(delta >= 0 ? 1 : -1, dragY);
+  return true;
+}
+
 function showScannedPaper(data, ui) {
   const stage=document.getElementById('stage');
   document.getElementById('progWrap').style.display='none';
@@ -19,20 +143,30 @@ function showScannedPaper(data, ui) {
       <select aria-label="选择试卷" id="scanSet"><option value="">全部试卷</option>${scope.passive?'':`<option value="day" ${ui.scanSet==='day'?'selected':''}>当前 ${scope.title}</option>`}${choices(sets.map((s,i)=>[i,s]),ui.scanSet)}</select>
       <select aria-label="选择题型" id="scanType"><option value="">全部题型</option>${choices(types.map(t=>[t.id,t.label]),ui.scanType)}</select>
       <input type="search" placeholder="搜索题干、答案或考点" aria-label="搜索试卷" id="scanSearch">
-    </div><p id="scanCount"></p><div id="scanList"></div></article>`;
+    </div>
+    <div class="scan-count-bar">
+      <p id="scanCount"></p>
+      <button type="button" class="scan-ink-launch-btn" id="scanInkLaunchBtn" onclick="enterScanInkMode(0)" title="进入沉浸手写做卷分屏模式">✍️ 手写做卷</button>
+    </div>
+    <div id="scanList"></div></article>`;
   const input=document.getElementById('scanSearch'), set=document.getElementById('scanSet'), type=document.getElementById('scanType');
   let limit=20;
   const draw=()=>{
     const query=input.value.trim().toLowerCase();
     const items=data.questions.filter(q=>(!set.value || (set.value==='day'?dayIds.has(String(q.id)):q.set===sets[+set.value]))&&(!type.value||q.qtype===type.value)&&
       (!query || [q.stem,q.answer,q.explanation,...Object.values(q.options||{}),...questionTopics(q)].join(' ').toLowerCase().includes(query)));
+    window.lastScanItems = items;
     document.getElementById('scanCount').textContent='共 '+items.length+' 题 · 展开查看答案与解析，浏览不计入学习量';
+    const launchBtn = document.getElementById('scanInkLaunchBtn');
+    if (launchBtn) launchBtn.disabled = !items.length;
     const list=document.getElementById('scanList');
     const figs=files=>(files||[]).filter(u=>/^(?:\.\/)?figures\/[\w.-]+$/.test(u)).map(u=>`<img src="${esc(u)}" alt="原卷配图" loading="lazy">`).join('');
     list.innerHTML=items.slice(0,limit).map(q=>`<section class="scan-q">
-      <small>${esc(q.set)} · 第 ${esc(q.qnum)} 题　${esc(types.find(t=>t.id===q.qtype)?.label||'')}</small>
-      <div>${renderMd(q.stem)}</div>${figs(q.figures_q)}
-      ${Object.entries(q.options||{}).map(([k,v])=>`<div class="scan-opt"><b>${esc(k)}.</b><div>${renderMd(v)}</div></div>`).join('')}
+      <div class="scan-q-visible">
+        <small>${esc(q.set)} · 第 ${esc(q.qnum)} 题　${esc(types.find(t=>t.id===q.qtype)?.label||'')}</small>
+        <div>${renderMd(q.stem)}</div>${figs(q.figures_q)}
+        ${Object.entries(q.options||{}).map(([k,v])=>`<div class="scan-opt"><b>${esc(k)}.</b><div>${renderMd(v)}</div></div>`).join('')}
+      </div>
       <details data-scan-q="${esc(q.id)}"><summary>查看答案与解析</summary><b>参考答案</b>${renderMd(q.answer)}${figs(q.figures_a)}
         ${renderMd(q.explanation)}<div class="scan-q-vis"></div><small>${esc(questionTopics(q).join('、'))}</small>
       </details></section>`).join('') || '<p>没有匹配项，请调整筛选条件。</p>';
@@ -40,6 +174,10 @@ function showScannedPaper(data, ui) {
     list.querySelectorAll('details[data-scan-q]').forEach(det => {
       det.ontoggle = () => {
         if (!det.open) return;
+        if (!det.dataset.katexDone) {
+          det.dataset.katexDone = '1';
+          renderKatexIn(det);
+        }
         const slot = det.querySelector('.scan-q-vis');
         if (!slot || slot.dataset.mounted) return;
         slot.dataset.mounted = '1';
@@ -54,7 +192,7 @@ function showScannedPaper(data, ui) {
       const more=document.createElement('button');
       more.className='pill-btn';more.textContent='再看 20 题';more.onclick=()=>{limit+=20;draw();};list.append(more);
     }
-    renderKatexIn(list);
+    list.querySelectorAll('.scan-q-visible').forEach(el => renderKatexIn(el));
   };
   set.onchange=type.onchange=()=>{
     ui.scanSet=set.value;ui.scanType=type.value;limit=20;
@@ -721,7 +859,7 @@ function renderLearningPathView(data, prog) {
       <div class="lp-gate-card">
         <div class="lp-gate-ico" aria-hidden="true">🧭</div>
         <h2>AI 智能学习路径与题库总览</h2>
-        <p class="lp-gate-desc">绑定你的个人 AI API Key 后，系统将通读「<b>${esc(data.name)}</b>」（共 ${data.questions.length} 题 · ${sets.length} 个章节/套卷），自动生成**可视化知识关联图谱**、分阶段学习路径与核心公式速查。</p>
+        <p class="lp-gate-desc">绑定你的个人 AI API Key 后，系统将通读「<b>${esc(data.name)}</b>」（共 ${data.questions.length} 题 · ${sets.length} 个章节/套卷），自动生成<b>可视化知识关联图谱</b>、分阶段学习路径与核心公式速查。</p>
         <div class="lp-feat-chips">
           <span>🕸️ 可交互关联图谱</span>
           <span>🗺️ 分阶段学习路径</span>
@@ -742,7 +880,7 @@ function renderLearningPathView(data, prog) {
       <div class="lp-gate-card">
         <div class="lp-ai-pill">✓ 已连接 ${esc(activeModel.name)} · ${esc(activeModel.model)}</div>
         <h2>为「${esc(data.name)}」生成可视化学习路径</h2>
-        <p class="lp-gate-desc">AI 将梳理本题库全部 ${data.questions.length} 道题的底层关联，生成**可点击交互的章节关联图谱**、精炼分阶段路径与高频公式避坑卡，生成后永久离线保存。</p>
+        <p class="lp-gate-desc">AI 将梳理本题库全部 ${data.questions.length} 道题的底层关联，生成<b>可点击交互的章节关联图谱</b>、精炼分阶段路径与高频公式避坑卡，生成后永久离线保存。</p>
         <div class="lp-goal-box">
           <label for="lpGoalInput">学习目标或个性化要求（可选）</label>
           <input id="lpGoalInput" type="text" placeholder="留空默认生成通用图谱与学习路径；也可填如「考前7天冲刺」「零基础先拿基础分」">
@@ -948,6 +1086,81 @@ function quizOffset(px) {
   return 'translate3d('+px+'px,0,0)';
 }
 
+function quizOffsetY(py) {
+  return 'translate3d(0,'+py+'px,0)';
+}
+
+function renderScanInkTurn(direction, dragY=0) {
+  stopQuizMotion();
+  const old = quizPage();
+  if (!old || !quizCanSlide() || !old.animate) {
+    renderCurrentSubject();
+    return;
+  }
+  const rect = old.getBoundingClientRect();
+  const scrollTop = old.scrollTop;
+  const style = getComputedStyle(old);
+  const oldLayout = {
+    padding: style.padding, borderRadius: style.borderRadius,
+    overflow: style.overflow, scrollbarGutter: style.scrollbarGutter,
+    scrollbarWidth: style.scrollbarWidth, display: style.display
+  };
+  const textOnly = state.cardSlideStyle === 'text-fade';
+  const duration = getSlideAnimMs();
+  const sid = state.subject;
+  renderCurrentSubject();
+
+  const page = quizPage();
+  if (!page || old.isConnected || sid !== state.subject || !rect.width || !rect.height) return;
+  const dest = page.getBoundingClientRect();
+  const bounds = questionSurface.parentElement.getBoundingClientRect();
+  const left = Math.max(0, bounds.left);
+  const right = Math.min(innerWidth, bounds.right);
+  const top = Math.max(0, bounds.top);
+  const bottom = Math.min(innerHeight, bounds.bottom);
+  if (right <= left || bottom <= top) return;
+
+  const layer = document.createElement('div');
+  layer.className = 'quiz-outgoing';
+  layer.setAttribute('aria-hidden', 'true');
+  layer.setAttribute('inert', '');
+  Object.assign(layer.style, { left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
+  old.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+  Object.assign(old.style, oldLayout, {
+    position: 'absolute', left: (rect.left - left) + 'px', top: (rect.top - top) + 'px',
+    width: rect.width + 'px', height: rect.height + 'px', minHeight: '0', margin: '0', transition: 'none'
+  });
+  if (textOnly) {
+    old.style.setProperty('background', 'transparent', 'important');
+    old.style.setProperty('border-color', 'transparent', 'important');
+    Object.assign(old.style, { boxShadow: 'none', backdropFilter: 'none' });
+  }
+  layer.append(old);
+  document.body.append(layer);
+  old.scrollTop = scrollTop;
+
+  questionSurface.classList.add('quiz-turn-active');
+  const parts = [];
+  if (textOnly) {
+    for (const node of quizMotionTargets(old, true)) parts.push([node, [
+      { transform: quizOffsetY(dragY), opacity: 1 },
+      { transform: quizOffsetY(-54 * direction), opacity: 0, offset: .55 },
+      { transform: quizOffsetY(-54 * direction), opacity: 0 }
+    ]]);
+    for (const node of quizMotionTargets(page, true)) parts.push([node, [
+      { transform: quizOffsetY(46 * direction), opacity: 0 },
+      { transform: quizOffsetY(46 * direction), opacity: 0, offset: .25 },
+      { transform: quizOffsetY(0), opacity: 1 }
+    ]]);
+  } else {
+    const distance = Math.ceil(Math.max(bottom - top, rect.height, dest.height)) + 28;
+    const outgoing = -direction * distance;
+    parts.push([old, [{ transform: quizOffsetY(dragY) }, { transform: quizOffsetY(outgoing) }]]);
+    parts.push([page, [{ transform: quizOffsetY(direction * distance + dragY) }, { transform: quizOffsetY(0) }]]);
+  }
+  playQuizMotion(parts, duration, layer);
+}
+
 function renderQuizTurn(direction,pickedKey,dragX=0) {
   stopQuizMotion();
   const old=quizPage();
@@ -1033,7 +1246,21 @@ function resetQuizDrag() {
 function releaseQuizSwipe(e,cancel=false) {
   if(questionSwipe?.id!==e.pointerId)return;
   const swipe=resetQuizDrag();
-  if(!swipe.target.isConnected || !swipe.horizontal)return;
+  if(!swipe.target.isConnected)return;
+  if (swipe.vertical && window.scanInk?.active) {
+    const dx=e.clientX-swipe.x, dy=e.clientY-swipe.y;
+    const direction = dy < 0 ? 1 : -1;
+    const canMove = direction > 0 ? (window.scanInk.index < window.scanInk.items.length - 1) : (window.scanInk.index > 0);
+    if (!cancel && Math.abs(dy) > 52 && Math.abs(dy) > 1.3 * Math.abs(dx) && canMove) {
+      stepScanInk(direction, swipe.offset);
+    } else if (swipe.offset && quizCanSlide()) {
+      playQuizMotion(swipe.targets.map(node => [node, [
+        { transform: quizOffsetY(swipe.offset) }, { transform: quizOffsetY(0) }
+      ]]), Math.min(230, getSlideAnimMs()));
+    }
+    return;
+  }
+  if(!swipe.horizontal)return;
   const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;
   const direction=dx>0?-1:1;
   if(!cancel && Math.abs(dx)>CARD_SWIPE_THRESHOLD && Math.abs(dx)>1.6*Math.abs(dy) && canMoveQuiz(direction)) {
@@ -1049,20 +1276,126 @@ function canMoveQuiz(direction) {
   return direction<0 ? (quizTrail.live ? quizTrail.index>0 : quizTrail.past.length>0) : !!quizTrail.live;
 }
 
+let scanTouchSwipe = null;
+function resetScanTouchDrag() {
+  const st = scanTouchSwipe;
+  scanTouchSwipe = null;
+  if (st?.targets) {
+    for (const node of st.targets) {
+      node.style.removeProperty('transform');
+      node.classList.remove('quiz-dragging');
+    }
+  }
+  return st;
+}
+questionSurface.addEventListener('touchstart', e => {
+  if (!window.scanInk?.active || isVocabSubject() || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  if (t.touchType === 'stylus') return;
+  const target = e.target;
+  const math = target.closest?.('.katex-display');
+  if (math && math.scrollWidth > math.clientWidth + 2) return;
+  if (target.closest?.('input,textarea,select,summary,a,.demo-canvas')) return;
+  const card = target.closest?.('.card') || quizPage();
+  if (!card) return;
+  stopQuizMotion();
+  resetScanTouchDrag();
+  scanTouchSwipe = {
+    id: t.identifier, x: t.clientX, y: t.clientY, t0: Date.now(),
+    card, targets: null, offset: 0, locked: false, rejected: false
+  };
+}, { passive: true });
+questionSurface.addEventListener('touchmove', e => {
+  const st = scanTouchSwipe;
+  if (!st || st.rejected || !window.scanInk?.active) return;
+  const t = Array.from(e.touches).find(x => x.identifier === st.id);
+  if (!t) return;
+  const dx = t.clientX - st.x, dyRaw = t.clientY - st.y, dy = Math.abs(dyRaw);
+  if (!st.locked) {
+    if (Math.abs(dx) > 14 && Math.abs(dx) > dy) { st.rejected = true; resetScanTouchDrag(); return; }
+    if (dy < 10) return;
+    const sc = questionSurface.parentElement;
+    const atTop = !sc || sc.scrollTop <= 8;
+    const atBottom = !sc || (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 8);
+    if ((dyRaw < 0 && !atBottom) || (dyRaw > 0 && !atTop)) { st.rejected = true; resetScanTouchDrag(); return; }
+    st.locked = true;
+  }
+  if (e.cancelable) e.preventDefault();
+  if (!quizCanSlide()) return;
+  const text = state.cardSlideStyle === 'text-fade';
+  if (!st.targets) st.targets = quizMotionTargets(st.card, text);
+  const dir = dyRaw < 0 ? 1 : -1;
+  const canMove = dir > 0 ? (window.scanInk.index < window.scanInk.items.length - 1) : (window.scanInk.index > 0);
+  const travel = text ? Math.max(-44, Math.min(44, dyRaw)) : dyRaw;
+  st.offset = cardDragOffset(travel) * (canMove ? 1 : .25);
+  for (const node of st.targets) {
+    node.classList.add('quiz-dragging');
+    node.style.transform = quizOffsetY(st.offset);
+  }
+}, { passive: false });
+function finishScanTouchSwipe(e, cancel = false) {
+  const st = scanTouchSwipe;
+  if (!st) return;
+  const t = Array.from(e.changedTouches || []).find(x => x.identifier === st.id);
+  if (!t && !cancel) return;
+  const saved = resetScanTouchDrag();
+  if (!saved || !saved.locked || !saved.card?.isConnected || !window.scanInk?.active) return;
+  const dy = t ? (t.clientY - saved.y) : 0;
+  const dt = Date.now() - saved.t0;
+  const dir = dy < 0 ? 1 : -1;
+  const canMove = dir > 0 ? (window.scanInk.index < window.scanInk.items.length - 1) : (window.scanInk.index > 0);
+  const fastFlick = Math.abs(dy) >= 20 && dt <= 260;
+  if (!cancel && canMove && (Math.abs(dy) >= 38 || fastFlick)) {
+    stepScanInk(dir, saved.offset);
+  } else if (saved.offset && quizCanSlide() && saved.targets) {
+    playQuizMotion(saved.targets.map(node => [node, [
+      { transform: quizOffsetY(saved.offset) }, { transform: quizOffsetY(0) }
+    ]]), Math.min(220, getSlideAnimMs()));
+  }
+}
+questionSurface.addEventListener('touchend', e => finishScanTouchSwipe(e, false), { passive: true });
+questionSurface.addEventListener('touchcancel', e => finishScanTouchSwipe(e, true), { passive: true });
+
 questionSurface.addEventListener('pointerdown',e=>{
-  if(isVocabSubject()||!quizTrail.past.length||e.pointerType==='pen'||e.button!==0||!e.isPrimary)return;
+  const isScanInk = Boolean(window.scanInk?.active);
+  if(isVocabSubject()||(!isScanInk && !quizTrail.past.length)||e.pointerType==='pen'||(isScanInk && e.pointerType==='touch')||e.button!==0||!e.isPrimary)return;
   const math=e.target.closest('.katex-display');
   if (math && math.scrollWidth>math.clientWidth+1)return;
   const card=e.target.closest('.card,.done-box') || (quizMotion && e.target===questionSurface ? quizPage() : null);
   if (!card || e.target.closest('input,textarea,summary,details,button:not(.q-opt),a,.q-figs,.demo-canvas'))return;
   stopQuizMotion();
   resetQuizDrag();
-  questionSwipe={x:e.clientX,y:e.clientY,id:e.pointerId,target:card,offset:0,horizontal:false};
+  questionSwipe={x:e.clientX,y:e.clientY,id:e.pointerId,target:card,offset:0,horizontal:false,vertical:false,scanInk:isScanInk};
 });
 questionSurface.addEventListener('pointermove',e=>{
   const swipe=questionSwipe;
   if(!swipe || e.pointerId!==swipe.id)return;
-  const dx=e.clientX-swipe.x,dy=Math.abs(e.clientY-swipe.y);
+  const dx=e.clientX-swipe.x, dyRaw=e.clientY-swipe.y, dy=Math.abs(dyRaw);
+  if (swipe.scanInk && window.scanInk?.active) {
+    if (!swipe.vertical) {
+      if (Math.abs(dx) > 16 && Math.abs(dx) > dy) { resetQuizDrag(); return; }
+      if (dy < 14 || dy <= Math.abs(dx) * 1.25) return;
+      const sc = questionSurface.parentElement;
+      const atTop = !sc || sc.scrollTop <= 6;
+      const atBottom = !sc || (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 6);
+      if ((dyRaw < 0 && !atBottom) || (dyRaw > 0 && !atTop)) { resetQuizDrag(); return; }
+      swipe.vertical = true;
+      if (questionSurface.hasPointerCapture?.(e.pointerId) === false && e.buttons) questionSurface.setPointerCapture(e.pointerId);
+    }
+    if (e.cancelable) e.preventDefault();
+    if (!quizCanSlide()) return;
+    const text = state.cardSlideStyle === 'text-fade';
+    if (!swipe.targets) swipe.targets = quizMotionTargets(swipe.target, text);
+    const dir = dyRaw < 0 ? 1 : -1;
+    const canMove = dir > 0 ? (window.scanInk.index < window.scanInk.items.length - 1) : (window.scanInk.index > 0);
+    const travel = text ? Math.max(-44, Math.min(44, dyRaw)) : dyRaw;
+    swipe.offset = cardDragOffset(travel) * (canMove ? 1 : .25);
+    for (const node of swipe.targets) {
+      node.classList.add('quiz-dragging');
+      node.style.transform = quizOffsetY(swipe.offset);
+    }
+    return;
+  }
   if(!swipe.horizontal) {
     if(dy>14 && dy>Math.abs(dx)){resetQuizDrag();return;}
     if(Math.abs(dx)<12 || Math.abs(dx)<=dy*1.4)return;

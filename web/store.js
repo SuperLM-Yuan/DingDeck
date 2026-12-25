@@ -278,7 +278,30 @@ function switchAllDecksTab(tab) {
 }
 
 function isOfficialDeckInstalled(deckId) {
-  return (state.customDecks || []).some(d => d.id === deckId);
+  if ((state.customDecks || []).some(d => d.id === deckId)) return true;
+  if (SUBJECT_LIST.some(s => s.id === deckId)) {
+    const hidden = Array.isArray(state.hiddenBuiltinDecks) ? state.hiddenBuiltinDecks : [];
+    return !hidden.includes(deckId);
+  }
+  return false;
+}
+
+function restoreBuiltinDeck(deckId) {
+  const meta = SUBJECT_LIST.find(s => s.id === deckId);
+  if (!meta) return;
+  state.hiddenBuiltinDecks = (state.hiddenBuiltinDecks || []).filter(x => x !== deckId);
+  if (meta.type === "vocab") {
+    if (typeof ensureVocabState === "function") ensureVocabState(deckId);
+  } else {
+    if (!state.quizUI[deckId]) state.quizUI[deckId] = { view: "practice", setFilter: "all", types: { single: true, multi: true, choice: true, fill: true, short: true, big: false, plot: false } };
+    if (!state.quizProg[deckId]) state.quizProg[deckId] = { done: {}, wrong: {} };
+  }
+  saveState();
+  buildBottomCarousel();
+  if (typeof renderDesktopSidebarSubjects === "function") renderDesktopSidebarSubjects();
+  playSfx("ok");
+  showKeyToast(`已添回官方库「${meta.label}」！`, "ok");
+  renderAllDecksModal();
 }
 
 function renderAllDecksModal() {
@@ -305,6 +328,12 @@ function renderAllDecksModal() {
       const typeTag = s.isOfficialPack
         ? `<span class="badge new" style="margin-left:5px">官方扩展·一词一图</span>`
         : (s.isCustom ? `<span class="badge" style="margin-left:5px">自定义</span>` : "");
+      const canRemove = all.length > 1;
+      const delBtn = canRemove
+        ? (s.isCustom
+            ? `<button class="ad-del" onclick="event.stopPropagation();deleteCustomDeck('${s.id}')">${s.isOfficialPack ? '卸载' : '删除'}</button>`
+            : `<button class="ad-del" onclick="event.stopPropagation();removeBuiltinDeck('${s.id}')">移除</button>`)
+        : "";
       return `
         <div class="ad-item ${s.id === state.subject ? 'active' : ''}" onclick="closeAllDecksModal();onCarouselCardTap('${s.id}')">
           <div class="ad-ico" style="background:${s.color}">${esc(s.ico)}</div>
@@ -312,17 +341,30 @@ function renderAllDecksModal() {
             <div class="ad-title">${esc(s.label)} ${planRibbon(s.id)} ${s.id === state.subject ? '<span class="badge rev" style="margin-left:5px">使用中</span>' : ''}${typeTag}</div>
             <div class="ad-meta">${esc(s.tag)} · 已掌握 ${done} / ${s.total}</div>
           </div>
-          ${s.isCustom ? `<button class="ad-del" onclick="event.stopPropagation();deleteCustomDeck('${s.id}')">${s.isOfficialPack ? '卸载' : '删除'}</button>` : ""}
+          ${delBtn}
         </div>`;
     }).join("");
     return;
   }
 
-  // Tab 2: Official Download Center ("官方下载中心")
-  const decks = (STORE_CATALOG && STORE_CATALOG.decks) || [];
+  // Tab 2: Official Download Center ("官方下载中心") — includes all official built-in decks (removable & restorable) + expandable decks
+  const catalogDecks = (STORE_CATALOG && STORE_CATALOG.decks) || [];
+  const builtinEntries = SUBJECT_LIST.map(s => ({
+    id: s.id,
+    name: s.label,
+    ico: s.ico,
+    color: s.color,
+    sizeLabel: `官方内置 · ${s.tag}`,
+    badge: s.type === "vocab" ? "官方内置词库" : "官方内置题库",
+    desc: s.desc || "",
+    isBuiltinOfficial: true,
+    isQuiz: s.type === "quiz",
+    status: "available",
+  }));
+  const decks = [...builtinEntries, ...catalogDecks.filter(d => !SUBJECT_LIST.some(s => s.id === d.id))];
   listEl.innerHTML = `
     <div class="store-top-bar">
-      <span>官方新词库均预配独立高关联高清图 · 下载即用</span>
+      <span>官方内置库可随时移除或一键添回（经验永久保留）</span>
       <button class="sync-mini-btn" id="btnRefreshStore" onclick="onRefreshStoreCatalog()">↻ 检查更新</button>
     </div>
     ${decks.map(d => {
@@ -334,8 +376,11 @@ function renderAllDecksModal() {
               <div class="ad-ico" style="background:${esc(d.color || '#7C3AED')}">${esc(d.ico || '图')}</div>
               <div class="ad-body">
                 <div class="ad-title">${esc(d.name)}</div>
-                <div class="ad-meta">${esc(d.badge)} · ${inst ? `已安装 ${visualPackStatus.count} 张原图` : esc(d.sizeLabel)}</div>
+                <div class="ad-meta">${inst ? `已安装 ${visualPackStatus.count} 张原图` : esc(d.sizeLabel)}</div>
               </div>
+            </div>
+            <div class="store-card-act-row">
+              <span class="badge">${esc(d.badge)}</span>
               <button class="sync-mini-btn primary" onclick="closeAllDecksModal();openVisualPackModal(false)">${inst ? '管理/清理' : '下载资源包'}</button>
             </div>
             <div class="store-desc">${esc(d.desc)}</div>
@@ -348,28 +393,40 @@ function renderAllDecksModal() {
               <div class="ad-ico" style="background:${esc(d.color || '#0D9488')}">${esc(d.ico || '词')}</div>
               <div class="ad-body">
                 <div class="ad-title">${esc(d.name)}</div>
-                <div class="ad-meta">${esc(d.badge)} · ${esc(d.sizeLabel)}</div>
+                <div class="ad-meta">${esc(d.sizeLabel)}</div>
               </div>
+            </div>
+            <div class="store-card-act-row">
+              <span class="badge">${esc(d.badge)}</span>
               <span class="badge">敬请期待</span>
             </div>
             <div class="store-desc">${esc(d.desc)}</div>
           </div>`;
       }
       const installed = isOfficialDeckInstalled(d.id);
+      const actLabel = d.isQuiz ? "立即刷题" : "立即刷词";
+      const dlBtnHtml = d.isBuiltinOfficial
+        ? `<button class="sync-mini-btn primary" onclick="restoreBuiltinDeck('${esc(d.id)}')">⬇ 添回我的库</button>`
+        : `<button class="sync-mini-btn primary" id="btnDlDeck_${esc(d.id)}" onclick="downloadOfficialDeck('${esc(d.id)}')">⬇ 下载词库</button>`;
+      const uninstBtnHtml = d.isBuiltinOfficial
+        ? `<button class="ad-del" onclick="removeBuiltinDeck('${esc(d.id)}')">移除</button>`
+        : `<button class="ad-del" onclick="deleteCustomDeck('${esc(d.id)}')">卸载</button>`;
       return `
         <div class="store-card" id="storeCard_${esc(d.id)}">
           <div class="store-card-top">
             <div class="ad-ico" style="background:${esc(d.color || '#0284C7')}">${esc(d.ico || '词')}</div>
             <div class="ad-body">
               <div class="ad-title">${esc(d.name)}</div>
-              <div class="ad-meta"><span class="badge new" style="margin-right:4px">${esc(d.badge)}</span>${esc(d.sizeLabel)}</div>
+              <div class="ad-meta">${esc(d.sizeLabel)}</div>
             </div>
+          </div>
+          <div class="store-card-act-row">
+            <span class="badge new">${esc(d.badge)}</span>
             ${installed ? `
-              <div style="display:flex;gap:5px">
-                <button class="sync-mini-btn primary" onclick="openDownloadedOfficialDeck('${esc(d.id)}')">立即刷词</button>
-                <button class="ad-del" onclick="deleteCustomDeck('${esc(d.id)}')">卸载</button>
-              </div>` : `
-              <button class="sync-mini-btn primary" id="btnDlDeck_${esc(d.id)}" onclick="downloadOfficialDeck('${esc(d.id)}')">⬇ 下载词库</button>`}
+              <div class="store-card-acts">
+                <button class="sync-mini-btn primary" onclick="openDownloadedOfficialDeck('${esc(d.id)}')">${actLabel}</button>
+                ${uninstBtnHtml}
+              </div>` : dlBtnHtml}
           </div>
           <div class="store-desc">${esc(d.desc)}</div>
           <div class="store-prog" id="progDeck_${esc(d.id)}" style="display:none">
@@ -483,11 +540,5 @@ async function downloadOfficialDeck(deckId) {
 
 function openDownloadedOfficialDeck(deckId) {
   closeAllDecksModal();
-  if (state.uiStyle !== "immersive") {
-    state.uiStyle = "immersive";
-    applyVisualPrefs();
-    saveState();
-  }
   onCarouselCardTap(deckId);
-  showKeyToast("已为你自动开启沉浸模式，体验一词一图！", "ok");
 }

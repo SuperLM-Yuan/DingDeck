@@ -304,7 +304,7 @@ function getActiveChoiceContext() {
   }
 
   const uiQ = state.quizUI?.[state.subject];
-  if (!uiQ || uiQ.view === "cheatsheet" || uiQ.view === "scan") return null;
+  if (!uiQ || uiQ.view === "cheatsheet" || (uiQ.view === "scan" && !window.scanInk?.active)) return null;
   const q = queue[0];
   if (!q || !q.options) return null;
   const isObj = (q.qtype === "choice" || q.qtype === "single" || q.qtype === "multi");

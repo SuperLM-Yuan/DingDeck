@@ -38,44 +38,117 @@
 }
 
 /* Keep the original interactive question mounted while the paper is open. */
-.ink-launch { font-size:12px; padding:5px 9px; color:var(--primary); white-space:nowrap }
+.scan-count-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:8px 0 12px }
+.scan-count-bar > p { margin:0; flex:1; min-width:180px }
+.scan-ink-launch-btn {
+  display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:999px;
+  border:1.5px solid rgba(31,78,121,.28); background:linear-gradient(135deg, rgba(31,78,121,.10), rgba(14,165,233,.12));
+  color:var(--primary); font-size:13px; font-weight:700; cursor:pointer; white-space:nowrap;
+  box-shadow:0 2px 8px rgba(31,78,121,.08); transition:transform .16s ease, box-shadow .16s ease, background .16s ease, border-color .16s ease;
+}
+.scan-ink-launch-btn:hover { transform:translateY(-1px); border-color:var(--primary); box-shadow:0 4px 14px rgba(31,78,121,.16); background:linear-gradient(135deg, rgba(31,78,121,.16), rgba(14,165,233,.20)) }
+.scan-ink-launch-btn:active { transform:translateY(0) scale(.98) }
+.scan-ink-launch-btn:disabled { opacity:.45; cursor:not-allowed; transform:none; box-shadow:none }
+.scan-ink-nav { display:inline-flex; align-items:center; gap:5px; margin-left:auto }
+.scan-ink-nav-btn {
+  border:1px solid var(--border); background:var(--bg); color:var(--primary); border-radius:8px;
+  padding:4px 9px; font-size:12px; font-weight:700; cursor:pointer; transition:background .15s ease, border-color .15s ease;
+}
+.scan-ink-nav-btn:hover:not(:disabled) { border-color:var(--primary); background:var(--primary-soft) }
+.scan-ink-nav-btn:disabled { opacity:.38; cursor:not-allowed }
+.scan-ink-swipe-tip { font-size:11px; color:var(--muted); text-align:center; margin:8px 0 0; user-select:none }
+.scan-ink-badge { background:linear-gradient(135deg, #1F4E79, #0EA5E9)!important; color:#fff!important }
+
+.ink-launch { font-size:12px; padding:5px 9px; color:var(--primary); white-space:nowrap; flex-shrink:0 }
+@media (max-width: 600px) {
+  .ink-launch { font-size:11px; padding:3.5px 8px }
+}
 #penPane[hidden],#inkRecognition[hidden],body.ink-work .ink-launch { display:none!important }
 body.ink-work, #penPane { --ink-test-width:38vw; --ink-test-height:100vh }
+body.ink-work.scan-ink-mode, body.ink-work.scan-ink-mode #penPane { --ink-test-width:45vw }
+body.ink-work.scan-ink-mode.ink-review-expand,
+body.ink-work.scan-ink-mode.ink-review-expand #penPane { --ink-test-width:75vw }
+body.ink-work.scan-ink-mode.ink-review-expand.ink-review-peek,
+body.ink-work.scan-ink-mode.ink-review-expand.ink-review-peek #penPane { --ink-test-width:45vw }
 body.ink-work { overflow:hidden }
 /* Keep the underlying layout (including focus mode) intact during the split. */
 body.ink-work:not(.ink-shifting) :is(#deskSidebar,#deskInspector,#zenExitPill),
 body.ink-work:not(.ink-shifting) #mainApp>:not(.stage-scroll) { visibility:hidden!important }
 body.ink-work #mainApp .stage-scroll {
-  position:fixed; top:0; left:0; z-index:30; width:var(--ink-test-width); height:var(--ink-test-height);
-  overflow-y:auto!important; overscroll-behavior:contain; padding:10px!important;
-  min-height:0; max-width:none; display:block; background:var(--bg)
+  position:fixed; top:0; left:0; right:auto; z-index:30; width:var(--ink-test-width); height:var(--ink-test-height);
+  overflow-y:auto!important; overscroll-behavior:contain; padding:16px 20px!important;
+  min-height:0; max-width:none; display:flex; flex-direction:column; background:var(--bg);
+  transition:width .42s cubic-bezier(.22,1,.36,1), height .42s cubic-bezier(.22,1,.36,1);
 }
 body.ink-work #stage {
-  position:relative!important; inset:auto; height:auto; margin:0; width:100%; min-width:0;
-  max-width:none; padding:0; overflow:visible; display:flex; flex-direction:column; transition:none; will-change:auto
+  position:relative!important; inset:auto; height:auto; min-height:0; margin:auto!important; width:100%; min-width:0;
+  max-width:680px; padding:0; overflow:visible; display:flex; flex-direction:column; transition:none; will-change:auto
 }
-body.ink-shifting :is(#stage,#stage>.card,#stage .act-btn,#stage .dock,#stage .q-opt,.stage-scroll) { transition:none!important }
+body.ink-work #stage .quiz-v-spacer { display:none }
+body.ink-shifting :is(#stage,#stage>.card,#stage .act-btn,#stage .dock,#stage .q-opt,.stage-scroll,#penPane),
+body.ink-split-anim :is(.stage-scroll,#penPane) { transition:none!important }
 body.ink-shifting.ink-work :is(#deskSidebar,#deskInspector,#zenExitPill),
 body.ink-shifting.ink-work #mainApp>:not(.stage-scroll), #penPane[aria-hidden="true"] { pointer-events:none!important }
-body.ink-work #stage>.card,body.ink-work #stage>.cet-paper { min-width:0; width:100%; padding:14px!important; overflow-wrap:anywhere; min-height:0 }
+body.ink-work #stage>.card,body.ink-work #stage>.cet-paper {
+  flex:none!important; height:auto!important; overflow:visible!important;
+  min-width:0; width:100%; padding:14px!important; overflow-wrap:anywhere; min-height:0
+}
 body.ink-work #stage .dock { position:static; width:100%; flex-shrink:0; gap:6px; margin-top:10px }
 body.ink-work #stage .act-btn { padding:10px 4px; font-size:14px }
 body.ink-work #stage .q-opt { padding:9px 8px; overflow-wrap:anywhere }
 body.ink-work #stage .katex-display { overflow-x:auto; max-width:100% }
 body.ink-work #stage .lesson-face { padding:13px 4px }
-#penPane { display:flex; flex-direction:column; position:fixed; inset:0 0 0 var(--ink-test-width); background:var(--card); color:var(--text); z-index:80; padding:10px; border-left:1px solid var(--border); gap:8px; overflow:auto }
+#penPane {
+  display:flex; flex-direction:column; position:fixed; inset:0 0 0 var(--ink-test-width);
+  background:var(--card); color:var(--text); z-index:80; padding:10px;
+  border-left:1px solid var(--border); gap:8px; overflow:auto;
+  transition:left .42s cubic-bezier(.22,1,.36,1), right .42s cubic-bezier(.22,1,.36,1), top .42s cubic-bezier(.22,1,.36,1);
+}
+/* Left-handed layout: handwriting sheet on left, question card on right */
+body.ink-work.ink-left-hand #mainApp .stage-scroll { left:auto; right:0 }
+body.ink-work.ink-left-hand #penPane { inset:0 var(--ink-test-width) 0 0; border-left:0; border-right:1px solid var(--border) }
+
+/* Compact handwriting pane presentation while compressed during wrong-answer review */
+#inkExpandToggle { display:none }
+body.ink-work.scan-ink-mode.ink-review-expand #inkExpandToggle { display:inline-flex }
+body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .ink-tools { gap:4px }
+body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .ink-tools button { padding:5px 7px; font-size:11px }
+body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .ink-guide { display:none }
+
+@keyframes inkPaperFreshFlash {
+  0% { opacity:.35; transform:translateY(8px) scale(.99) }
+  100% { opacity:1; transform:translateY(0) scale(1) }
+}
+.ink-paper.ink-paper-refresh { animation:inkPaperFreshFlash .28s cubic-bezier(.22,1,.36,1) }
+
 .ink-top,.ink-tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13px }
-.ink-top span { color:var(--muted); font-size:11px; flex:1 }
+.ink-top span { color:var(--muted); font-size:11px; flex:1; min-width:60px }
 .ink-tools button { background:var(--bg); color:var(--primary); padding:7px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px; cursor:pointer }
 .ink-tools button[aria-pressed=true],#inkAnalyze { background:var(--primary); color:var(--card) }
 .ink-paper { flex:1; min-height:140px; overflow:hidden; position:relative; overscroll-behavior:contain; background:#fff; border:1px solid #cbd9e6; border-radius:10px }
 #inkCanvas { position:absolute; inset:0; display:block; width:100%; height:100%; cursor:crosshair; user-select:none; -webkit-user-select:none }
 #inkRecognition { padding:8px; border-radius:8px; background:var(--bg); font-size:13px; overflow-wrap:anywhere; max-height:40%; overflow:auto }
 #inkRecognition input,#inkRecognition textarea { width:100%; color:var(--text); background:var(--card); padding:6px; border-radius:8px; border:1px solid var(--border); user-select:text; display:block; margin:4px 0 }
-@media (orientation:portrait), (max-width:760px) {
+@media (orientation:portrait), (max-width:600px) {
+  body.ink-work #mainApp .stage-scroll { padding:10px 12px!important }
+  body.ink-work #stage { min-height:0; margin:0 auto!important }
+  body.ink-work #stage .quiz-v-spacer { display:none }
   body.ink-work, #penPane { --ink-test-height:39vh; --ink-test-width:100% }
-  #penPane { inset:var(--ink-test-height) 0 0; border:0; border-top:1px solid var(--border) }
+  body.ink-work.scan-ink-mode, body.ink-work.scan-ink-mode #penPane { --ink-test-height:44vh; --ink-test-width:100% }
+  body.ink-work.scan-ink-mode.ink-review-expand,
+  body.ink-work.scan-ink-mode.ink-review-expand #penPane { --ink-test-height:74vh; --ink-test-width:100% }
+  body.ink-work.scan-ink-mode.ink-review-expand.ink-review-peek,
+  body.ink-work.scan-ink-mode.ink-review-expand.ink-review-peek #penPane { --ink-test-height:44vh; --ink-test-width:100% }
+  body.ink-work.ink-left-hand #mainApp .stage-scroll { left:0; right:0 }
+  #penPane, body.ink-work.ink-left-hand #penPane { inset:var(--ink-test-height) 0 0; border:0; border-top:1px solid var(--border) }
+  .ink-hand-btn { display:none!important }
   .ink-tools button { font-size:12px; padding:6px 8px }
+}
+@media (orientation:landscape) and (max-height:480px) {
+  #penPane { padding:6px; gap:5px }
+  .ink-tools { gap:4px }
+  .ink-tools button { padding:4px 7px; font-size:11.5px }
+  .ink-guide { display:none }
 }
 @media(max-width:470px) {
   #penPane { padding:6px; gap:5px }

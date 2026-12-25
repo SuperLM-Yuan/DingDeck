@@ -16,6 +16,177 @@ function importType(label) {
   return 'auto';
 }
 
+function normalizeVisualSpec(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  let type = String(raw.type || raw.类型 || '').trim().toLowerCase();
+  if (type === 'surface3d' || type === 'solid3d') type = '3d';
+  if (!['function', 'geometry', 'flow', 'concept', '3d'].includes(type)) return null;
+  const base = {
+    type,
+    title: String(raw.title || raw.标题 || '').trim().slice(0, 48),
+    caption: String(raw.caption || raw.说明 || '').trim().slice(0, 150),
+  };
+  if (type === '3d') {
+    const objects = Array.isArray(raw.objects) ? raw.objects.slice(0, 12).filter(o => o && typeof o === 'object' && o.kind) : [];
+    if (!objects.length) return null;
+    base.objects = objects;
+    if (Array.isArray(raw.domain) && raw.domain.length === 2 && Number.isFinite(Number(raw.domain[0])) && Number.isFinite(Number(raw.domain[1]))) {
+      base.domain = [Number(raw.domain[0]), Number(raw.domain[1])];
+    }
+    if (raw.camera && typeof raw.camera === 'object') {
+      base.camera = {
+        yaw: Number.isFinite(Number(raw.camera.yaw)) ? Number(raw.camera.yaw) : 38,
+        pitch: Number.isFinite(Number(raw.camera.pitch)) ? Number(raw.camera.pitch) : 24,
+      };
+    }
+    if (raw.slider && typeof raw.slider === 'object' && Number.isFinite(Number(raw.slider.min)) && Number.isFinite(Number(raw.slider.max))) {
+      base.slider = {
+        label: String(raw.slider.label || '切面参数 s').trim().slice(0, 18),
+        min: Number(raw.slider.min),
+        max: Number(raw.slider.max),
+        step: Number(raw.slider.step) || 0.1,
+        initial: Number.isFinite(Number(raw.slider.initial)) ? Number(raw.slider.initial) : 0,
+      };
+    }
+    return base;
+  }
+  if (type === 'function') {
+    const curves = Array.isArray(raw.curves) ? raw.curves.slice(0, 3).map(c => ({
+      expr: String(c?.expr || c?.formula || '').trim().slice(0, 80),
+      label: String(c?.label || c?.expr || '').trim().slice(0, 24),
+      color: c?.color ? String(c.color).slice(0, 12) : undefined,
+      dashed: !!c?.dashed,
+    })).filter(c => c.expr) : [];
+    if (!curves.length) return null;
+    base.curves = curves;
+    if (Array.isArray(raw.domain) && raw.domain.length === 2 && Number.isFinite(Number(raw.domain[0])) && Number.isFinite(Number(raw.domain[1]))) {
+      base.domain = [Number(raw.domain[0]), Number(raw.domain[1])];
+    }
+    if (Array.isArray(raw.points)) {
+      base.points = raw.points.slice(0, 6).filter(p => Number.isFinite(Number(p?.x))).map(p => ({
+        x: Number(p.x),
+        y: Number.isFinite(Number(p.y)) ? Number(p.y) : undefined,
+        label: String(p.label || '').trim().slice(0, 14),
+      }));
+    }
+    if (Array.isArray(raw.shade) && raw.shade.length === 2 && Number.isFinite(Number(raw.shade[0])) && Number.isFinite(Number(raw.shade[1]))) {
+      base.shade = [Number(raw.shade[0]), Number(raw.shade[1])];
+    }
+    return base;
+  }
+  if (type === 'geometry') {
+    const items = Array.isArray(raw.items) ? raw.items.slice(0, 24).filter(it => it && typeof it === 'object' && it.kind) : [];
+    if (!items.length) return null;
+    base.items = items;
+    if (Array.isArray(raw.steps)) base.steps = raw.steps.slice(0, 8).map(s => String(s || '').trim().slice(0, 24)).filter(Boolean);
+    return base;
+  }
+  if (type === 'flow') {
+    const nodes = Array.isArray(raw.nodes) ? raw.nodes.slice(0, 8).filter(n => n && (n.label || n.title)) : [];
+    if (nodes.length < 2) return null;
+    base.nodes = nodes;
+    base.edges = Array.isArray(raw.edges) ? raw.edges.slice(0, 12).filter(e => e && e.from && e.to) : [];
+    return base;
+  }
+  if (type === 'concept') {
+    const items = Array.isArray(raw.items) ? raw.items.slice(0, 6).filter(it => it && (it.title || it.label)) : [];
+    if (items.length < 2) return null;
+    base.items = items;
+    if (raw.layout) base.layout = String(raw.layout).toLowerCase();
+    if (raw.hub) base.hub = String(raw.hub).slice(0, 12);
+    return base;
+  }
+  return null;
+}
+
+function normalizeConceptCard(raw, fallbackTopic = '') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const topic = String(raw.topic || raw.知识点 || raw.name || fallbackTopic || '').trim().slice(0, 40);
+  const title = String(raw.title || raw.标题 || topic || '').trim().slice(0, 48);
+  const essence = String(raw.essence || raw.一句话讲透 || raw.summary || '').trim().slice(0, 220);
+  if (!title || !essence) return null;
+  const rawKind = String(raw.kind || raw.type || raw.类型 || '').trim().toLowerCase();
+  const card = {
+    topic: topic || title,
+    kind: rawKind === 'dialectic' ? 'dialectic' : 'chain',
+    tag: String(raw.tag || raw.标签 || (rawKind === 'dialectic' ? '辩证互推 · AI 精编' : '推导箭链 · AI 精编')).trim().slice(0, 24),
+    title,
+    essence,
+  };
+  if (raw.example || raw.例子) {
+    card.exampleTitle = String(raw.exampleTitle || '📌 秒懂例子').trim().slice(0, 20);
+    card.example = String(raw.example || raw.例子).trim().slice(0, 200);
+  }
+  if (raw.trap || raw.避坑) {
+    card.trapTitle = String(raw.trapTitle || '⚠️ 考场高频坑').trim().slice(0, 20);
+    card.trap = String(raw.trap || raw.避坑).trim().slice(0, 200);
+  }
+  if (raw.diagramGuide || raw.看图指引) {
+    card.diagramGuide = String(raw.diagramGuide || raw.看图指引).trim().slice(0, 200);
+  }
+  if (raw.formula || raw.核心公式 || raw.考场抓手) {
+    card.formula = String(raw.formula || raw.核心公式 || raw.考场抓手).trim().slice(0, 200);
+  }
+  if (rawKind === 'stem' || rawKind === 'guide') {
+    card.kind = 'guide';
+    return card;
+  }
+  if (card.kind === 'dialectic' && raw.left && raw.right) {
+    card.left = {
+      title: String(raw.left.title || raw.left.标题 || '概念A').trim().slice(0, 28),
+      body: String(raw.left.body || raw.left.内容 || '').trim().slice(0, 140),
+      foot: String(raw.left.foot || raw.left.定位 || '').trim().slice(0, 60),
+    };
+    card.right = {
+      title: String(raw.right.title || raw.right.标题 || '概念B').trim().slice(0, 28),
+      body: String(raw.right.body || raw.right.内容 || '').trim().slice(0, 140),
+      foot: String(raw.right.foot || raw.right.定位 || '').trim().slice(0, 60),
+    };
+    const arrs = Array.isArray(raw.arrows) ? raw.arrows.slice(0, 3) : [];
+    card.arrows = arrs.length
+      ? arrs.map((a, idx) => ({
+          text: String(typeof a === 'string' ? a : (a?.text || a?.label || '')).trim().slice(0, 22),
+          cls: (typeof a === 'object' && a?.cls) || (idx % 2 === 0 ? 'fwd' : 'rev'),
+        })).filter(a => a.text)
+      : [{ text: '决定 / 推动 →', cls: 'fwd' }, { text: '← 反作用', cls: 'rev' }];
+    return card;
+  }
+  const tones = ['blue', 'teal', 'amber'];
+  const rawSteps = Array.isArray(raw.steps || raw.步骤) ? (raw.steps || raw.步骤).slice(0, 4) : [];
+  if (rawSteps.length >= 2) {
+    card.kind = 'chain';
+    card.steps = rawSteps.map((s, idx) => ({
+      idx: String(s?.idx || ['①', '②', '③', '④'][idx] || (idx + 1) + '.'),
+      name: String(s?.name || s?.title || s?.环节 || '').trim().slice(0, 20),
+      badge: String(s?.badge || s?.定位 || '').trim().slice(0, 14),
+      body: String(s?.body || s?.内容 || s?.desc || '').trim().slice(0, 120),
+      tone: tones[idx % tones.length],
+    })).filter(s => s.name && s.body);
+    if (card.steps.length >= 2) {
+      if (raw.footer || raw.总结) card.footer = String(raw.footer || raw.总结).trim().slice(0, 160);
+      return card;
+    }
+  }
+  return null;
+}
+
+function normalizeConceptCardsMap(raw) {
+  const out = {};
+  if (!raw) return out;
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const c = normalizeConceptCard(item);
+      if (c && c.topic) out[c.topic] = c;
+    }
+  } else if (typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw)) {
+      const c = normalizeConceptCard(v, k);
+      if (c && c.topic) out[c.topic] = c;
+    }
+  }
+  return out;
+}
+
 function normalQuestion(raw, index) {
   const type = importType(raw.type || raw.题型 || raw.qtype);
   let stem = String(raw.stem ?? raw.题干 ?? raw.问题 ?? '').trim();
@@ -74,6 +245,8 @@ function normalQuestion(raw, index) {
     set: String(raw.set || raw.章节 || '导入试题'), qnum:index+1,
     explanation:removeMarks(raw.explanation ?? raw.解析), topics:topicNames(raw.topics || raw.知识点)
   };
+  const vSpec = normalizeVisualSpec(raw.visualSpec || raw.示意图);
+  if (vSpec) item.visualSpec = vSpec;
   item.topics = questionTopics(item);
   return item;
 }
