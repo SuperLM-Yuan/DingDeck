@@ -5,6 +5,7 @@
 window.dailyBriefOpen = false;
 window.dailyBriefFirstWelcome = false;
 let dailyBriefDismissing = false;
+let dailyBriefWelcomeAnimDone = false;
 let dailyBriefFeedOffset = 0;
 let dailyBriefLiveItems = null;
 let dailyBriefFetching = false;
@@ -152,6 +153,7 @@ function openWelcomeBriefAfterOnboarding() {
     state.dailyBriefMeta = { date: today, opens: 1 };
   }
   dailyBriefFeedOffset = 0;
+  dailyBriefWelcomeAnimDone = false;
   window.dailyBriefFirstWelcome = true;
   window.dailyBriefOpen = true;
   if (typeof saveState === "function") saveState();
@@ -301,6 +303,8 @@ function renderDailyBriefCardHtml(data) {
   const isSilent = (Number(state.volume ?? 75) === 0) || (!state.sfx && !state.autoSpeak);
   const pct = t.curTarget > 0 ? Math.min(100, Math.round((t.curDone * 100) / t.curTarget)) : (t.curLeft === 0 ? 100 : 0);
   const isWelcome = !!window.dailyBriefFirstWelcome;
+  const playWelcomeEnter = isWelcome && !dailyBriefWelcomeAnimDone;
+  if (playWelcomeEnter) dailyBriefWelcomeAnimDone = true;
 
   const todaySummaryHtml = isWelcome
     ? `<div class="db-today-done subtle"><span>🎉 新手引导已顺利通关！点击下方「立即开刷」，马上开启你的第一轮高效刷词与刷题之旅</span></div>`
@@ -338,7 +342,7 @@ function renderDailyBriefCardHtml(data) {
     ? "点击按钮或按「音量下键」直接开刷并进入专注模式"
     : (window.innerWidth < 960 ? "轻点即可滑走开刷并进入专注模式" : "点击按钮或按 Enter / 空格 直接开刷并进入专注模式");
 
-  return `<div class="db-card${isWelcome ? ' db-welcome-enter' : ''}" id="dailyBriefCard">
+  return `<div class="db-card${playWelcomeEnter ? ' db-welcome-enter' : ''}" id="dailyBriefCard">
     <div class="db-head">
       <div class="db-greet-wrap">
         <div class="db-date-row">

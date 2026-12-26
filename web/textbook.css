@@ -65,6 +65,7 @@
 }
 #penPane[hidden],#inkRecognition[hidden],body.ink-work .ink-launch { display:none!important }
 body.ink-work, #penPane { --ink-test-width:38vw; --ink-test-height:100vh }
+body.ink-work.pe-ink-mode, body.ink-work.pe-ink-mode #penPane { --ink-test-width:46vw }
 body.ink-work.scan-ink-mode, body.ink-work.scan-ink-mode #penPane { --ink-test-width:45vw }
 body.ink-work.scan-ink-mode.ink-review-expand,
 body.ink-work.scan-ink-mode.ink-review-expand #penPane { --ink-test-width:75vw }
@@ -121,14 +122,33 @@ body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .in
 }
 .ink-paper.ink-paper-refresh { animation:inkPaperFreshFlash .28s cubic-bezier(.22,1,.36,1) }
 
-.ink-top,.ink-tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13px }
+.ink-top,.ink-tools { display:flex; gap:5px; align-items:center; flex-wrap:wrap; font-size:12.5px }
 .ink-top span { color:var(--muted); font-size:11px; flex:1; min-width:60px }
-.ink-tools button { background:var(--bg); color:var(--primary); padding:7px 10px; border:1px solid var(--border); border-radius:9px; font-size:13px; cursor:pointer }
+.ink-tools button { background:var(--bg); color:var(--primary); padding:5.5px 8.5px; border:1px solid var(--border); border-radius:8px; font-size:12.5px; cursor:pointer }
 .ink-tools button[aria-pressed=true],#inkAnalyze { background:var(--primary); color:var(--card) }
-.ink-paper { flex:1; min-height:140px; overflow:hidden; position:relative; overscroll-behavior:contain; background:#fff; border:1px solid #cbd9e6; border-radius:10px }
+.ink-paper {
+  flex:1; min-height:140px; overflow:hidden; position:relative; overscroll-behavior:contain;
+  background-color:var(--card, #fff);
+  background-image:radial-gradient(circle, rgba(148,163,184,0.42) 1.1px, transparent 1.1px);
+  background-size:22px 22px;
+  border:1px solid #cbd9e6; border-radius:10px;
+}
+body.dark .ink-paper {
+  background-color:#131c2e;
+  background-image:radial-gradient(circle, rgba(148,163,184,0.22) 1.1px, transparent 1.1px);
+  border-color:rgba(148,163,184,0.25);
+}
 #inkCanvas { position:absolute; inset:0; display:block; width:100%; height:100%; cursor:crosshair; user-select:none; -webkit-user-select:none }
 #inkRecognition { padding:8px; border-radius:8px; background:var(--bg); font-size:13px; overflow-wrap:anywhere; max-height:40%; overflow:auto }
 #inkRecognition input,#inkRecognition textarea { width:100%; color:var(--text); background:var(--card); padding:6px; border-radius:8px; border:1px solid var(--border); user-select:text; display:block; margin:4px 0 }
+@media (min-width: 960px) and (max-width: 1260px) {
+  #penPane { padding: 8px 10px; }
+  #penPane .ink-tools { gap: 4px; }
+  #penPane .ink-tools button { padding: 4.5px 6.5px; font-size: 11.8px; }
+  #penPane .dd-color-strip { gap: 4px; padding: 2px 5px; }
+  #penPane .dd-color-dot { width: 17px; height: 17px; }
+  #penPane .dd-wheel-trigger { width: 23px; height: 23px; }
+}
 @media (orientation:portrait), (max-width:600px) {
   body.ink-work #mainApp .stage-scroll { padding:10px 12px!important }
   body.ink-work #stage { min-height:0; margin:0 auto!important }

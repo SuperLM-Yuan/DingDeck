@@ -788,11 +788,38 @@
           <option value="any">不定项</option><option value="judge">判断</option>
           <option value="fill">填空</option><option value="short">简答</option>
         </select>
-        <select id="materialSeenXp" aria-label="学科计分类型" title="控制该题库/书本是否计入遇见 +2 XP">
-          <option value="auto">计分：自动识别</option>
-          <option value="memorize">文科/背诵（遇见+2）</option>
-          <option value="stem">理工/实练（仅作答）</option>
-        </select>
+      </div>
+      <div class="mat-kind-box" id="matKindBox">
+        <div class="mat-kind-head">
+          <span class="mat-kind-title">1. 学科属性 <em class="mat-req-tag auto" id="matKindReqTag">AI 自动识别</em></span>
+          <span class="mat-kind-sub">AI 制卡或导 JSON 可自动识别；离线纯文本导入前必选</span>
+        </div>
+        <div class="mat-kind-grid cols-3" role="radiogroup" aria-label="学科属性选择">
+          <button type="button" class="mat-kind-card active" id="matKindAuto" data-kind="auto" aria-checked="true" onclick="pickMaterialDeckKind('auto')">
+            <div class="mat-kind-top"><b>✨ AI 自动识别</b></div>
+            <small>直接丢文件或 JSON 让 AI 判定文/理科，导入前可一键核对修改</small>
+          </button>
+          <button type="button" class="mat-kind-card" id="matKindStem" data-kind="stem" aria-checked="false" onclick="pickMaterialDeckKind('stem')">
+            <div class="mat-kind-top"><b>📐 理工 / 计算推导</b><span class="mat-kind-ai-hint" hidden>AI 已识别</span></div>
+            <small>数学、物理、自控、408等 · 仅作答计分 · 手动出卷 · 优先 2D/3D 图</small>
+          </button>
+          <button type="button" class="mat-kind-card" id="matKindMem" data-kind="memorize" aria-checked="false" onclick="pickMaterialDeckKind('memorize')">
+            <div class="mat-kind-top"><b>📖 文科 / 背诵理解</b><span class="mat-kind-ai-hint" hidden>AI 已识别</span></div>
+            <small>政治、历史、法学、医学等 · 遇见 +2 XP · 自动出卷 · 优先辩证/箭链卡</small>
+          </button>
+        </div>
+        <input type="hidden" id="materialSeenXp" value="auto">
+      </div>
+      <div class="mat-goal-box" id="matGoalBox">
+        <div class="mat-goal-head">
+          <span class="mat-kind-title">2. 备考目标与制卡要求 <span class="mat-opt-tag">可选 · 直连 API 与复制指令均生效</span></span>
+        </div>
+        <textarea id="materialGoal" rows="2" maxlength="260" aria-label="个性化学习目标与制卡要求" placeholder="例如：零基础，11 天考前冲刺，按多年真题高频考点提炼母题与零跳步保姆级解析，只抓最能拿分的知识点…"></textarea>
+        <div class="mat-goal-presets">
+          <button type="button" class="mat-goal-chip" onclick="applyMaterialGoalPreset('sprint')">🔥 零基础短期冲刺拿分</button>
+          <button type="button" class="mat-goal-chip" onclick="applyMaterialGoalPreset('past')">🎯 多年真题母题规律提炼</button>
+          <button type="button" class="mat-goal-chip" onclick="applyMaterialGoalPreset('full')">📘 系统打牢完整知识库</button>
+        </div>
       </div>
       <div class="mat-guide-card" id="materialHelp"></div>
       <div class="material-tools">
@@ -1015,7 +1042,9 @@ docker compose up -d --build</pre>
 <script src="sync.js"></script>
 <script src="store.js"></script>
 <script src="onboarding.js"></script>
+<script src="reading-showcase.js"></script>
 <script src="reading.js"></script>
+<script src="reading-studio.js"></script>
 <script src="srs.js"></script>
 <script src="schedule.js"></script>
 <script src="countdowns.js"></script>
@@ -1031,6 +1060,7 @@ docker compose up -d --build</pre>
 <script src="materials.js"></script>
 <script src="concept-demos.js"></script>
 <script src="records.js"></script>
+<script src="practice-exam.js"></script>
 <aside id="penPane" hidden></aside>
 <script src="handwriting.js"></script>
 <script src="quiz-tools.js"></script>

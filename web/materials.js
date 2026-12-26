@@ -62,6 +62,77 @@ async function pasteMaterialFromClipboard() {
   }
 }
 
+const MATERIAL_GOAL_PRESETS = {
+  sprint: '零基础备考，时间紧迫（如10–15天冲刺）：请优先提炼历年真题最高频的核心母题与必拿分考点，解析务必零跳步、讲清公式怎么套用和常见避坑，去掉偏难怪题。',
+  past: '请把多套历年真题按高频考点合并提炼，标注每道题对应的真题考法、通用解题模板与公式提示（不剧透答案），方便刷完举一反三。',
+  full: '备考周期充足，请系统完整保留核心题型与知识脉络，逐题补充零基础公式提示、原理推导、概念辨析与完整知识点标签。',
+};
+
+function applyMaterialGoalPreset(key) {
+  const inp = matEl('materialGoal');
+  if (!inp || !MATERIAL_GOAL_PRESETS[key]) return;
+  inp.value = MATERIAL_GOAL_PRESETS[key];
+  inp.focus();
+  if (typeof showKeyToast === 'function') showKeyToast('已填入个性化制卡要求，可继续微调天数或重点', 'ok');
+}
+
+function pickMaterialDeckKind(kind, fromAiHint = false) {
+  const val = (kind === 'stem' || kind === 'memorize' || kind === 'auto') ? kind : 'auto';
+  const hid = matEl('materialSeenXp');
+  if (hid) hid.value = val;
+  const autoBtn = matEl('matKindAuto');
+  const stemBtn = matEl('matKindStem');
+  const memBtn = matEl('matKindMem');
+  if (autoBtn) {
+    autoBtn.classList.toggle('active', val === 'auto');
+    autoBtn.setAttribute('aria-checked', String(val === 'auto'));
+  }
+  if (stemBtn) {
+    stemBtn.classList.toggle('active', val === 'stem');
+    stemBtn.setAttribute('aria-checked', String(val === 'stem'));
+    const tag = stemBtn.querySelector('.mat-kind-ai-hint');
+    if (tag) tag.hidden = !(fromAiHint && val === 'stem');
+  }
+  if (memBtn) {
+    memBtn.classList.toggle('active', val === 'memorize');
+    memBtn.setAttribute('aria-checked', String(val === 'memorize'));
+    const tag = memBtn.querySelector('.mat-kind-ai-hint');
+    if (tag) tag.hidden = !(fromAiHint && val === 'memorize');
+  }
+  const req = matEl('matKindReqTag');
+  if (req) {
+    req.textContent = val === 'stem' ? (fromAiHint ? 'AI 已识别 · 理工' : '已选 · 理工')
+      : (val === 'memorize' ? (fromAiHint ? 'AI 已识别 · 文科' : '已选 · 文科') : 'AI 自动识别');
+    req.classList.toggle('ok', val === 'stem' || val === 'memorize');
+    req.classList.toggle('auto', val === 'auto');
+  }
+  const box = matEl('matKindBox');
+  if (box) box.classList.remove('shake');
+  if (material.rows.length) updateMaterialCount();
+}
+
+function requireConcreteDeckKindForSave() {
+  if (material.mode === 'vocab') return 'memorize';
+  const val = matEl('materialSeenXp')?.value || 'auto';
+  if (val === 'stem' || val === 'memorize') return val;
+  const box = matEl('matKindBox');
+  if (box) {
+    box.classList.remove('shake');
+    void box.offsetWidth;
+    box.classList.add('shake');
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  const req = matEl('matKindReqTag');
+  if (req) {
+    req.textContent = '导入前必选';
+    req.classList.remove('ok', 'auto');
+  }
+  const msg = '离线文本未自动确定学科属性：请在上方选择「📐 理工 / 计算推导」或「📖 文科 / 背诵理解」后再确认导入！';
+  if (matEl('materialStatus')) matEl('materialStatus').textContent = '⚠️ ' + msg;
+  if (typeof showKeyToast === 'function') showKeyToast(msg, 'mid');
+  return '';
+}
+
 function materialMode(rawMode) {
   stopMaterialWork();
   const mode = ['quiz', 'book', 'vocab'].includes(rawMode) ? rawMode : 'quiz';
@@ -70,13 +141,16 @@ function materialMode(rawMode) {
     matEl('materialText').value='';
     matEl('materialType').value='auto';
     matEl('materialName').value='';
+    if (matEl('materialGoal')) matEl('materialGoal').value='';
+    pickMaterialDeckKind('auto');
     clearPendingScans();
     clearMaterialPreview();
   }
   const isQuiz = mode === 'quiz', isBook = mode === 'book', isVocab = mode === 'vocab';
   document.querySelectorAll('.material-tabs button').forEach(el=>el.classList.toggle('active',el.dataset.mode===mode));
   matEl('materialType').hidden = !isQuiz;
-  if (matEl('materialSeenXp')) matEl('materialSeenXp').hidden = isVocab;
+  if (matEl('matKindBox')) matEl('matKindBox').hidden = isVocab;
+  if (matEl('matGoalBox')) matEl('matGoalBox').hidden = isVocab;
   matEl('materialName').placeholder = isVocab
     ? '词库名称（可留空，自动读取 JSON 中的名称）'
     : (isBook ? '教材 / 笔记名称，如 考研政治总结 / 自动控制原理' : '试卷 / 题库名称，如 考研政治模拟卷 / 高数期末');
@@ -128,7 +202,18 @@ function copyMaterialAiPrompt() {
     if (typeof copyAiDeckPrompt === 'function') copyAiDeckPrompt();
     return;
   }
+  const chosenKind = matEl('materialSeenXp')?.value || 'auto';
   const isBook = material.mode === 'book';
+  const userGoal = String(matEl('materialGoal')?.value || '').trim();
+  const kindLine = chosenKind === 'stem'
+    ? '【已确定学科属性：理工 / 计算推导类（deckCategory 固定填 "stem"）】请重点强化公式推导、核心母题解题模板、不剧透的公式提示（"提示"字段）以及适合画图的 2D/3D 交互示意图 visualSpec；所有数学/工程公式严格使用 LaTeX（行内用 $...$）。'
+    : (chosenKind === 'memorize'
+      ? '【已确定学科属性：文科 / 背诵理解类（deckCategory 固定填 "memorize"）】请重点强化核心考点背诵、易混概念辨析、高频干扰项拆解，并在顶层 conceptCards 中为重要考点生成成就墙精编概念卡（左右辩证互推或流程箭链 + {{遮词关键词}}）。'
+      : '【自动识别学科属性】请先判断整份资料属于理工计算推导类（数学/物理/自控/电路/408/力学/化工等，deckCategory 填 "stem"）还是文科背诵理解类（政治/历史/法学/医学/管理/语文等，deckCategory 填 "memorize"），并自动匹配对应风格：理工类强化公式推导、不剧透提示与 2D/3D 配图；文科类强化辨析陷阱与辩证/箭链概念卡。');
+  const goalLine = userGoal
+    ? `\n【学习者个性化备考目标与要求（最高优先级，请严格按此定制）】\n${userGoal}\n（若用户上传了多年历年真题且要求短期冲刺/零基础多拿分：请先通览全局统计高频考点，把重复考法合并提炼为最具代表性的核心母题，按「基础必拿分 → 高频核心 → 压轴冲刺」排序，解析做到零跳步保姆级，过滤偏难怪题。）`
+    : '';
+  const deckCatPlaceholder = chosenKind === 'auto' ? 'stem 或 memorize（请自动判断）' : chosenKind;
   const conceptCardSpec = `
 - 顶层可选字段 "conceptCards"（专供「成就墙」展示的知识点初识与精编卡，关键词用 {{双花括号}} 包裹支持遮词自测）：
   - ① 文科成对辩证/易混概念用 kind="dialectic"（左右双向箭型互推）：{"topic":"知识点名","kind":"dialectic","tag":"辩证互推","title":"卡片标题","essence":"一句话大白话讲透，核心踩分词用{{实践}}包裹","left":{"title":"左概念","body":"简述","foot":"定位：{{关键词}}"},"arrows":[{"text":"决定 →","cls":"fwd"},{"text":"← 能动反作用","cls":"rev"}],"right":{"title":"右概念","body":"简述","foot":"定位：{{关键词}}"},"example":"1句秒懂生活/真题例子","trap":"✕ 常见错项；✓ {{正解避坑}}"}
@@ -138,28 +223,30 @@ function copyMaterialAiPrompt() {
   - 函数图 {"type":"function","title":"…","caption":"…","domain":[-3,3],"curves":[{"expr":"x^3-3*x","label":"f(x)"}],"points":[{"x":1,"y":-2,"label":"极小值"}],"shade":[0,1]}
   - 2D几何/受力图 {"type":"geometry","title":"…","caption":"…","steps":["步骤1","步骤2"],"items":[{"kind":"polygon","pts":[[40,145],[280,145],[280,55]],"label":"斜面"},{"kind":"vector","from":[175,96],"to":[175,150],"color":"orange","label":"G","step":1}]}
   - 框图/流程图 {"type":"flow","title":"…","caption":"…","nodes":[{"id":"a","label":"输入"},{"id":"b","label":"处理","row":0}],"edges":[{"from":"a","to":"b","label":"信号"}]}
-  - 🧊 3D可拖拽旋转空间图（旋转体、曲面截切、切平面、空间曲线、三维向量等需要空间感的题目强烈推荐）：{"type":"3d","title":"圆柱面与斜平面截线 Γ","caption":"拖拽360°旋转视角观察空间交线","domain":[-2.8,2.8],"camera":{"yaw":38,"pitch":24},"slider":{"label":"切面高度 s","min":-1.5,"max":1.5,"step":0.1,"initial":0},"objects":[{"kind":"revolution","axis":"z","rExpr":"2","zRange":[-1,4],"color":"blue","alpha":0.2,"label":"圆柱"},{"kind":"surface","expr":"2+s-x-y","xRange":[-2.5,2.5],"yRange":[-2.5,2.5],"color":"amber","alpha":0.25,"label":"斜平面"},{"kind":"curve","xExpr":"2*cos(t)","yExpr":"2*sin(t)","zExpr":"2+s-2*cos(t)-2*sin(t)","tRange":[0,6.283],"color":"red","width":3.2,"label":"截交曲线"},{"kind":"vector","from":[0,0,2],"to":[1,1,3],"color":"orange","label":"法向量"},{"kind":"point","pos":[2,0,0],"color":"teal","label":"特征点"}]}（对象还支持 polygon 多边形面片 {"kind":"polygon","pts":[[3,0,0],[0,6,0],[0,0,3]],"color":"blue"}）`;
+  - 🧊 3D可拖拽旋转空间图（旋转体、曲面截切、切平面、空间曲线、三维向量等强烈推荐）：{"type":"3d","title":"圆柱面与斜平面截线 Γ","caption":"拖拽360°旋转视角观察空间交线","domain":[-2.8,2.8],"camera":{"yaw":38,"pitch":24},"slider":{"label":"切面高度 s","min":-1.5,"max":1.5,"step":0.1,"initial":0},"objects":[{"kind":"revolution","axis":"z","rExpr":"2","zRange":[-1,4],"color":"blue","alpha":0.2,"label":"圆柱"},{"kind":"surface","expr":"2+s-x-y","xRange":[-2.5,2.5],"yRange":[-2.5,2.5],"color":"amber","alpha":0.25,"label":"斜平面"},{"kind":"curve","xExpr":"2*cos(t)","yExpr":"2*sin(t)","zExpr":"2+s-2*cos(t)-2*sin(t)","tRange":[0,6.283],"color":"red","width":3.2,"label":"截交曲线"},{"kind":"vector","from":[0,0,2],"to":[1,1,3],"color":"orange","label":"法向量"},{"kind":"point","pos":[2,0,0],"color":"teal","label":"特征点"}]}（亦支持 polygon 空间多边形）`;
   const promptText = isBook
-    ? `请把我发给你的教材、讲义、知识点总结或课堂笔记（无论文科/政治/历史/法学/医学还是理工科），系统梳理成「刷完即学完」的高质量复习刷题卡（严禁机械截取原文或胡乱挖空），并按学科特点针对性出题：
-- 若是政治/历史/法学/医学/管理等文科考点总结或背诵提纲：deckCategory 填 "memorize"，重点生成「核心考点背诵简答卡 + 易混概念辨析单选题（设计典型干扰项）」，并在顶层 conceptCards 中为每个核心考点生成精编概念卡（左右辩证箭型互推或流程方框链 + 秒懂例子 + 考场避坑 + {{遮词关键词}}）；
-- 若是数学/物理/自控/电路/408计算机等理工教材或讲义：deckCategory 填 "stem"，重点生成「核心公式/原理问答卡 + 经典例题与易错判断」，在 conceptCards 中补充 kind="guide" 的大白话初识与看图指引，并在解析中为适合画图的题目附带 visualSpec（2D function/geometry/flow 或 3D 可旋转空间图 "3d"）。${conceptCardSpec}
+    ? `你是名校考研与各科金牌教研专家。请把我发给你的教材、讲义、知识点总结或课堂笔记，系统梳理成「刷完即学完」的高质量复习刷题卡（严禁机械截取原文或胡乱挖空）。
+${kindLine}${goalLine}
+【金牌制卡质量标准】
+1. 题干自洽独立：不依赖“见上图/如上所述”等悬空指代；所有数学/工程符号严格用标准 LaTeX（行内 $...$）。
+2. 不剧透公式/思路提示（"提示"字段）：给零基础学习者点明“用什么定理/公式/切入点”，绝不直接泄露最终答案或选项字母。
+3. 零跳步保姆级解析（"解析"字段）：按「① 破题思路 → ② 零跳步推导/核心论据 → ③ 考场高频避坑与举一反三」三段写透。
+4. 精准知识点标签（"知识点"字段）：每题标 1–2 个规范、简短的核心考点名（如 "泰勒展开"、"劳斯判据"、"矛盾的普遍性与特殊性"），便于跨题合并统计熟练度。${conceptCardSpec}
 
 请严格只输出一个 JSON 代码块（不要额外解释）：
 \`\`\`json
 {
-  "deckCategory": "memorize 或 stem",
+  "deckCategory": "${deckCatPlaceholder}",
   "conceptCards": [
     {
       "topic": "核心考点1",
-      "kind": "dialectic",
-      "tag": "辩证互推",
-      "title": "概念A与概念B的关系",
+      "kind": "${chosenKind === 'stem' ? 'guide' : 'dialectic'}",
+      "tag": "${chosenKind === 'stem' ? '零基础初识' : '辩证互推'}",
+      "title": "标题",
       "essence": "一句话大白话讲透，踩分词用{{关键词}}包裹",
-      "left": {"title": "概念A", "body": "本质与定位", "foot": "核心：{{关键词}}"},
-      "arrows": [{"text": "决定 →", "cls": "fwd"}, {"text": "← 反作用", "cls": "rev"}],
-      "right": {"title": "概念B", "body": "本质与定位", "foot": "核心：{{关键词}}"},
-      "example": "一句秒懂的生活或真题例子",
-      "trap": "✕ 常见混淆错项；✓ {{避坑正解}}"
+      ${chosenKind === 'stem'
+        ? '"diagramGuide": "看图/参数变化直觉指引",\n      "formula": "核心公式与考场避坑"'
+        : '"left": {"title": "概念A", "body": "本质与定位", "foot": "核心：{{关键词}}"},\n      "arrows": [{"text": "决定 →", "cls": "fwd"}, {"text": "← 反作用", "cls": "rev"}],\n      "right": {"title": "概念B", "body": "本质与定位", "foot": "核心：{{关键词}}"},\n      "example": "一句秒懂的生活或真题例子",\n      "trap": "✕ 常见混淆错项；✓ {{避坑正解}}"'}
     }
   ],
   "questions": [
@@ -168,40 +255,48 @@ function copyMaterialAiPrompt() {
       "题型": "简答题 或 单选题",
       "题干": "清晰独立的问题（数学公式用 $...$ 包裹）",
       "选项": ["仅单选题填写，简答题留空数组 []"],
+      "提示": "本题关键公式与零基础解题思路提示（不剧透答案）",
       "答案": "单选题填字母如 A；简答题写结构化标准答案",
-      "解析": "通俗讲透核心原理、推导步骤、易混区分与避坑点",
+      "解析": "① 破题思路 ② 零跳步推导 ③ 考场高频避坑",
       "知识点": ["核心考点1", "核心考点2"],
       "visualSpec": "（可选：适合画图时附带结构化绘图对象，不适合则省略该字段）"
     }
   ]
 }
 \`\`\``
-    : `请把我发给你的试卷/练习册/PDF内容提取为标准叮卡题库 JSON，保留原题题干、选项、答案与详尽解析（数学公式用 $...$ 包裹）。若是政治/历史/法学/医学等文科试卷，请一并在顶层 "conceptCards" 中为重要考点生成成就墙精编概念卡。${conceptCardSpec}
+    : `你是名校考研与各科金牌命题教研专家。请把我发给你的试卷/历年真题/练习册内容提炼为标准叮卡题库 JSON。
+${kindLine}${goalLine}
+【金牌提炼质量标准】
+1. 题干完整无残缺，选项干净无多余编号，数学/工程公式一律使用标准 LaTeX（行内 $...$）。
+2. 每题必配"提示"字段：提供零基础可看懂的关键公式与切入方向，但严禁剧透答案字母或最终数值。
+3. 每题"解析"必须零跳步、保姆级写清「① 破题切入点 → ② 完整一步步演算/逐项排错 → ③ 高频易错坑点」，不能只写“易得/同理/选B”。
+4. 每题"知识点"精选 1–2 个规范高频考点短名称，相同考点保持命名完全一致。${conceptCardSpec}
 
 请严格只输出一个 JSON 代码块：
 \`\`\`json
 {
-  "deckCategory": "stem 或 memorize（理工计算类填 stem，文科背诵类填 memorize）",
+  "deckCategory": "${deckCatPlaceholder}",
   "conceptCards": [
-    {"topic": "重要考点1", "kind": "dialectic 或 chain", "tag": "标签", "title": "标题", "essence": "一句话讲透（踩分词用{{关键词}}包裹）", "example": "秒懂例子", "trap": "✕ 错项；✓ 正解"}
+    {"topic": "重要考点1", "kind": "${chosenKind === 'stem' ? 'guide' : 'dialectic'}", "tag": "标签", "title": "标题", "essence": "一句话讲透（踩分词用{{关键词}}包裹）", "example": "秒懂例子", "trap": "✕ 错项；✓ 正解"}
   ],
   "questions": [
     {
-      "章节": "试卷或章节名",
+      "章节": "试卷或高频专题名",
       "题型": "单选题 / 多选题 / 判断题 / 填空题 / 简答题",
       "题干": "完整题干",
       "选项": ["选项A内容", "选项B内容", "选项C内容", "选项D内容"],
+      "提示": "零基础公式与破题思路提示（绝不剧透答案）",
       "答案": "单选填如 B，多选填如 AC，填空/简答填标准答案",
-      "解析": "分步解析与易错提示",
+      "解析": "① 破题思路 ② 零跳步分步解析 ③ 考场避坑点",
       "知识点": ["考点1", "考点2"]
     }
   ]
 }
 \`\`\``;
   if (typeof copyTextGeneric === 'function') {
-    copyTextGeneric(promptText, isBook ? '已复制教材/笔记制卡指令（含成就墙概念卡规范）！发给任意 AI 后粘回 JSON 即可' : '已复制试题/试卷转换指令（含成就墙概念卡规范）！发给任意外部 AI 生成 JSON 后粘回下方即可');
+    copyTextGeneric(promptText, isBook ? '已复制金牌教材/笔记制卡指令！发给外部 AI 后粘回 JSON 即可' : '已复制金牌试题/真题提炼指令！发给外部 AI 后粘回 JSON 即可');
   } else if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(promptText).then(() => showKeyToast('已复制 AI 转换指令', 'ok'));
+    navigator.clipboard.writeText(promptText).then(() => showKeyToast('已复制定制 AI 转换指令', 'ok'));
   }
 }
 
@@ -317,7 +412,7 @@ async function runScannedOcr() {
       if (task.signal.aborted) break;
       let res;
       try {
-        res = await personalModel(ocrPrompt, { file: it.name, page: it.pageNum }, config, task.signal, jpeg);
+        res = await personalModel(ocrPrompt, { file: it.name, page: it.pageNum }, config, task.signal, jpeg, { thinking: 'high' });
       } catch (err) {
         if (/400|422|图片|image|vision/i.test(String(err.message || ''))) {
           throw new Error(`当前模型（${config.name} · ${config.model}）不支持图片识别。请点「连接 AI」切换为支持视觉的模型（如通义千问 VL / 豆包视觉 / Gemini / GPT / Claude）后重试。`);
@@ -451,11 +546,11 @@ async function readMaterial(input) {
   }
 }
 
-function materialChunks(text) {
+function materialChunks(text, chunkLimit = 10000) {
   const chunks=[];
-  while (text.length>6000) {
-    const end=Math.max(text.lastIndexOf('\n',6000),text.lastIndexOf('。',6000));
-    const cut=end>3000 ? end+1 : 6000;
+  while (text.length>chunkLimit) {
+    const end=Math.max(text.lastIndexOf('\n',chunkLimit),text.lastIndexOf('。',chunkLimit));
+    const cut=end>Math.floor(chunkLimit*0.55) ? end+1 : chunkLimit;
     chunks.push(text.slice(0,cut));
     text=text.slice(cut);
   }
@@ -507,54 +602,169 @@ async function previewMaterial(ai) {
   const raw=[];
   const collectedConceptCards={};
   const syncWallChecked = Boolean(matEl('matSyncConceptCards')?.checked);
+  const chosenKind = matEl('materialSeenXp')?.value || 'auto';
+  const userGoal = String(matEl('materialGoal')?.value || '').trim();
   let syncedNewWallCount = 0;
+  let globalSynthNote = '';
   const task=material.task=new AbortController();
   materialBusy(true);
   let warning='', bookIndex=null;
   try {
     if (ai) {
-      const config=await requireAI(), chunks=materialChunks(text);
+      clearMaterialPreview();
+      const config=await requireAI(), chunks=materialChunks(text, 10000);
       if (task.signal.aborted) return;
-      confirmModel(config,'约 '+text.length+' 字的资料，分 '+chunks.length+' 次请求'+(syncWallChecked?'（含成就墙新知识点精编卡同步）':''));
+      const isMultiChunk = chunks.length >= 2;
+      confirmModel(config,
+        `约 ${text.length} 字的资料（按大上下文分为 ${chunks.length} 段${isMultiChunk ? ' + 全局跨段母题去重与冲刺统筹' : ''}${syncWallChecked ? ' + 成就墙新知识点卡同步' : ''}，开启高思考深度模式以保证最高质量）`);
+
       const visualSpecInstruction =
-        '若该题适合用交互示意图辅助理解（函数曲线、几何受力、系统框图/算法流程、概念对比/时间轴、或需要3D空间感的旋转体/曲面截切/切平面/空间曲线），请额外附带可选字段 visualSpec（不适合画图则省略，切勿强行编造）：' +
-        '①函数图 {"type":"function","title":"…","caption":"…","domain":[-3,3],"curves":[{"expr":"x^3-3*x","label":"f(x)"}],"points":[{"x":1,"y":-2,"label":"极小值"}],"shade":[0,1]}（expr用标准ASCII表达式如 x^2,sin(x),exp(x),ln(x),sqrt(x)）；' +
-        '②2D几何/受力图 {"type":"geometry","title":"…","caption":"…","steps":["步骤1","步骤2"],"items":[{"kind":"polygon","pts":[[40,145],[280,145],[280,55]],"label":"斜面"},{"kind":"vector","from":[175,96],"to":[175,150],"color":"orange","label":"G","step":1}]}（坐标范围推荐 0..340 x 0..174）；' +
-        '③框图/流程图 {"type":"flow","title":"…","caption":"…","nodes":[{"id":"a","label":"输入"},{"id":"b","label":"处理","row":0},{"id":"c","label":"反馈","row":1}],"edges":[{"from":"a","to":"b","label":"信号"}]}；' +
-        '④概念/时间轴 {"type":"concept","layout":"timeline|radial|compare","title":"…","hub":"核心","items":[{"title":"要点1","sub":"简述","note":"详解"}]}；' +
-        '⑤3D可旋转空间图 {"type":"3d","title":"…","caption":"…","domain":[-2.8,2.8],"camera":{"yaw":38,"pitch":24},"slider":{"label":"切面s","min":-1.5,"max":1.5,"step":0.1,"initial":0},"objects":[{"kind":"revolution","axis":"z","rExpr":"2","zRange":[-1,3],"color":"blue","label":"圆柱"},{"kind":"surface","expr":"2+s-x-y","xRange":[-2.4,2.4],"yRange":[-2.4,2.4],"color":"amber","label":"斜平面"},{"kind":"curve","xExpr":"2*cos(t)","yExpr":"2*sin(t)","zExpr":"2+s-2*cos(t)-2*sin(t)","tRange":[0,6.283],"color":"red","label":"交线"},{"kind":"vector","from":[0,0,2],"to":[1,1,3],"color":"orange","label":"法向量"},{"kind":"point","pos":[2,0,0],"color":"teal","label":"特征点"}]}（亦支持 polygon 空间多边形）。';
+        '\n【交互配图 visualSpec 规范（按需附带，不适合画图则省略，切勿强行编造）】\n' +
+        '- ①函数图：{"type":"function","title":"…","caption":"…","domain":[-3,3],"curves":[{"expr":"x^3-3*x","label":"f(x)"}],"points":[{"x":1,"y":-2,"label":"极小值"}],"shade":[0,1]}（expr用标准ASCII表达式如 x^2,sin(x),exp(x),ln(x),sqrt(x)）\n' +
+        '- ②2D几何/受力图：{"type":"geometry","title":"…","caption":"…","steps":["步骤1","步骤2"],"items":[{"kind":"polygon","pts":[[40,145],[280,145],[280,55]],"label":"斜面"},{"kind":"vector","from":[175,96],"to":[175,150],"color":"orange","label":"G","step":1}]}（推荐坐标范围 0..340 × 0..174）\n' +
+        '- ③框图/流程图：{"type":"flow","title":"…","caption":"…","nodes":[{"id":"a","label":"输入"},{"id":"b","label":"处理","row":0},{"id":"c","label":"反馈","row":1}],"edges":[{"from":"a","to":"b","label":"信号"}]}\n' +
+        '- ④概念/时间轴：{"type":"concept","layout":"timeline|radial|compare","title":"…","hub":"核心","items":[{"title":"要点1","sub":"简述","note":"详解"}]}\n' +
+        '- ⑤3D可旋转空间图（旋转体、曲面截切、切平面、空间曲线、三维向量等强烈推荐）：{"type":"3d","title":"…","caption":"…","domain":[-2.8,2.8],"camera":{"yaw":38,"pitch":24},"slider":{"label":"切面s","min":-1.5,"max":1.5,"step":0.1,"initial":0},"objects":[{"kind":"revolution","axis":"z","rExpr":"2","zRange":[-1,3],"color":"blue","label":"圆柱"},{"kind":"surface","expr":"2+s-x-y","xRange":[-2.4,2.4],"yRange":[-2.4,2.4],"color":"amber","label":"斜平面"},{"kind":"curve","xExpr":"2*cos(t)","yExpr":"2*sin(t)","zExpr":"2+s-2*cos(t)-2*sin(t)","tRange":[0,6.283],"color":"red","label":"交线"},{"kind":"vector","from":[0,0,2],"to":[1,1,3],"color":"orange","label":"法向量"},{"kind":"point","pos":[2,0,0],"color":"teal","label":"特征点"}]}（亦支持 polygon 空间多边形）。';
+
       const conceptCardsInstruction = syncWallChecked
-        ? ('此外，请在顶层可选字段 conceptCards 数组中，为本段最核心的 1-4 个知识点生成「成就墙精编概念卡」（踩分关键词用 {{双花括号}} 包裹支持遮词自测）：' +
-           '成对辩证/易混关系用 {"topic":"知识点名","kind":"dialectic","tag":"辩证互推","title":"标题","essence":"一句话白话讲透","left":{"title":"左概念","body":"简述","foot":"定位：{{词}}"},"arrows":[{"text":"决定 →","cls":"fwd"},{"text":"← 反作用","cls":"rev"}],"right":{"title":"右概念","body":"简述","foot":"定位：{{词}}"},"example":"生活/真题例子","trap":"✕ 错项；✓ {{正解}}"}；' +
-           '流程/拆分概念用 {"topic":"知识点名","kind":"chain","tag":"推导箭链","title":"标题","essence":"一句话讲透","steps":[{"name":"环节1","badge":"定位","body":"作用"},{"name":"环节2","badge":"定位","body":"作用"}],"footer":"↳ 总结","example":"例子","trap":"避坑"}；' +
-           '理工科定理/公式类用 {"topic":"知识点名","kind":"guide","title":"知识点名","essence":"一句话大白话初识本质","diagramGuide":"看图与参数变化指引","formula":"核心公式与考场抓手"}。')
+        ? ('\n【成就墙概念卡 conceptCards 规范】在顶层 conceptCards 数组中，为本段最核心的 2-5 个知识点生成精编概念卡（踩分关键词用 {{双花括号}} 包裹支持遮词自测）：\n' +
+           '- 成对辩证/易混关系用 kind="dialectic"：{"topic":"知识点名","kind":"dialectic","tag":"辩证互推","title":"标题","essence":"一句话白话讲透","left":{"title":"左概念","body":"简述","foot":"定位：{{词}}"},"arrows":[{"text":"决定 →","cls":"fwd"},{"text":"← 反作用","cls":"rev"}],"right":{"title":"右概念","body":"简述","foot":"定位：{{词}}"},"example":"生活/真题例子","trap":"✕ 错项；✓ {{正解}}"}\n' +
+           '- 流程/拆分概念用 kind="chain"：{"topic":"知识点名","kind":"chain","tag":"推导箭链","title":"标题","essence":"一句话讲透","steps":[{"name":"环节1","badge":"定位","body":"作用"},{"name":"环节2","badge":"定位","body":"作用"}],"footer":"↳ 总结","example":"例子","trap":"避坑"}\n' +
+           '- 理工科定理/公式类用 kind="guide"：{"topic":"知识点名","kind":"guide","title":"知识点名","essence":"一句话大白话初识本质","diagramGuide":"看图与参数变化指引","formula":"核心公式与考场抓手"}。')
         : '';
-      const prompt=(book
-        ? '依据原文（可能是教材、讲义、政治/文科考点总结或课堂笔记）系统提炼「刷完即学完」的高质量复习刷题卡（严禁胡乱截取句子）：若是政治/历史/法学/医学/管理等文科总结，重点生成核心背诵简答卡与易混概念辨析单选题并附带 conceptCards 精编概念卡；若是数学/物理/自控/电路/计算机等理工讲义，重点生成核心公式/方法卡与经典例题并优先附带 function/geometry/flow 交互图。不要编造原文没有的结论。'
-        : '提取原题，保留答案与解析，判断解题涉及的知识点。')+
-        '每项含题型、题干、选项（字符串数组）、答案、解析、知识点（短名称数组）以及可选的 visualSpec（结构化交互示意图）。选择题答案用字母。'+
-        '同时请判断整份资料属于哪类学科：以背诵记忆/概念理解为主（政治、历史、法学、医学、管理、语言文科等）记为 "memorize"，以计算推导/公式求解/工程建模/编程算法为主（数学、物理、自控、电路、408计算机、力学、化工等）记为 "stem"，放在顶层字段 deckCategory 中。'+
-        visualSpecInstruction + conceptCardsInstruction +
-        '返回 JSON 对象，格式为 {"deckCategory":"memorize|stem"'+(syncWallChecked?',"conceptCards":[...]':'')+',"questions":[{"题型":"简答题","题干":"…","答案":"…","解析":"…","知识点":["…"],"visualSpec":{...}}]}。';
+
+      const kindPromptHint = chosenKind === 'stem'
+        ? '\n【学科属性（用户已指定）：理工 / 计算推导类（deckCategory 固定填 "stem"）】请重点强化公式推导、零基础公式提示与零跳步演算，数学/工程公式严格用 LaTeX（行内 $...$），优先为适合画图的题目配 2D/3D visualSpec。'
+        : (chosenKind === 'memorize'
+          ? '\n【学科属性（用户已指定）：文科 / 背诵理解类（deckCategory 固定填 "memorize"）】请重点强化核心背诵要点、易混概念辨析与典型干扰项拆解，并优先生成高质量 dialectic/chain 概念卡。'
+          : '\n【学科属性（请自动判定）】请先根据内容判断整份资料属于理工计算推导类（数学/物理/自控/电路/408计算机/力学/化工等 -> deckCategory 填 "stem"）还是文科背诵理解类（政治/历史/法学/医学/管理/语文等 -> deckCategory 填 "memorize"），并自动匹配对应风格：理工类配公式推导与 2D/3D 图；文科类配辩证/箭链概念卡与干扰项排错。');
+
+      const goalPromptHint = userGoal
+        ? `\n【学习者个性化备考目标与要求（最高优先级）】${userGoal}` +
+          (isMultiChunk
+            ? '\n【长文档分段协同说明】当前正在进行全局第一阶段分段提炼（共 ' + chunks.length + ' 段，总计约 ' + text.length + ' 字）。请在本段内忠实提取高价值真题/知识点并按用户目标写好零跳步解析，**切勿在单段内部强行编排“完整11天日程”**；待全部片段提取完毕后，系统会自动运行第二阶段「全局跨段去重、高频考点排序与冲刺母题统筹」把整份资料合成为唯一一套连贯题库！'
+            : '\n若用户强调零基础/短期冲刺/多拿分：请按真题高频考点优先提炼最能拿分的核心母题，按「基础必拿分 → 高频核心 → 压轴冲刺」排序，过滤偏难怪题。')
+        : (isMultiChunk
+          ? `\n【长文档分段协同说明】当前为整份长资料（共 ${chunks.length} 段，约 ${text.length} 字）的逐段提炼阶段，请忠实保留本段核心题目并统一规范知识点短名称，全部完成后系统将执行全局跨段去重与体系编排。`
+          : '');
+
+      const baseRole = book
+        ? '你是名校考研与各科金牌教研专家。请依据教材、讲义、考点总结或课堂笔记，系统提炼「刷完即学完」的高质量复习刷题卡（严禁机械截取原文或胡乱挖空，不得编造原文没有的结论）。'
+        : '你是名校考研与各科金牌命题与教研专家。请深度解析试卷/历年真题/练习册，忠实保留或精编高质量母题，补全零基础不剧透提示与零跳步保姆级解析。';
+
+      const pedagogyRules =
+        '\n【金牌教研 5 条铁律】\n' +
+        '1. 题干完全独立自洽：严禁出现“如上题/见下图”等缺失上下文的表述；所有公式严格用标准 LaTeX（行内 $...$）。\n' +
+        '2. 必配零基础不剧透“提示”字段：告诉零基础学习者该题“用什么核心公式/定理/切入思路”，绝不剧透答案字母或最终得数。\n' +
+        '3. 零跳步保姆级“解析”字段：严格按「① 破题思路 → ② 一步步完整推导（或逐项排错说明其余选项错在哪）→ ③ 考场高频避坑与同类题套路」写透，严禁“显然/易得/略”。\n' +
+        '4. 规范统一“知识点”字段：每题标 1–2 个规范简短的核心考点名（全卷同考点命名必须一致，便于跨年份统计词频与熟练度）。\n' +
+        '5. 选择题答案只填大写字母（如 "A" 或 "ABC"），填空/计算/简答填清晰标准答案；若单段题目极多（超 15 题），请优先精选最具代表性的 10–14 道核心题以保证解析保姆级详尽且 JSON 完整不截断。';
+
+      const deckCatSchema = chosenKind === 'auto' ? 'stem|memorize' : chosenKind;
+      const prompt = baseRole + kindPromptHint + goalPromptHint + pedagogyRules + visualSpecInstruction + conceptCardsInstruction +
+        '\n严格返回 JSON 对象（不要 markdown 围栏外文字）：{"deckCategory":"' + deckCatSchema + '"' + (syncWallChecked ? ',"conceptCards":[...]' : '') + ',"questions":[{"章节":"…","题型":"单选题|多选题|判断题|填空题|简答题","题干":"…","选项":[],"提示":"…","答案":"…","解析":"…","知识点":["…"],"visualSpec":{...}}]}。';
+
       const aiCats = [];
+      let failedChunks = 0;
+      let lastChunkErr = null;
       for (let i=0;i<chunks.length;i++) {
-        status.textContent='正在分析第 '+(i+1)+' / '+chunks.length+' 段';
-        const rows=await personalModel(prompt,chunks[i],config,task.signal);
-        if (task.signal.aborted) return;
-        const cat = String(rows?.deckCategory || rows?.subjectKind || rows?.category || '').trim().toLowerCase();
-        if (cat === 'stem' || cat === 'memorize') aiCats.push(cat);
-        if (syncWallChecked && rows?.conceptCards && typeof normalizeConceptCardsMap === 'function') {
-          Object.assign(collectedConceptCards, normalizeConceptCardsMap(rows.conceptCards));
+        status.textContent=`[阶段 1/${isMultiChunk ? 2 : 1}] 正在深度分析第 ${i+1} / ${chunks.length} 段（高思考质量模式）…`;
+        const chunkPayload = isMultiChunk
+          ? { segment: `${i+1}/${chunks.length}`, totalChars: text.length, content: chunks[i] }
+          : chunks[i];
+        try {
+          const rows=await personalModel(prompt, chunkPayload, config, task.signal, null, { thinking: 'high' });
+          if (task.signal.aborted) return;
+          const cat = String(rows?.deckCategory || rows?.subjectKind || rows?.category || '').trim().toLowerCase();
+          if (cat === 'stem' || cat === 'memorize') {
+            aiCats.push(cat);
+            if (chosenKind === 'auto') {
+              const stemCount = aiCats.filter(c => c === 'stem').length;
+              material.aiDeckCategory = stemCount * 2 >= aiCats.length ? 'stem' : 'memorize';
+            }
+          }
+          if (syncWallChecked && rows?.conceptCards && typeof normalizeConceptCardsMap === 'function') {
+            Object.assign(collectedConceptCards, normalizeConceptCardsMap(rows.conceptCards));
+          }
+          const values=Array.isArray(rows)?rows:rows?.questions;
+          if (!Array.isArray(values)) throw new Error('模型未返回题目数组');
+          const objValues = values.filter(v => v && typeof v === 'object' && !Array.isArray(v) && (v.stem || v['题干'] || v['问题'] || v.question));
+          if (!objValues.length) throw new Error('模型返回的题目格式不完整');
+          raw.push(...objValues);
+        } catch (chunkErr) {
+          if (task.signal.aborted) return;
+          failedChunks++;
+          lastChunkErr = chunkErr;
+          if (!isMultiChunk) throw chunkErr;
         }
-        const values=Array.isArray(rows)?rows:rows?.questions;
-        if (!Array.isArray(values)) throw new Error('模型未返回题目数组');
-        raw.push(...values);
       }
-      if (aiCats.length) {
+      if (!raw.length && lastChunkErr) throw lastChunkErr;
+      if (failedChunks > 0) warning = `已完成 ${chunks.length - failedChunks}/${chunks.length} 段提炼（${failedChunks} 段波动已跳过并保留其余高质量题目）`;
+      if (chosenKind === 'stem' || chosenKind === 'memorize') {
+        material.aiDeckCategory = chosenKind;
+      } else if (aiCats.length) {
         const stemCount = aiCats.filter(c => c === 'stem').length;
         material.aiDeckCategory = stemCount * 2 >= aiCats.length ? 'stem' : 'memorize';
       } else {
         material.aiDeckCategory = '';
+      }
+
+      // Stage 2 (Global Map-Reduce Synthesis): When a large multi-year/multi-chapter document was split into >=2 chunks,
+      // run ONE holistic high-thinking synthesis pass over the compact index of ALL extracted questions to:
+      //   1) compute true cross-year topic frequency,
+      //   2) deduplicate repeated questions keeping the single best mother-question ("母题"),
+      //   3) order and group into ONE unified progression aligned with the user's exact goal (e.g. 11-day zero-foundation sprint)!
+      if (isMultiChunk && raw.length >= 12 && !task.signal.aborted) {
+        try {
+          status.textContent = `[阶段 2/2] 正在全局统筹全部 ${raw.length} 道跨段题目（去重合并母题 · 按高频考点与你的目标统一排序）…`;
+          const compactIndex = raw.slice(0, 320).map((q, idx) => ({
+            idx,
+            set: String(q.set || q['章节'] || '').slice(0, 24),
+            type: String(q.type || q.qtype || q['题型'] || ''),
+            topics: topicNames(q.topics || q['知识点'] || []).slice(0, 3),
+            stem: String(q.stem || q['题干'] || '').replace(/\s+/g, ' ').slice(0, 88),
+          }));
+          const reducePrompt =
+            '你是顶级考研教研总设计师。下面给你一份超长资料（如多年历年真题或整本教材）经分段提炼后汇总的**全部题目索引列表**（共 ' + compactIndex.length + ' 条）。\n' +
+            (userGoal
+              ? `【学习者全局备考目标（请把整份资料统一整合成一套方案，绝不是分段拼凑！）】\n${userGoal}\n`
+              : '请把跨段/跨年份重复考查的同类题合并去重，按「基础必拿分 → 高频核心母题 → 综合拔高」全局统一编排。\n') +
+            '请执行全局统筹并返回严格 JSON 对象：\n' +
+            '{\n' +
+            '  "strategySummary": "一句话总结全局筛选与排序策略（40字内）",\n' +
+            '  "selected": [{"idx": 0, "stageSet": "统一归类后的专题/冲刺阶段名（如：必拿分基础·极限与泰勒）"}]\n' +
+            '}\n' +
+            '要求：\n' +
+            '1. 去掉跨年份高度雷同的重复题，同类考点只保留最典型、最清晰的母题；\n' +
+            '2. 若用户要求短期冲刺/零基础多拿分（如11天冲刺），请果断淘汰偏难怪题，按真实跨年份考频从高到低保留最精华的 45%–80% 必拿分母题（至少保留 20 道以上，避免过度删减）；若用户要求完整知识库则仅去重并做全局科学排序；\n' +
+            '3. selected 数组中每项的 idx 必须来自输入索引且不重复，按推荐刷题先后顺序排列。';
+          const synth = await personalModel(reducePrompt, { totalExtracted: compactIndex.length, items: compactIndex }, config, task.signal, null, { thinking: 'high' });
+          const minKeep = Math.min(raw.length, Math.max(6, Math.floor(raw.length * 0.35)));
+          if (!task.signal.aborted && Array.isArray(synth?.selected) && synth.selected.length >= minKeep) {
+            const merged = [];
+            const usedIdx = new Set();
+            for (const s of synth.selected) {
+              const i = Number(s?.idx);
+              if (!Number.isInteger(i) || i < 0 || i >= raw.length || usedIdx.has(i)) continue;
+              usedIdx.add(i);
+              const qObj = { ...raw[i] };
+              if (s.stageSet) {
+                qObj.set = String(s.stageSet).trim();
+                qObj['章节'] = qObj.set;
+              }
+              merged.push(qObj);
+            }
+            if (merged.length) {
+              const beforeCnt = raw.length;
+              raw.length = 0;
+              raw.push(...merged);
+              const sNote = synth.strategySummary ? `（${String(synth.strategySummary).slice(0, 42)}）` : '';
+              globalSynthNote = ` · 全局跨段统筹 ${beforeCnt}→${merged.length} 题${sNote}`;
+            }
+          }
+        } catch {
+          // Non-fatal: keep all Stage 1 extracted questions intact if global reduce fails
+        }
       }
 
       // Phase 2: Auto-diff against Achievement Wall and generate structured concept cards for ALL uncovered new topics
@@ -576,12 +786,13 @@ async function previewMaterial(ai) {
         const uncovered = [...topicFreq.entries()]
           .filter(([t]) => typeof isConceptCoveredInWall === 'function' ? !isConceptCoveredInWall(t, collectedConceptCards) : !collectedConceptCards[t])
           .sort((a, b) => b[1] - a[1])
-          .slice(0, 24)
+          .slice(0, 18)
           .map(([t]) => t);
 
         if (uncovered.length) {
           const batchSize = 6;
-          const totalBatches = Math.ceil(uncovered.length / batchSize);
+          const batches = [];
+          for (let b = 0; b < uncovered.length; b += batchSize) batches.push(uncovered.slice(b, b + batchSize));
           const wallSyncPrompt =
             '你是名校考研与各科金牌讲师。下面给你一批本套新导入资料涉及、但学习成就墙尚未收录的「新知识点」列表及关联题干片段。' +
             '请为列表中的**每一个知识点**各生成 1 张高信息密度的「成就墙精编概念卡」，严格返回 JSON 对象 {"conceptCards":[...]}（不要多余解释）：' +
@@ -590,21 +801,30 @@ async function previewMaterial(ai) {
             '③ 若为理工科定理/公式/算法类考点，可用 kind="guide"：{"topic":"原知识点名","kind":"guide","title":"原知识点名","essence":"一句话大白话初识概念","diagramGuide":"图形与直觉理解指引","formula":"核心公式与考场避坑"}。' +
             '注意：每张卡的 "topic" 字段必须严格等于输入的知识点原名！';
           try {
-            for (let b = 0; b < totalBatches; b++) {
+            let doneBatches = 0;
+            // Run up to 2 wall-sync batches concurrently to cut total wait time by ~60%
+            for (let b = 0; b < batches.length; b += 2) {
               if (task.signal.aborted) break;
-              const batch = uncovered.slice(b * batchSize, (b + 1) * batchSize);
-              status.textContent = `正在为成就墙补全 ${uncovered.length} 个未覆盖新知识点精编卡（第 ${b + 1} / ${totalBatches} 批）…`;
-              const payload = batch.map(t => ({ 知识点: t, 相关题干片段: topicContext.get(t) || [] }));
-              const syncRes = await personalModel(wallSyncPrompt, { 未覆盖知识点列表: payload }, config, task.signal);
+              const pair = batches.slice(b, b + 2);
+              status.textContent = `正在并行补全成就墙 ${uncovered.length} 个未覆盖新知识点精编卡（${doneBatches + 1}–${Math.min(batches.length, doneBatches + pair.length)} / ${batches.length} 批）…`;
+              const settled = await Promise.allSettled(pair.map(batch => {
+                const payload = batch.map(t => ({ 知识点: t, 相关题干片段: topicContext.get(t) || [] }));
+                return personalModel(wallSyncPrompt, { 未覆盖知识点列表: payload }, config, task.signal, null, { thinking: 'medium' });
+              }));
+              doneBatches += pair.length;
               if (task.signal.aborted) break;
-              const list = Array.isArray(syncRes) ? syncRes : (syncRes?.conceptCards || syncRes?.cards || []);
-              if (typeof normalizeConceptCardsMap === 'function') {
-                const normMap = normalizeConceptCardsMap(list);
-                for (const [k, card] of Object.entries(normMap)) {
-                  collectedConceptCards[k] = card;
-                  syncedNewWallCount++;
-                  if (typeof aiConceptCardCache !== 'undefined' && aiConceptCardCache instanceof Map) {
-                    aiConceptCardCache.set(k, card);
+              for (const item of settled) {
+                if (item.status !== 'fulfilled') continue;
+                const syncRes = item.value;
+                const list = Array.isArray(syncRes) ? syncRes : (syncRes?.conceptCards || syncRes?.cards || []);
+                if (typeof normalizeConceptCardsMap === 'function') {
+                  const normMap = normalizeConceptCardsMap(list);
+                  for (const [k, card] of Object.entries(normMap)) {
+                    collectedConceptCards[k] = card;
+                    syncedNewWallCount++;
+                    if (typeof aiConceptCardCache !== 'undefined' && aiConceptCardCache instanceof Map) {
+                      aiConceptCardCache.set(k, card);
+                    }
                   }
                 }
               }
@@ -695,18 +915,18 @@ async function previewMaterial(ai) {
         ? deckAwardsSeenXp({ label: previewName, quiz: true }, { name: previewName, questions: material.rows.map(r => r.item) })
         : true);
   const seenSel = matEl('materialSeenXp');
-  if (seenSel && seenSel.options[0]) {
-    const srcTag = material.aiDeckCategory ? 'AI 判定' : '自动识别';
-    seenSel.options[0].textContent = `${srcTag}：${detectedSeenXp ? '文科/背诵' : '理工/实练'}`;
+  if (seenSel && (!seenSel.value || seenSel.value === 'auto') && material.aiDeckCategory) {
+    pickMaterialDeckKind(material.aiDeckCategory, true);
   }
-  const catNote = material.rows.length
-    ? ` · ${(material.aiDeckCategory ? 'AI 判定为' : '已识别为')}${detectedSeenXp ? '背诵类(遇见+2)' : '理工实练类(仅作答)'}`
-    : '';
+  const curKindVal = matEl('materialSeenXp')?.value || 'auto';
+  const catNote = (curKindVal === 'memorize' || curKindVal === 'stem')
+    ? ` · 学科属性：${curKindVal === 'memorize' ? '文科/背诵(遇见+2)' : '理工/实练(仅作答)'}`
+    : ' · ⚠️ 请先在上方选择「理工」或「文科」再确认导入';
   const wallCardNote = conceptCardCount
     ? (syncedNewWallCount > 0 ? ` · 成就墙同步新增 ${conceptCardCount} 张精编概念卡` : ` · 含 ${conceptCardCount} 张成就墙精编概念卡`)
     : '';
   status.textContent=warning || (material.rows.length ?
-    '识别 '+raw.length+' 条 · 去重 '+duplicates+' 条'+(withVisual?' · '+withVisual+' 条配交互示意图':'')+wallCardNote+catNote+(bad?' · '+bad+' 条需检查，已取消勾选':' · 请核对答案和知识点') :
+    '识别 '+raw.length+' 条 · 去重 '+duplicates+' 条'+globalSynthNote+(withVisual?' · '+withVisual+' 条配交互示意图':'')+wallCardNote+catNote+(bad?' · '+bad+' 条需检查，已取消勾选':' · 请核对答案和知识点') :
     '没有找到可用内容。请检查题号、答案或教材文本，也可选择个人 AI 分析。');
   if (untagged) status.textContent+=' · '+untagged+' 条可补充知识点';
   renderMaterialPreview();
@@ -781,18 +1001,13 @@ async function saveMaterialDeck() {
     ...item,id:'q'+(index+1),qnum:index+1
   }));
   if (!questions.length) return;
+  const seenPick = requireConcreteDeckKindForSave();
+  if (!seenPick) return;
   const isBook=material.mode==='book';
   const name=matEl('materialName').value.trim() || (isBook?'教材卡':'自定义题库')+(state.customDecks.length+1);
   const id='quiz_'+Date.now();
   const types=new Map(questions.map(q=>[q.qtype,({single:'单选 / 判断',multi:'多选 / 不定项'})[q.qtype] || importTypes[q.kind]]));
-  const seenPick = matEl('materialSeenXp')?.value || 'auto';
-  const resolvedSeenXp = seenPick === 'memorize'
-    ? true
-    : (seenPick === 'stem'
-        ? false
-        : (material.aiDeckCategory
-            ? (material.aiDeckCategory === 'memorize')
-            : (typeof deckAwardsSeenXp === 'function' ? deckAwardsSeenXp({ label: name, quiz: true }, { name, questions }) : true)));
+  const resolvedSeenXp = seenPick === 'memorize';
   const deck={id,name,type:'quiz',isBook,seenXp:resolvedSeenXp,questions,ico:isBook?'课':'题',color:isBook?'#147c71':'#3c639b',
     qtypes:[...types].map(([id,label])=>({id,label})),updated:getTodayDateStr()};
   if (material.conceptCards && Object.keys(material.conceptCards).length) {
@@ -815,11 +1030,8 @@ async function saveMaterialDeck() {
   DATA_CACHE[id]=deck;
   if (typeof registerDeckConceptsToVault === 'function') registerDeckConceptsToVault(deck);
   if (typeof setPlanMembership === 'function') setPlanMembership(id, deck, true);
-  const prog=state.quizProg[id], date=getTodayDateStr();
-  prog.concepts={};
-  for (const q of questions) {
-    prog.concepts[date+'/'+q.id]={uid:q.id,date,topics:q.topics,used:[],updatedAt:Date.now()};
-  }
+  const prog=state.quizProg[id];
+  if (!prog.concepts || typeof prog.concepts !== 'object') prog.concepts={};
   if (!ANDROID_MODE && !SERVER_MODE) {
     try { localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); }
     catch {
@@ -836,9 +1048,9 @@ async function saveMaterialDeck() {
   closeMaterialImport();
   matEl('materialText').value='';
   matEl('materialName').value='';
+  if (matEl('materialGoal')) matEl('materialGoal').value='';
   material.aiDeckCategory='';
-  const seenSel = matEl('materialSeenXp');
-  if (seenSel) { seenSel.value = 'auto'; if (seenSel.options[0]) seenSel.options[0].textContent = '计分：自动识别'; }
+  pickMaterialDeckKind('auto');
   clearPendingScans();
   clearMaterialPreview();
   await switchSubject(id,true,true);

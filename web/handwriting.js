@@ -1,7 +1,7 @@
 // Local scratch paper. Strokes stay in IndexedDB, separate from cloud
 // progress and the question bank. Only explicit recognition sends an image.
 const ink = {
-  key:'', pending:0, stroke:null, lines:[], undo:[], erase:false, penOnly:false,
+  key:'', pending:0, stroke:null, lines:[], undo:[], erase:false, penOnly:false, color:'#0F172A',
   view:{x:0,y:0,z:1}, move:false, auto:true, hand:'right', cooldown:false, ready:false, db:null, revision:0, busy:false
 };
 const inkEl=id=>document.getElementById(id);
@@ -126,6 +126,10 @@ function currentInkKey() {
     return ui?.mode==='reading' && activeReadingPaper?.id && document.querySelector('#stage .cet-paper') ?
       state.subject+'/exam/'+activeReadingPaper.id : '';
   }
+  const qui = state.quizUI?.[state.subject];
+  if (qui?.view === 'exam' && typeof activePracticeExam !== 'undefined' && activePracticeExam?.id && document.querySelector('#stage .pe-paper')) {
+    return state.subject + '/practice-exam/' + activePracticeExam.id;
+  }
   if (!queue[0] || !document.querySelector('#stage .card-top')) return '';
   const q = queue[0];
   const base = state.subject + '/question/' + q.id;
@@ -188,11 +192,25 @@ async function persistInkRecognitionForKey(targetKey, recognition) {
   } catch {}
 }
 
-function strokeSegment(ctx,from,to,erase) {
-  ctx.strokeStyle=erase?'#fff':'#193c63';
-  ctx.lineWidth=erase?37:2.1+3.2*to[2];
+function strokeSegment(ctx,from,to,erase,color,forExport=false) {
+  ctx.save();
+  if (erase) {
+    if (forExport) {
+      ctx.globalCompositeOperation='source-over';
+      ctx.strokeStyle='#fff';
+    } else {
+      ctx.globalCompositeOperation='destination-out';
+      ctx.strokeStyle='rgba(0,0,0,1)';
+    }
+    ctx.lineWidth=37;
+  } else {
+    ctx.globalCompositeOperation='source-over';
+    ctx.strokeStyle=color||'#193c63';
+    ctx.lineWidth=2.1+3.2*to[2];
+  }
   ctx.lineCap='round';
   ctx.beginPath();ctx.moveTo(from[0],from[1]);ctx.lineTo(to[0]+.001,to[1]);ctx.stroke();
+  ctx.restore();
 }
 
 function inkBounds(lines = ink.lines) {
@@ -203,17 +221,35 @@ function inkBounds(lines = ink.lines) {
   return Number.isFinite(x0) ? {x:x0-36,y:y0-36,w:x1-x0+72,h:y1-y0+72} : null;
 }
 
-function paintInk(canvas,view,active=false,customLines=null) {
+function paintInk(canvas,view,active=false,customLines=null,forExport=false) {
   const ctx=canvas.getContext('2d');
   ctx.setTransform(1,0,0,1,0,0);
-  ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+  if (forExport) {
+    ctx.fillStyle='white';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  } else {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
   const {x,y,z}=view;
   ctx.setTransform(z,0,0,z,-x*z,-y*z);
   const baseLines=customLines || ink.lines;
   const strokes=active && ink.stroke && !customLines ? [...baseLines,ink.stroke]:baseLines;
-  for (const {points,erase} of strokes) {
-    for(let i=0;i<points.length;i++)strokeSegment(ctx,points[i-1]||points[i],points[i],erase);
+  for (const {points,erase,color} of strokes) {
+    for(let i=0;i<points.length;i++)strokeSegment(ctx,points[i-1]||points[i],points[i],erase,color,forExport);
   }
+}
+
+function syncInkPaperDotGrid(canvas) {
+  const paper = canvas?.parentElement;
+  if (!paper || !canvas.clientWidth) return;
+  const cssPerWorld = (canvas.clientWidth / 1200) * (ink.view.z || 1);
+  let step = 28 * cssPerWorld;
+  while (step < 11) step *= 2;
+  while (step > 44) step /= 2;
+  const ox = ((-ink.view.x * cssPerWorld) % step + step) % step;
+  const oy = ((-ink.view.y * cssPerWorld) % step + step) % step;
+  paper.style.backgroundSize = `${step.toFixed(2)}px ${step.toFixed(2)}px`;
+  paper.style.backgroundPosition = `${ox.toFixed(2)}px ${oy.toFixed(2)}px`;
 }
 
 function replayInk() {
@@ -224,7 +260,8 @@ function replayInk() {
   if(!width || !height)return;
   const pixels=Math.max(1,Math.round(1200*height/width));
   if(c.height!==pixels)c.height=pixels;
-  paintInk(c,ink.view,true);
+  paintInk(c,ink.view,true,null,false);
+  syncInkPaperDotGrid(c);
   inkEl('inkZoom').textContent=Math.round(ink.view.z*100)+'%';
 }
 
@@ -234,7 +271,7 @@ function inkImage(lines = ink.lines) {
   const z=Math.min(2,2400/Math.max(area.w,area.h));
   const sheet=document.createElement('canvas');
   sheet.width=Math.ceil(area.w*z);sheet.height=Math.ceil(area.h*z);
-  paintInk(sheet,{x:area.x,y:area.y,z},false,lines);
+  paintInk(sheet,{x:area.x,y:area.y,z},false,lines,true);
   return sheet.toDataURL('image/png');
 }
 
@@ -263,7 +300,7 @@ function attachInkHandlers(c) {
     const pt=[Math.round(x+p.x/z),Math.round(y+p.y/z),Math.round((e.pressure||.5)*20)/20];
     const stroke=ink.stroke;
     ctx.setTransform(z,0,0,z,-x*z,-y*z);
-    strokeSegment(ctx,stroke.points.at(-1)||pt,pt,stroke.erase);
+    strokeSegment(ctx,stroke.points.at(-1)||pt,pt,stroke.erase,stroke.color,false);
     stroke.points.push(pt);
   }
   function touchTransform() {
@@ -302,7 +339,7 @@ function attachInkHandlers(c) {
       if(ink.stroke?.touch)finishInk(true);
       anchor(touch ? touchTransform() : pixel(e));return;
     }
-    ink.stroke={id:e.pointerId,pen,touch,erase:ink.erase||e.button===5||!!(e.buttons&32),points:[]};
+    ink.stroke={id:e.pointerId,pen,touch,erase:ink.erase||e.button===5||!!(e.buttons&32),color:ink.color,points:[]};
     mark(e);
   };
   c.onpointermove=e=>{
@@ -343,7 +380,7 @@ function finishInk(cancel=false) {
   if(!stroke)return;
   ink.stroke=null;
   if(cancel) { replayInk();return; }
-  ink.lines.push({points:stroke.points,erase:stroke.erase});
+  ink.lines.push({points:stroke.points,erase:stroke.erase,color:stroke.color});
   ink.undo=[];
   persistInk();
 }
@@ -359,7 +396,7 @@ async function loadInk(key, fresh=false) {
   const seq=++ink.pending;
   ink.ready=false;ink.lines=[];ink.undo=[];ink.revision++;ink.busy=false;
   inkEl('inkRecognition').hidden=true;
-  inkEl('inkAnalyze').disabled=false;
+  const azBtn = inkEl('inkAnalyze'); if (azBtn) azBtn.disabled=false;
   const paper = inkEl('inkCanvas')?.parentElement;
   if (paper) {
     paper.scrollTop=0;
@@ -372,6 +409,7 @@ async function loadInk(key, fresh=false) {
   const titleEl = inkEl('inkTitle');
   if (titleEl) {
     if (isVocabSubject()) titleEl.textContent='阅读卷草稿';
+    else if (state.quizUI?.[state.subject]?.view === 'exam') titleEl.textContent='练习卷 · 无界草稿纸';
     else if (window.scanInk?.active) titleEl.textContent=`第 ${window.scanInk.index + 1}/${window.scanInk.items.length} 题 · 草稿纸`;
     else titleEl.textContent='第 '+queue[0].qnum+' 题草稿';
   }
@@ -517,6 +555,55 @@ function setInkSplit(opening,animate=true,previous=null) {
 }
 window.addEventListener('resize',finishInkMotion);
 
+function renderInkColorStrip() {
+  const strip = inkEl('inkColorStrip');
+  if (!strip) return;
+  const cw = window.DingColorWheel;
+  const defs = cw ? cw.DEFAULT_BOARD_COLORS : ['#0F172A', '#1D4ED8', '#DC2626', '#15803D'];
+  const list = cw ? cw.getQuickColors('board', defs) : defs;
+  if (!ink.color) ink.color = list[0];
+  const isPen = !ink.erase && !ink.move;
+  strip.innerHTML = list.map(c => `
+    <button type="button" class="dd-qcol ${isPen && ink.color.toUpperCase() === c ? 'active' : ''}" data-icol="${c}" title="${c}" style="--sw:${c}"><span></span></button>
+  `).join('');
+  strip.querySelectorAll('[data-icol]').forEach(btn => {
+    btn.onclick = () => {
+      ink.color = btn.dataset.icol;
+      penTool('pen');
+      renderInkColorStrip();
+    };
+  });
+}
+
+function openInkColorWheel(anchorBtn) {
+  const cw = window.DingColorWheel;
+  if (!cw) return;
+  penTool('pen');
+  cw.openWheelPopover({
+    anchorBtn,
+    kindKey: 'board-wheel',
+    title: '🎨 白板自由调色盘',
+    sub: '新色自动顶入常用色',
+    currentColor: ink.color || '#0F172A',
+    slotKey: 'board',
+    defaults: cw.DEFAULT_BOARD_COLORS,
+    showSwatches: false,
+    toggleIfOpen: true,
+    onLive(hex) {
+      ink.color = hex;
+      renderInkColorStrip();
+    },
+    onCommit(hex) {
+      ink.color = hex;
+      renderInkColorStrip();
+    },
+  });
+}
+
+if (window.DingColorWheel?.onChange) {
+  window.DingColorWheel.onChange((sk) => { if (sk === 'board') renderInkColorStrip(); });
+}
+
 function openHandwriting(fromPen=false, fresh=false) {
   const key=currentInkKey();
   if (!key || ink.key) return;
@@ -526,24 +613,32 @@ function openHandwriting(fromPen=false, fresh=false) {
   finishInkMotion();
   ink.penOnly=fromPen;
   ink.cooldown=false;
-  const closeLbl = window.scanInk?.active ? '退出手写' : '收起手写';
+  const cw = window.DingColorWheel;
+  if (!ink.color && cw) ink.color = cw.getQuickColors('board', cw.DEFAULT_BOARD_COLORS)[0];
+  const isPracticeExam = !isVocabSubject() && state.quizUI?.[state.subject]?.view === 'exam';
+  document.body.classList.toggle('pe-ink-mode', isPracticeExam);
+  const closeLbl = window.scanInk?.active ? '退出手写' : (isPracticeExam ? '还原侧栏' : '收起手写');
   pane.innerHTML=`<div class="ink-top"><b id="inkTitle">草稿纸</b><span id="inkStatus" role="status"></span>
     <button id="inkExpandToggle" class="pill-btn" type="button" onclick="toggleInkReviewPeek()">⤢ 展开草稿</button>
     <button class="pill-btn ink-hand-btn" type="button" onclick="toggleInkHandQuick()" title="切换左右手布局">⇄ 换手</button>
     <button class="pill-btn" type="button" onclick="closeHandwriting()">${closeLbl}</button></div>
     <div class="ink-tools">
-      <button id="inkPen" onclick="penTool('pen')">书写</button><button id="inkEraser" onclick="penTool('erase')">橡皮</button>
-      <button id="inkMove" onclick="penTool('move')">移动</button>
+      <button id="inkPen" onclick="penTool('pen');renderInkColorStrip()">书写</button>
+      <div class="dd-color-strip" id="inkColorStrip"></div>
+      <button type="button" class="dd-wheel-trigger" id="inkWheelBtn" onclick="openInkColorWheel(this)" title="自由调色盘（调出新色自动顶入常用色）" aria-label="白板调色盘"></button>
+      <button id="inkEraser" onclick="penTool('erase');renderInkColorStrip()">橡皮</button>
+      <button id="inkMove" onclick="penTool('move');renderInkColorStrip()">移动</button>
       <button onclick="penTool('undo')">撤销</button><button onclick="penTool('redo')">重做</button>
       <button id="inkFinger" onclick="penTool('finger')"></button><button onclick="penTool('clear')">清空</button>
       <button onclick="fitInk()">总览</button><button onclick="fitInk(true)">回原点</button><small id="inkZoom"></small>
-      <button id="inkAnalyze" onclick="recognizeHandwriting()">识别笔迹</button>
+      ${isPracticeExam ? '' : '<button id="inkAnalyze" onclick="recognizeHandwriting()">识别笔迹</button>'}
     </div>
     <div class="ink-paper"><canvas id="inkCanvas" width="1200" height="1560" aria-label="手写草稿纸"></canvas></div>
     <small class="ink-guide">仅用笔时单指拖动 · 双指平移缩放 · 鼠标可右键拖动</small>
     <div id="inkRecognition" hidden></div><small id="inkToast" role="status" hidden></small>`;
   setInkSplit(true,true,previous);
   penTool('pen');
+  renderInkColorStrip();
   attachInkHandlers(inkEl('inkCanvas'));
   loadInk(key, fresh);
 }
@@ -557,6 +652,7 @@ function closeHandwriting(animate=true) {
   clearTimeout(ink.receiptTimer);
   ink.cooldown=true;
   ink.key='';ink.pending++;ink.ready=false;
+  document.body.classList.remove('pe-ink-mode', 'pe-fs');
   setInkSplit(false,animate);
   if (typeof exitScanInkMode === 'function' && window.scanInk?.active) {
     exitScanInkMode(true);
@@ -571,7 +667,13 @@ function refreshHandwriting() {
   if(host && !host.querySelector('.ink-launch')) {
     const btn=document.createElement('button');
     btn.type='button';btn.className='pill-btn ink-launch';btn.textContent='✎ 手写';
-    btn.onclick=()=>openHandwriting(false);
+    btn.onclick=()=>{
+      if (host.classList.contains('cet-weight-bar') && typeof enterReadingStudio === 'function') {
+        enterReadingStudio(true);
+      } else {
+        openHandwriting(false);
+      }
+    };
     host.append(btn);
   }
   if(ink.key && ink.key!==key) {
@@ -591,7 +693,13 @@ function detectActivePen(e) {
   if (e.pointerType!=='pen'||!ink.auto||ink.key||ink.cooldown||Math.min(innerWidth,innerHeight)<520)return;
   if(document.querySelector('.modal-bg.open')||!e.target.closest('#stage')||
      e.target.closest('button,a,summary,input,select,textarea,[onclick],[role=button]'))return;
-  if(currentInkKey()) openHandwriting(true);
+  if(currentInkKey()) {
+    if (document.querySelector('#stage .cet-paper') && typeof enterReadingStudio === 'function') {
+      enterReadingStudio(true);
+    } else {
+      openHandwriting(true);
+    }
+  }
 }
 document.addEventListener('pointerover',detectActivePen,true);
 document.addEventListener('pointerdown',detectActivePen,true);
@@ -688,7 +796,7 @@ function autoRecognizeInkOnAnswer(sid, q, key) {
   setTimeout(async () => {
     try {
       const img = inkImage(linesSnap);
-      const content = await personalModel(prompt, { 题干: q.stem, 候选: questionTopics(q) }, config, null, img);
+      const content = await personalModel(prompt, { 题干: q.stem, 候选: questionTopics(q) }, config, null, img, { thinking: 'high' });
       const text = String(content?.text || '');
       let used = Array.isArray(content?.used) ? topicNames(content.used) : [];
       if (!used.length && text.trim()) used = solutionTopics(text, questionTopics(q));
@@ -750,7 +858,7 @@ async function recognizeHandwriting() {
   const prompt=reading?'把手写英文转成文本，不猜测看不清的内容。返回 JSON 对象 {"text":"识别结果"}。':
     '转写笔迹，列出手写中实际用过的方法（算错也要保留，看不清则返回空数组，不根据题干猜测），并严格判断哪些知识点在手写推导中得到了「完整且充分的运用」（真正写出关键步骤或公式应用，而不只是提名字）。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"],"completeUsed":["完整充分运用的知识点"]}。';
   const result=inkEl('inkRecognition');
-  ink.busy=true;inkEl('inkAnalyze').disabled=true;
+  ink.busy=true; const azB1=inkEl('inkAnalyze'); if(azB1) azB1.disabled=true;
   try {
     const config=await requireAI();
     if(seq!==ink.pending||revision!==ink.revision)return;
@@ -758,7 +866,7 @@ async function recognizeHandwriting() {
     if(seq!==ink.pending||revision!==ink.revision)return;
     inkStatus('正在识别…');
     showInkReceipt('正在向 '+config.name+' 发送整张白板笔迹，可能计费');
-    const content=await personalModel(prompt,reading?{}:{题干:q.stem,候选:questionTopics(q)},config,null,inkImage());
+    const content=await personalModel(prompt,reading?{}:{题干:q.stem,候选:questionTopics(q)},config,null,inkImage(),{thinking:'high'});
     if(seq!==ink.pending)return;
     if(revision!==ink.revision || ink.stroke) {inkStatus('笔迹已变化，请重新识别');return;}
     if(!reading && !Array.isArray(content?.used)) throw new Error('未收到方法列表，请重试');
@@ -776,6 +884,6 @@ async function recognizeHandwriting() {
   } catch(err) {
     if(seq===ink.pending) {showInkReceipt(err.message);inkStatus('未完成识别');}
   } finally {
-    if(seq===ink.pending) {ink.busy=false;inkEl('inkAnalyze').disabled=false;}
+    if(seq===ink.pending) {ink.busy=false; const azB2=inkEl('inkAnalyze'); if(azB2) azB2.disabled=false;}
   }
 }

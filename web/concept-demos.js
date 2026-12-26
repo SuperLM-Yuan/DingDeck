@@ -743,7 +743,7 @@ async function generateAiHumanitiesCard(btn, topicTitle) {
       '{"topic":"知识点名","kind":"dialectic","tag":"辩证互推 · AI 精编","title":"清晰标题","essence":"1-2句大白话讲透本质，考场踩分关键词用{{双花括号}}包裹","left":{"title":"左概念名","body":"核心内涵","foot":"定位：{{关键词}}"},"arrows":[{"text":"决定/推动 →","cls":"fwd"},{"text":"← 反作用/制约","cls":"rev"}],"right":{"title":"右概念名","body":"核心内涵","foot":"定位：{{关键词}}"},"example":"1句接地气生活或真题例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}；' +
       '若为流程/阶段/组成拆分类概念，用 kind="chain"（带箭头方框链）：' +
       '{"topic":"知识点名","kind":"chain","tag":"推导箭链 · AI 精编","title":"清晰标题","essence":"1-2句大白话讲透（关键词用{{双花括号}}包裹）","steps":[{"name":"环节1","badge":"定位","body":"核心作用"},{"name":"环节2","badge":"定位","body":"核心作用"},{"name":"环节3","badge":"定位","body":"核心作用"}],"footer":"↳ 闭环总结","example":"1句秒懂例子","trap":"✕ 高频错项；✓ {{避坑正解}}"}。';
-    const res = await personalModel(prompt, { 知识点: title, 关联例题参考: sampleQs }, activeModel);
+    const res = await personalModel(prompt, { 知识点: title, 关联例题参考: sampleQs }, activeModel, null, null, { thinking: 'high' });
     const norm = typeof normalizeConceptCard === 'function' ? normalizeConceptCard(res, title) : null;
     if (!norm) throw new Error('模型返回格式不完整，请重试');
     norm.topic = title;

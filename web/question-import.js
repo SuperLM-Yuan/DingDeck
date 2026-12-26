@@ -243,6 +243,7 @@ function normalQuestion(raw, index) {
     stem:removeMarks(stem), options, answer, kind,
     qtype: kind==='judge' ? 'single' : kind==='any' ? 'multi' : kind,
     set: String(raw.set || raw.章节 || '导入试题'), qnum:index+1,
+    hint: removeMarks(raw.hint ?? raw.提示 ?? raw.公式提示 ?? raw.解题提示),
     explanation:removeMarks(raw.explanation ?? raw.解析), topics:topicNames(raw.topics || raw.知识点)
   };
   const vSpec = normalizeVisualSpec(raw.visualSpec || raw.示意图);

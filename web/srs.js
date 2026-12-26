@@ -336,6 +336,9 @@ function recordQuizSrsOutcome(sid, qid, isOk) {
       updatedAt: Date.now(),
     };
   }
+  if (typeof maybeAutoGenerateQuizExam === "function") {
+    maybeAutoGenerateQuizExam();
+  }
 }
 
 function getQuizDueList(sid, data) {

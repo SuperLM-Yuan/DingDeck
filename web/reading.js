@@ -58,8 +58,9 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
   const allPool = [...wrong, ...fuzzy, ...ok];
   if (!allPool.length) return null;
 
-  // Assign priority tier tag for transparent feedback
-  const tierOf = (item) => prog.wrong[item.uid] ? "no" : (prog.fuzzy[item.uid] ? "mid" : "ok");
+  // Assign priority tier tag strictly based on real study history (never call unstudied words "mastered"!)
+  const isMastered = (uid) => Boolean(prog.done?.[uid] || prog.srs?.[uid]?.firstDay);
+  const tierOf = (item) => prog.wrong?.[item.uid] ? "no" : (prog.fuzzy?.[item.uid] ? "mid" : (isMastered(item.uid) ? "ok" : "fresh"));
 
   // 1. Pick words for Section C (Careful Reading, 5 pivot questions) FIRST — prioritize 不认识!
   const secCWords = [];
@@ -222,6 +223,7 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
     no: testedAll.filter(t => t === "no").length,
     mid: testedAll.filter(t => t === "mid").length,
     ok: testedAll.filter(t => t === "ok").length,
+    fresh: testedAll.filter(t => t === "fresh").length,
   };
 
   return {
@@ -385,66 +387,224 @@ function readingPool() {
   return { data, prog, key, items, threshold, free, srsRec, historyAvail, title: free ? '今日所学' : tab.title };
 }
 
-function readingEntryHtml() {
-  const { data, items, threshold, free, srsRec, historyAvail } = readingPool();
-  const missing = Math.max(0, threshold - items.length);
-  const desired = Math.min(data.vocab.length, Math.max(12, threshold));
-  if (!free && !items.length) {
-    return `<div class="done-box"><h2>这组没有可出题的词</h2><p>切换到有词的 Day 即可生成阅读卷，或直接用往期已学词汇抽卷。</p>
-      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px">
-        <button class="primary-btn" style="margin:0" onclick="startGroupReadingExam(true, true)">⚡ 直接生成阅读卷</button>
-      </div></div>`;
-  }
-  const pct = threshold ? Math.min(100, Math.round(items.length * 100 / threshold)) : 100;
-  let directTip = '';
-  if (missing > 0) {
-    if (items.length > 0 && historyAvail > 0) {
-      const needMore = Math.max(0, desired - items.length);
-      const fromHist = Math.min(historyAvail, needMore);
-      const fromDeck = Math.max(0, needMore - fromHist);
-      directTip = `直出说明：将收录今日已学 ${items.length} 词 + 往期易忘词补齐 ${fromHist} 词${fromDeck ? ` + 高频词 ${fromDeck} 词` : ''}。`;
-    } else if (items.length === 0 && historyAvail > 0) {
-      const fromHist = Math.min(historyAvail, desired);
-      const fromDeck = Math.max(0, desired - fromHist);
-      directTip = `今日尚未开刷：直接生成将优先抽取以往刷过的 ${fromHist} 个错词/待复习词${fromDeck ? `（不足补 ${fromDeck} 个高频词）` : ''}。`;
-    } else {
-      directTip = `当前已刷历史词较少：直接生成将从本词库高频词自动补齐至 ${desired} 词，立即开练！`;
+function countCompletedStudyDays(prog) {
+  if (!prog) return 0;
+  const doneDates = new Set();
+  const days = prog.plan?.days || {};
+  for (const rec of Object.values(days)) {
+    if (!rec) continue;
+    const nDone = Object.keys(rec.newDone || {}).length;
+    const rDone = Object.keys(rec.revDone || {}).length;
+    const totalDone = nDone + rDone;
+    const target = (Number(rec.newTarget) || 0) + (Number(rec.revTarget) || 0);
+    if (rec.tracking && target > 0) {
+      if (totalDone >= target) doneDates.add(rec.date || ('day_' + rec.dayNum));
+    } else if (totalDone >= 12) {
+      doneDates.add(rec.date || ('day_' + rec.dayNum));
     }
   }
-  return `<div class="done-box reading-entry-box">
-    <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:700;margin-bottom:8px">
-      🧠 记忆曲线自适应 · ${esc(srsRec.badge)}（推荐 ${threshold} 词）
-    </div>
-    <h2 style="margin:4px 0 8px">${missing > 0 ? `再学 ${missing} 个词达最佳记忆窗口` : '今日阅读卷已达最佳记忆窗口'}</h2>
-    <p style="margin:0 0 10px;line-height:1.55">${esc(srsRec.reason)}</p>
-    <div style="max-width:340px;margin:0 auto 10px;text-align:left">
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px">
-        <span>今日已学 <b style="color:var(--text)">${items.length}</b> / ${threshold} 词</span>
-        <span>往期可补 <b>${historyAvail}</b> 词</span>
+  const byDate = {};
+  for (const e of Object.values(prog.journal || {})) {
+    if (!e || e.deleted || !e.date) continue;
+    if (!byDate[e.date]) byDate[e.date] = new Set();
+    if (e.uid) byDate[e.date].add(e.uid);
+  }
+  for (const [dt, set] of Object.entries(byDate)) {
+    if (set.size >= 12) doneDates.add(dt);
+  }
+  return doneDates.size;
+}
+
+function getWritingMilestoneStatus(prog) {
+  const completedDays = countCompletedStudyDays(prog);
+  const milestone = Math.floor(completedDays / 5);
+  const lastDone = Number(prog?.lastWritingMilestone || 0);
+  const unlocked = milestone >= 1 && milestone > lastDone;
+  const nextAt = (Math.max(milestone, lastDone) + 1) * 5;
+  return { completedDays, milestone, unlocked, nextAt };
+}
+
+function buildStructuredAiReadingPayload(data, prog, todayItems, threshold) {
+  const map = getVocabMapByUid(data);
+  const srsMap = prog.srs || {};
+  const fmt = (item) => ({ w: item.w, pos: formatPos(item), m: item.m, uid: item.uid });
+
+  // 1. Chronic / hardest words (prog.wrong, sorted by lowest SRS stage / earliest seen)
+  const hardUids = Object.keys(prog.wrong || {}).filter(uid => prog.wrong[uid] && map.has(uid));
+  hardUids.sort((a, b) => ((srsMap[a]?.stage || 0) - (srsMap[b]?.stage || 0)) || ((srsMap[a]?.firstDay || 999) - (srsMap[b]?.firstDay || 999)));
+  const chronicHard = hardUids.slice(0, 10).map(uid => fmt({ ...map.get(uid), uid }));
+  const used = new Set(chronicHard.map(x => x.uid));
+
+  // 2. Fuzzy words (prog.fuzzy)
+  const fuzzyUids = Object.keys(prog.fuzzy || {}).filter(uid => prog.fuzzy[uid] && !used.has(uid) && map.has(uid));
+  const fuzzyWords = fuzzyUids.slice(0, 10).map(uid => { used.add(uid); return fmt({ ...map.get(uid), uid }); });
+
+  // 3. Today's studied words
+  const todayWords = [];
+  for (const it of (todayItems || [])) {
+    if (todayWords.length >= 16) break;
+    if (!used.has(it.uid)) { used.add(it.uid); todayWords.push(fmt(it)); }
+  }
+
+  // 4. Historical due / review words
+  const reviewDue = [];
+  const hist = getHistoricalStudiedWords(data, prog, [...used]);
+  for (const it of hist) {
+    if (reviewDue.length >= 12) break;
+    if (!prog.mastered?.[it.uid]) { used.add(it.uid); reviewDue.push(fmt(it)); }
+  }
+
+  // 5. Mastered words (for natural non-tested prose & transitions!)
+  const masteredWords = [];
+  for (const uid of Object.keys(prog.mastered || {})) {
+    if (masteredWords.length >= 24) break;
+    if (!prog.mastered[uid] || prog.wrong?.[uid] || prog.fuzzy?.[uid] || !map.has(uid)) continue;
+    masteredWords.push(fmt({ ...map.get(uid), uid }));
+  }
+
+  // 6. Upcoming / unstudied preview words from deck
+  const upcomingWords = [];
+  for (const v of (data.vocab || [])) {
+    if (upcomingWords.length >= 12) break;
+    const uid = 'v_' + v.r;
+    if (used.has(uid) || prog.mastered?.[uid] || srsMap[uid]?.firstDay) continue;
+    used.add(uid);
+    upcomingWords.push(fmt({ ...v, uid }));
+  }
+
+  return {
+    chronicHard,
+    fuzzyWords,
+    todayWords,
+    reviewDue,
+    masteredWords,
+    upcomingWords,
+    todayCount: (todayItems || []).length,
+    threshold,
+  };
+}
+
+function readingEntryHtml() {
+  const { prog, items, threshold, srsRec, historyAvail } = readingPool();
+  const hasAi = typeof activeModel !== 'undefined' && !!activeModel;
+  const pct = threshold ? Math.min(100, Math.round(items.length * 100 / threshold)) : 100;
+  const wm = getWritingMilestoneStatus(prog);
+
+  if (!hasAi) {
+    return `<div class="reading-gate-wrap">
+      <div class="lp-gate-card">
+        <div class="lp-gate-ico">📖</div>
+        <h3>AI 专属原创阅读卷</h3>
+        <p>绑定个人 AI Key 后，系统会在你每天刷满记忆窗口时自动于后台静默编排一套仿真原创卷（选词填空 + 文段匹配 + 仔细阅读 + 短/长句翻译，每满 5 个达标日解锁实战写作），并支持手写答案自动批改。</p>
+        <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:-4px 0 18px">
+          <span class="badge" style="background:var(--primary-soft);color:var(--primary)">✨ 刷满自动后台出卷</span>
+          <span class="badge" style="background:var(--primary-soft);color:var(--primary)">🌐 任意长句语境精译</span>
+          <span class="badge" style="background:var(--primary-soft);color:var(--primary)">✍️ 手写答案自动批改</span>
+        </div>
+        <div class="lp-gate-actions">
+          <button type="button" class="primary-btn" style="margin:0;padding:11px 22px" onclick="openAISetup()">🔑 前往绑定 AI Key</button>
+          <button type="button" class="rs-demo-try-btn" onclick="openShowcaseReadingPaper(false)">🎁 先试做官方体验卷 →</button>
+        </div>
       </div>
-      <div style="height:8px;border-radius:999px;background:var(--border);overflow:hidden">
-        <div style="height:100%;width:${pct}%;background:var(--primary);border-radius:999px;transition:width .35s"></div>
+    </div>`;
+  }
+
+  const modelLabel = activeModel?.name || activeModel?.model || '已连接 AI';
+  if (aiReadingGenerating) {
+    return `<div class="reading-gate-wrap">
+      <div class="lp-gate-card exam-gen-card">
+        <div class="exam-gen-spinner" aria-hidden="true"></div>
+        <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:700;margin-bottom:10px">
+          🤖 ${esc(modelLabel)} · 深度命题模式
+        </div>
+        <h3>试卷生成中，请稍候…</h3>
+        <p>已触发今日专属五维阅读卷编排（今日已学 <b>${items.length}</b> / ${threshold} 词${wm.unlocked ? ' · 含阶段写作题' : ''}）。AI 正在结合你的错词、模糊词与熟词进行深度命题，完成后将自动为你展开试卷。</p>
+        <div class="exam-gen-bar" role="progressbar" aria-label="试卷生成中"><div class="exam-gen-bar-indet"></div></div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:16px">可安心留在此页等待，或切回继续刷词，生成完毕会自动提醒</div>
+        <div class="lp-gate-actions">
+          <button type="button" class="pill-btn" style="padding:9px 16px;font-weight:750" onclick="toggleVocabStudyMode('card')">← 先去继续刷词</button>
+          <button type="button" class="rs-demo-try-btn" onclick="openShowcaseReadingPaper(false)">🎁 先做会儿官方体验卷</button>
+        </div>
       </div>
-    </div>
-    ${directTip ? `<p style="font-size:12px;color:var(--muted);margin:6px auto 12px;max-width:360px;line-height:1.5">${esc(directTip)}</p>` : ''}
-    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px">
-      ${missing > 0
-        ? `<button class="primary-btn" style="margin:0" onclick="startGroupReadingExam(true, true)">⚡ 直接生成阅读卷</button>
-           <button class="pill-btn" style="padding:10px 16px" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">继续刷词</button>`
-        : `<button class="primary-btn" style="margin:0" onclick="startGroupReadingExam(false, false)">进入阅读卷</button>
-           <button class="pill-btn" style="padding:10px 16px" onclick="startGroupReadingExam(true, true)">⚡ 直接重新组卷</button>`}
+    </div>`;
+  }
+
+  return `<div class="reading-gate-wrap">
+    <div class="lp-gate-card">
+      <div class="lp-gate-ico">✨</div>
+      <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:700;margin-bottom:10px">
+        🤖 ${esc(modelLabel)} · ${esc(srsRec.badge)}
+      </div>
+      <h3>AI 专属原创阅读卷</h3>
+      <p>当天刷满 ${threshold} 词后，系统会在后台静默自动生成今日试卷；你也可以现在立即生成（将智能融合往期复习词与后续待学词）。</p>
+      ${wm.unlocked
+        ? `<div style="margin:-4px 0 12px"><span class="badge" style="background:rgba(16,185,129,0.14);color:#047857;font-size:12px;padding:4px 10px">✍️ 已累计完成 ${wm.completedDays} 个学习日 · 本卷将解锁实战写作题！</span></div>`
+        : ''}
+      <div style="width:100%;max-width:400px;margin:0 auto 16px;text-align:left">
+        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:5px">
+          <span>今日已学 <b style="color:var(--text)">${items.length}</b> / ${threshold} 词</span>
+          <span>往期可回捞 <b>${historyAvail}</b> 词 · 累计达标 <b>${wm.completedDays}</b> 天</span>
+        </div>
+        <div style="height:8px;border-radius:999px;background:var(--border);overflow:hidden">
+          <div style="height:100%;width:${pct}%;background:var(--primary);border-radius:999px;transition:width .35s"></div>
+        </div>
+      </div>
+      <div class="lp-gate-actions">
+        <button type="button" class="primary-btn" style="margin:0;padding:11px 22px" onclick="generateFullAiReadingPaper()">✨ 立即生成今日专属阅读卷</button>
+        <button type="button" class="rs-demo-try-btn" onclick="openShowcaseReadingPaper(false)">🎁 试做官方体验卷</button>
+      </div>
     </div>
   </div>`;
 }
 
+function isSyntheticReadingUid(uid) {
+  const s = String(uid || '');
+  return !s || s.startsWith('demo_') || s.startsWith('ai_');
+}
+
+function openShowcaseReadingPaper(resetFresh) {
+  if (!isVocabSubject()) return;
+  const sid = state.subject;
+  const data = DATA_CACHE[sid];
+  const prog = state.vocabProg[sid];
+  if (!data || !prog || typeof buildShowcaseReadingPaper !== 'function') return;
+  const ui = state.vocabUI[sid];
+  ui.mode = 'reading';
+  dayDrawerOpen = false;
+  if (!prog.papers) prog.papers = {};
+
+  const freshPaper = buildShowcaseReadingPaper(sid, data.name);
+  const saved = prog.papers.showcase_demo;
+  let paper;
+  if (!resetFresh && saved && saved.isShowcase && saved.id === freshPaper.id
+      && Array.isArray(saved.sentenceMap) && saved.sentenceMap.length
+      && Array.isArray(saved.secBQuestions) && saved.secBQuestions.length
+      && Array.isArray(saved.secDTrans) && saved.secDTrans.length) {
+    paper = saved;
+    paper.subjectName = data.name;
+  } else {
+    paper = freshPaper;
+    prog.papers.showcase_demo = paper;
+  }
+  activeReadingPaper = paper;
+  activeBlankIdx = 0;
+  saveState();
+  renderCurrentSubject();
+  const sc = document.querySelector('.stage-scroll');
+  if (sc) sc.scrollTo({ top: 0, behavior: 'instant' });
+}
+
 function saveReadingAnswer(uid) {
   const paper = activeReadingPaper;
+  if (!paper) return;
   paper.started = true;
   paper.updatedAt = Date.now();
-  if (uid) {
-    const xp = state.vocabProg[state.subject].exposure[paper.id];
-    xp.filled[uid] = (xp.filled[uid] || 0) + 1;
-    xp.updatedAt = Date.now();
+  if (!paper.isShowcase && !isSyntheticReadingUid(uid)) {
+    const xp = state.vocabProg[state.subject]?.exposure?.[paper.id];
+    if (xp) {
+      xp.filled[uid] = (xp.filled[uid] || 0) + 1;
+      xp.updatedAt = Date.now();
+    }
   }
   saveState();
 }
@@ -466,113 +626,43 @@ function countReadingText(data, xp, text) {
 
 function startGroupReadingExam(forceNew, allowSupplement) {
   if (!isVocabSubject()) return;
-  const { data, prog, key, items, threshold, srsRec, title } = readingPool();
+  const { prog, key } = readingPool();
   const ui = state.vocabUI[state.subject];
   ui.mode = 'reading';
   dayDrawerOpen = false;
   if (!prog.papers) prog.papers = {};
   if (!prog.exposure) prog.exposure = {};
-  let paper = prog.papers[key];
-  const canResume = !forceNew && paper && (paper.started || paper.sourceMeta?.direct);
-  const directMode = !!allowSupplement;
 
-  if (!directMode && !canResume && (!items.length || items.length < threshold)) {
-    activeReadingPaper = null;
-    renderCurrentSubject();
-    return;
-  }
+  const hasAi = typeof activeModel !== 'undefined' && !!activeModel;
 
-  let effectiveItems = items;
-  let sourceMeta = null;
-  if (directMode && items.length < Math.max(12, threshold)) {
-    const built = buildInstantReadingPool(data, prog, items, Math.max(12, threshold));
-    effectiveItems = built.items;
-    sourceMeta = {
-      direct: true,
-      todayCount: built.todayCount,
-      historySupCount: built.historySupCount,
-      deckSupCount: built.deckSupCount,
-      srsTarget: threshold,
-      srsBadge: srsRec.badge,
-    };
-  } else if (directMode) {
-    sourceMeta = {
-      direct: true,
-      todayCount: items.length,
-      historySupCount: 0,
-      deckSupCount: 0,
-      srsTarget: threshold,
-      srsBadge: srsRec.badge,
-    };
-  }
-
-  if (!effectiveItems.length && !canResume) {
-    activeReadingPaper = null;
-    renderCurrentSubject();
-    return;
-  }
-
-  const covered = new Set(paper?.covered || []);
-  const fresh = items.filter(x => !covered.has(x.uid));
-  const rebuild = !paper || forceNew || (!paper.started && !paper.sourceMeta?.direct && fresh.length);
-  if (rebuild) {
-    const paperTitle = sourceMeta && (sourceMeta.historySupCount > 0 || sourceMeta.deckSupCount > 0)
-      ? `${title}·智能补齐卷`
-      : title;
-    paper = buildReadingExamPaper(data, { title: paperTitle }, effectiveItems, prog);
-    if (!paper) {
-      activeReadingPaper = null;
-      renderCurrentSubject();
+  if (forceNew) {
+    if (hasAi) {
+      generateFullAiReadingPaper();
       return;
     }
-    paper.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    paper.covered = [];
-    paper.extra = [];
-    paper.sourceMeta = sourceMeta || {
-      direct: false,
-      todayCount: effectiveItems.length,
-      historySupCount: 0,
-      deckSupCount: 0,
-      srsTarget: threshold,
-      srsBadge: srsRec.badge,
-    };
-    prog.papers[key] = paper;
-    const xp = prog.exposure[paper.id] = { seen: {}, filled: {} };
-    const text = [
-      ...paper.secAParagraphs.flat().map(x => x.lead + x.before + ' ' + x.after),
-      ...paper.secCParagraphs.flat().map(x => x.lead + x.sent),
-      ...paper.secCQuestions.map(q => q.stem.replace(/<[^>]+>/g, '')),
-    ].join(' ');
-    countReadingText(data, xp, text);
+    activeReadingPaper = null;
+    saveState();
+    renderCurrentSubject();
+    return;
   }
-  const poolForExtra = rebuild ? effectiveItems : fresh;
-  if (rebuild || fresh.length) {
-    // Compact supplemental questions reference the source deck by uid.
-    // Once started, all previously numbered questions stay in place.
-    const used = new Set([...paper.secAItems, ...paper.secCQuestions].map(q => q.item.uid));
-    const added = poolForExtra.filter(x => !used.has(x.uid));
-    const distractorBase = effectiveItems.length >= 4
-      ? effectiveItems
-      : (items.length >= 4 ? items : data.vocab.slice(0, 24).map(v => ({ ...v, uid: 'v_' + v.r })));
-    for (const item of added) {
-      const choices = [item.uid];
-      const meanings = new Set([item.m]);
-      const offset = Math.floor(Math.random() * Math.max(1, distractorBase.length));
-      for (let i = 0; i < distractorBase.length && choices.length < 4; i++) {
-        const other = distractorBase[(i + offset) % distractorBase.length];
-        if (!meanings.has(other.m)) { meanings.add(other.m); choices.push(other.uid); }
-      }
-      const index = Math.floor(Math.random() * choices.length);
-      [choices[0], choices[index]] = [choices[index], choices[0]];
-      paper.extra.push({ uid: item.uid, choices, qnum: 51 + paper.extra.length });
-    }
-    if (added.length) countReadingText(data, prog.exposure[paper.id], added.map(x => x.w).join(' '));
-    paper.covered.push(...poolForExtra.map(x => x.uid));
-    paper.updatedAt = Date.now();
-    if (added.length && !rebuild) paper.submitted = false;
+
+  // Resume an already-open paper for this subject or today's AI-generated paper if present
+  if (activeReadingPaper && (activeReadingPaper.isShowcase || activeReadingPaper.aiCohesive)) {
+    saveState();
+    renderCurrentSubject();
+    return;
   }
-  activeReadingPaper = paper;
-  activeBlankIdx = 0;
+  const savedAi = prog.papers[key];
+  if (savedAi && savedAi.aiCohesive) {
+    activeReadingPaper = savedAi;
+    activeBlankIdx = 0;
+    saveState();
+    renderCurrentSubject();
+    return;
+  }
+
+  // Otherwise show the centered AI Gate / Showcase entry card (never stitch incoherent offline pseudo-articles)
+  activeReadingPaper = null;
   saveState();
   renderCurrentSubject();
 }
@@ -580,21 +670,34 @@ function startGroupReadingExam(forceNew, allowSupplement) {
 function extraReadingHtml(paper) {
   if (!paper.extra.length) return '';
   const map = getVocabMapByUid(DATA_CACHE[state.subject]);
-  return '<div class="cet-sec-title">Section D &nbsp; 词义加练 · ' + paper.extra.length + ' 题</div>' +
+  return '<div class="cet-sec-title" data-rs-sec-anchor="D">Section D &nbsp; 词义加练 · ' + paper.extra.length + ' 题</div>' +
     paper.extra.map(q => {
       const item = map.get(q.uid);
       if (!item) return '';
-      return `<div class="cet-q-block"><div class="cet-q-stem">${q.qnum}. 选择 <b>${esc(item.w)}</b> 的词义</div>
+      const pickedUid = paper.answersC[q.qnum];
+      const pickedIdx = (q.choices || []).indexOf(pickedUid);
+      const pickedLet = pickedIdx >= 0 ? 'ABCD'[pickedIdx] : '';
+      const isOk = pickedUid === q.uid;
+      const verdictHtml = paper.submitted
+        ? (isOk
+          ? '<span class="cet-q-verdict ok">✓ 答对</span>'
+          : (pickedLet ? `<span class="cet-q-verdict bad">✕ 答错（你选 ${pickedLet}）</span>` : '<span class="cet-q-verdict bad">✕ 未作答</span>'))
+        : '';
+      return `<div class="cet-q-block" data-sec="D" data-qnum="${q.qnum}"><div class="cet-q-stem">${q.qnum}. 选择 <b>${esc(item.w)}</b> 的词义${verdictHtml}</div>
         ${q.choices.map((uid,i) => {
-          const picked = paper.answersC[q.qnum] === uid;
-          const cls = paper.submitted ? uid === q.uid ? 'ok' : picked ? 'bad' : '' : picked ? 'sel' : '';
-          return `<button class="cet-opt ${cls}" onclick="pickExtraReading(${q.qnum},${i})">${'ABCD'[i]}. ${esc(map.get(uid)?.m)}</button>`;
+          const picked = pickedUid === uid;
+          const cls = paper.submitted ? (uid === q.uid ? 'ok graded-hit' : picked ? 'bad graded-hit' : 'graded-hit') : (picked ? 'sel' : '');
+          return `<button class="cet-opt ${cls}" data-sec="D" data-qnum="${q.qnum}" onclick="pickExtraReading(${q.qnum},${i},this)">${'ABCD'[i]}. ${esc(map.get(uid)?.m)}</button>`;
         }).join('')}</div>`;
     }).join('');
 }
 
-function pickExtraReading(num, index) {
-  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+function pickExtraReading(num, index, btnEl) {
+  if (!activeReadingPaper) return;
+  if (activeReadingPaper.submitted) {
+    if (typeof showGradedReadingPopover === 'function') showGradedReadingPopover('D', num, btnEl);
+    return;
+  }
   const q = activeReadingPaper.extra.find(x => x.qnum === num);
   const uid = q.choices[index];
   if (activeReadingPaper.answersC[num] === uid) return;
@@ -604,33 +707,75 @@ function pickExtraReading(num, index) {
 }
 
 
-function selectReadingBlank(idx) {
-  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+function selectReadingBlank(idx, el) {
+  if (!activeReadingPaper) return;
   const b = activeReadingPaper.secAItems[idx];
   if (!b) return;
-  // Tapping an already-filled active blank clears it; otherwise activates it
-  if (activeBlankIdx === idx && activeReadingPaper.answersA[b.qnum]) {
-    delete activeReadingPaper.answersA[b.qnum];
-    saveReadingAnswer();
-    playSfx("flip");
-  } else {
+  if (activeReadingPaper.submitted) {
+    if (typeof showGradedReadingPopover === 'function') showGradedReadingPopover('A', b.qnum, el);
+    return;
+  }
+  // Never clear or cancel an already-active blank on repeat tap — keep it cleanly selected
+  // so users can freely write over it OR tap a new word-bank choice at any time without friction.
+  if (activeBlankIdx !== idx) {
     activeBlankIdx = idx;
     playSfx("flip");
+    renderCurrentSubject();
   }
+}
+
+function pickReadingMatch(qnum, letter, btnEl) {
+  if (!activeReadingPaper) return;
+  if (activeReadingPaper.submitted) {
+    if (typeof showGradedReadingPopover === 'function') showGradedReadingPopover('B', qnum, btnEl);
+    return;
+  }
+  if (!activeReadingPaper.answersB) activeReadingPaper.answersB = {};
+  if (activeReadingPaper.answersB[qnum] === letter) return;
+  activeReadingPaper.answersB[qnum] = letter;
+  saveReadingAnswer();
+  playSfx("flip");
+  haptic(10);
   renderCurrentSubject();
+}
+
+function setReadingTransAnswer(qnum, val) {
+  if (!activeReadingPaper) return;
+  if (!activeReadingPaper.answersTrans) activeReadingPaper.answersTrans = {};
+  activeReadingPaper.answersTrans[qnum] = String(val || '');
+  activeReadingPaper.started = true;
+  activeReadingPaper.updatedAt = Date.now();
+  saveState();
+}
+
+function setReadingWritingAnswer(val) {
+  if (!activeReadingPaper) return;
+  activeReadingPaper.writingAnswer = String(val || '');
+  activeReadingPaper.started = true;
+  activeReadingPaper.updatedAt = Date.now();
+  saveState();
 }
 
 function pickBankWord(letter) {
   if (!activeReadingPaper || activeReadingPaper.submitted) return;
   const items = activeReadingPaper.secAItems;
   if (!items.length) return;
+  // Tapping an already crossed-out (used) option in the word bank cleanly unselects it
+  // and focuses that newly cleared blank so the user can pick another word right away.
+  const usedEntry = Object.entries(activeReadingPaper.answersA || {}).find(([, v]) => v === letter);
+  if (usedEntry) {
+    const clearedQnum = Number(usedEntry[0]);
+    delete activeReadingPaper.answersA[clearedQnum];
+    const clearedIdx = items.findIndex(it => it.qnum === clearedQnum);
+    if (clearedIdx >= 0) activeBlankIdx = clearedIdx;
+    saveReadingAnswer();
+    playSfx("flip");
+    haptic(10);
+    renderCurrentSubject();
+    return;
+  }
   if (activeBlankIdx < 0 || activeBlankIdx >= items.length) activeBlankIdx = 0;
   const target = items[activeBlankIdx];
-  if (activeReadingPaper.answersA[target.qnum] === letter) return;
-  // If this letter was used in another blank, move it cleanly
-  for (const k of Object.keys(activeReadingPaper.answersA)) {
-    if (activeReadingPaper.answersA[k] === letter) delete activeReadingPaper.answersA[k];
-  }
   activeReadingPaper.answersA[target.qnum] = letter;
   saveReadingAnswer(activeReadingPaper.bankWords.find(w => w.letter === letter)?.uid);
   playSfx("flip");
@@ -645,8 +790,12 @@ function pickBankWord(letter) {
   renderCurrentSubject();
 }
 
-function pickReadingChoice(qnum, letter) {
-  if (!activeReadingPaper || activeReadingPaper.submitted) return;
+function pickReadingChoice(qnum, letter, btnEl) {
+  if (!activeReadingPaper) return;
+  if (activeReadingPaper.submitted) {
+    if (typeof showGradedReadingPopover === 'function') showGradedReadingPopover('C', qnum, btnEl);
+    return;
+  }
   if (activeReadingPaper.answersC[qnum] === letter) return;
   const q = activeReadingPaper.secCQuestions.find(q => q.qnum === qnum);
   activeReadingPaper.answersC[qnum] = letter;
@@ -662,18 +811,23 @@ function submitReadingExam() {
   activeReadingPaper.started = true;
   activeReadingPaper.updatedAt = Date.now();
   const prog = state.vocabProg[state.subject];
-  let right = 0, total = activeReadingPaper.secAItems.length + activeReadingPaper.secCQuestions.length + activeReadingPaper.extra.length;
+  const recordWrong = !activeReadingPaper.isShowcase;
+  const secB = activeReadingPaper.secBQuestions || [];
+  let right = 0, total = activeReadingPaper.secAItems.length + secB.length + activeReadingPaper.secCQuestions.length + (activeReadingPaper.extra?.length || 0);
   activeReadingPaper.secAItems.forEach(b => {
     if (activeReadingPaper.answersA[b.qnum] === b.ansLetter) right++;
-    else prog.wrong[b.item.uid] = 1;
+    else if (recordWrong && !isSyntheticReadingUid(b.item?.uid)) prog.wrong[b.item.uid] = 1;
+  });
+  secB.forEach(q => {
+    if ((activeReadingPaper.answersB || {})[q.qnum] === q.ans) right++;
   });
   activeReadingPaper.secCQuestions.forEach(q => {
     if (activeReadingPaper.answersC[q.qnum] === q.ansLetter) right++;
-    else prog.wrong[q.item.uid] = 1;
+    else if (recordWrong && !isSyntheticReadingUid(q.item?.uid)) prog.wrong[q.item.uid] = 1;
   });
-  for (const q of activeReadingPaper.extra) {
+  for (const q of (activeReadingPaper.extra || [])) {
     if (activeReadingPaper.answersC[q.qnum] === q.uid) right++;
-    else prog.wrong[q.uid] = 1;
+    else if (recordWrong && !isSyntheticReadingUid(q.uid)) prog.wrong[q.uid] = 1;
   }
   activeReadingPaper.score = { right, total, pct: total ? Math.round(right * 100 / total) : 0 };
   playSfx(activeReadingPaper.score.pct >= 70 ? "ok" : "mid");
@@ -682,23 +836,653 @@ function submitReadingExam() {
   renderCurrentSubject();
   const sc = document.querySelector(".stage-scroll");
   if (sc) sc.scrollTo({ top: 0, behavior: "smooth" });
+  if (typeof activeModel !== 'undefined' && activeModel && typeof personalModel === 'function') {
+    const hasTrans = Object.values(activeReadingPaper.answersTrans || {}).some(v => String(v || '').trim().length >= 3);
+    const hasWrite = String(activeReadingPaper.writingAnswer || '').trim().length >= 15;
+    if (hasTrans || hasWrite) gradeSubjectiveReadingTasks(activeReadingPaper);
+  }
 }
 
-function copyAiReadingPrompt() {
-  if (!activeReadingPaper) return;
-  const noList = activeReadingPaper.wrongWords.join(", ") || "（暂无）";
-  const midList = activeReadingPaper.fuzzyWords.join(", ") || "（暂无）";
-  const prompt = `请你仿照大学英语六级（CET-6）真题 Part III Reading Comprehension 的出题风格，为我创作一套包含「Section A 选词填空（8空+12词库）」和「Section C 仔细阅读（1篇短文+5道四选一选择题）」的英语阅读巩固卷：\n1. 重点考察以下【不认识单词】（务必放在决定句意与解题的关键理解点，不认识就无法做对题目）：${noList}\n2. 次重点融入以下【模糊单词】：${midList}\n3. 文末附标准答案、中文逐段译文与重点词汇语境精析。`;
-  if (ANDROID_MODE && typeof window.AndroidBridge.copyText === "function") {
-    window.AndroidBridge.copyText(prompt);
-    showKeyToast("已复制 AI 定制阅读指令！", "ok");
+async function gradeSubjectiveReadingTasks(paper) {
+  if (!paper || paper._subjectiveGrading) return;
+  if (typeof activeModel === 'undefined' || !activeModel || typeof personalModel !== 'function') return;
+  paper._subjectiveGrading = true;
+  try {
+    const transItems = (paper.secDTrans || []).map(t => ({
+      qnum: t.qnum, kind: t.kind, en: t.en, ref: t.cn,
+      user: String(paper.answersTrans?.[t.qnum] || '').trim(),
+    })).filter(x => x.user.length >= 2);
+    const writeTask = paper.secEWriting && String(paper.writingAnswer || '').trim().length >= 15
+      ? { prompt: paper.secEWriting.prompt, targetWords: paper.secEWriting.targetWords || [], user: String(paper.writingAnswer).trim() }
+      : null;
+    if (!transItems.length && !writeTask) return;
+    const res = await personalModel(
+      '你是考研/四六级英语阅卷名师。请对用户提交的翻译与写作作答给出简洁精准的评分与点评，返回严格 JSON：{"trans":[{"qnum":51,"score":8,"max":10,"comment":"亮点与扣分点（40字内）"}],"writing":{"score":12,"max":15,"comment":"内容/用词/语法点评（80字内）","improved":"一句高分润色示范"}}。',
+      { translations: transItems, writing: writeTask },
+      activeModel, null, null, { thinking: 'high' }
+    );
+    if (res && typeof res === 'object') {
+      paper.aiSubjectiveFeedback = res;
+      saveState();
+      if (activeReadingPaper && activeReadingPaper.id === paper.id) renderCurrentSubject();
+    }
+  } catch {}
+  finally {
+    paper._subjectiveGrading = false;
+  }
+}
+
+let aiReadingGenerating = false;
+const aiAutoGenAttemptedKeys = new Set();
+
+async function generateFullAiReadingPaper(opts = {}) {
+  const silent = Boolean(opts && opts.silent);
+  if (aiReadingGenerating || !isVocabSubject()) return;
+  if (typeof activeModel === 'undefined' || !activeModel || typeof personalModel !== 'function') {
+    if (!silent) {
+      if (typeof showKeyToast === 'function') showKeyToast('请先绑定个人 AI Key 再生成专属原创阅读卷', 'mid');
+      if (typeof openAISetup === 'function') openAISetup();
+    }
     return;
   }
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(prompt).then(() => showKeyToast("已复制 AI 定制阅读指令！", "ok"));
-  } else {
-    alert(prompt);
+  const targetSid = state.subject;
+  aiReadingGenerating = true;
+  if (!silent && typeof showKeyToast === 'function') {
+    showKeyToast('✨ AI 正在结合你的生词原创全真五维阅读卷（约 15–30 秒）…', '');
   }
+  if (!silent || state.vocabUI[targetSid]?.mode === 'reading') renderCurrentSubject();
+  try {
+    const { data, prog, key, items, threshold, srsRec, title } = readingPool();
+    const payload = buildStructuredAiReadingPayload(data, prog, items, threshold);
+    const wm = getWritingMilestoneStatus(prog);
+    const includeWriting = wm.unlocked;
+
+    const examTrack = String(targetSid || '').includes('en1') ? '考研英语一'
+      : String(targetSid || '').includes('en2') ? '考研英语二'
+      : String(targetSid || '').includes('cet4') ? '大学英语四级'
+      : '大学英语六级';
+
+    const writingSchemaNote = includeWriting
+      ? `5) Section E（阶段实战写作 — 用户已累计完成 ${wm.completedDays} 个学习日，特别解锁！）：围绕本卷主题出 1 道仿真写作题（120-160词要求），指定 5 个来自 chronic_hard_words/fuzzy_words 的建议加分词，提供写作提纲与 1 篇高分参考范文。`
+      : '5) secEWriting 设为 null（尚未到 5 日写作里程碑）。';
+
+    const prompt = `你是${examTrack}顶级命题专家与私人英语教练。系统已从用户本地记忆库精准提取 6 层词汇数据：
+- chronic_hard_words（顽固错词/长期记不住）：必须放在最关键的设题位（选词填空空位、阅读定位核心词、长难句翻译关键词），让用户“看不懂这个词就很难答对这道题”！
+- fuzzy_words（模糊词）：优先编入选词填空、文段匹配同义替换线索与短句翻译。
+- today_studied_words（今日刚学词）与 review_due_words（往期需复习词）：自然融入文章核心论证。
+- mastered_words（已秒懂熟词）：请大量自然地编织在文章非设题正文、背景过渡句里，帮助巩固语感，不要浪费宝贵的设题位。
+- upcoming_preview_words（即将学到的待背词）：按需自然引入 2-4 个作预热；同时完全允许自由使用词表以外的地道学术/报刊词汇，确保文章像真题或《经济学人》一样自然流畅，绝不生硬凑词！
+
+请围绕统一的当代热点/学术主题，一次性创作一整套连贯的仿真试卷：
+1) Section A（选词填空）：2 个自然段的连贯短文，6-8 个自然挖空句（前一半第1段，后一半第2段）+ 4 个同词性干扰词（词库共 10-12 词）。【铁律】secA 数组中每一项必须是【独立完整的一个英文句子】（before 开头大写、after 必须以句号/问号收尾，每句仅挖 1 个空，严禁把同一个句子拆成连续两项或让上一项 after 与下一项 before 出现任何文字重叠！），每句必须带自然准确的中文译文 cn。
+2) Section B（文段信息匹配）：4 段简明连贯的信息短文 [A][B][C][D]（每段带完整中文译文 cn）+ 4 道同义改写信息匹配题（考察长难词/模糊词同义替换，答案均匀分布 A/B/C/D）。
+3) Section C（仔细阅读）：3 个自然段的深度连贯短文（每段拆分为 2-3 个句子对象，每句均带完整准确中文译文 cn，关键句标注 pivot 目标词）+ 4-5 道四选一真题阅读理解（主旨/细节/词义/推理/态度）。
+4) Section D（英译汉精译）：2 道翻译题——第 1 题为高价值核心短句翻译（kind:"short"），第 2 题为真题风格长难句翻译（kind:"long"），均附标准参考译文与 3-4 条踩分点。
+${writingSchemaNote}
+
+请返回严格 JSON（不要 markdown 代码块）：
+{
+  "title": "本卷中文主题标题（12-20字）",
+  "secA": [{"before":"挖空前英文","ans":"文中实际词形","base":"词原型","pos":"词性","mean":"中文释义","after":"挖空后英文","cn":"整句完整地道中文译文"}],
+  "distractors": [{"word":"干扰词","base":"词原型","pos":"词性","mean":"中文释义"}],
+  "secBParas": [{"label":"A","en":"完整英文段落","cn":"完整中文译文","pivot":"核心词"}],
+  "secBQuestions": [{"stmt":"英文信息陈述句","ans":"A","word":"核心词","cn":"陈述句中文译文","hint":"对应哪段及同义替换提示"}],
+  "secCParas": [[{"en":"英文句","cn":"中文译文","pivot":"重点词或空"}]],
+  "secCQuestions": [{"paraNum":1,"word":"关键目标词","pos":"词性","mean":"中文释义","stem":"英文题干","options":["选项A","选项B","选项C","选项D"],"ans":"A","sent":"定位英文原句","cn":"定位原句中文译文"}],
+  "secDTrans": [{"kind":"short","word":"核心词","pos":"词性","mean":"中文释义","en":"英文待译句","cn":"参考译文","keyPoints":["踩分点1","踩分点2"]}],
+  "secEWriting": ${includeWriting ? '{"title":"写作标题","prompt":"英文/中文写作要求（120-160词）","targetWords":["词1","词2","词3","词4","词5"],"outline":["首段破题","主体论证","尾段总结"],"sample":"高分英文参考范文"}' : 'null'}
+}`;
+
+    const rawOut = await personalModel(prompt, {
+      exam_track: examTrack,
+      completed_days: wm.completedDays,
+      include_writing: includeWriting,
+      chronic_hard_words: payload.chronicHard.map(({ w, pos, m }) => ({ w, pos, m })),
+      fuzzy_words: payload.fuzzyWords.map(({ w, pos, m }) => ({ w, pos, m })),
+      today_studied_words: payload.todayWords.map(({ w, pos, m }) => ({ w, pos, m })),
+      review_due_words: payload.reviewDue.map(({ w, pos, m }) => ({ w, pos, m })),
+      mastered_words: payload.masteredWords.map(({ w }) => w),
+      upcoming_preview_words: payload.upcomingWords.map(({ w, pos, m }) => ({ w, pos, m })),
+    }, activeModel, null, null, { thinking: 'high' });
+
+    const out = (rawOut && !Array.isArray(rawOut.secA) && (rawOut.paper || rawOut.exam || rawOut.data))
+      ? (rawOut.paper || rawOut.exam || rawOut.data)
+      : rawOut;
+    if (!out || !Array.isArray(out.secA) || out.secA.length < 4 || !Array.isArray(out.secCParas) || !out.secCParas.length || !Array.isArray(out.secCQuestions) || !out.secCQuestions.length) {
+      throw new Error('AI 返回试卷结构不完整，请重试');
+    }
+
+    const byWord = new Map((data?.vocab || []).map(v => [String(v.w || '').toLowerCase(), { ...v, uid: v.uid || ('v_' + v.r) }]));
+    const isMastered = (uid) => Boolean(prog.mastered?.[uid] || prog.done?.[uid] || prog.srs?.[uid]?.firstDay);
+    const tierOf = (it) => prog.wrong?.[it.uid] ? 'no' : (prog.fuzzy?.[it.uid] ? 'mid' : (isMastered(it.uid) ? 'ok' : 'fresh'));
+    const resolveItem = (w, pos, m, idx) => {
+      const hit = byWord.get(String(w || '').toLowerCase());
+      if (hit) return hit;
+      return { w: String(w || 'word'), p: String(pos || ''), pos: String(pos || ''), m: String(m || '核心语境词'), uid: 'ai_' + idx };
+    };
+
+    const LETTERS = 'ABCDEFGHIJKLMNO';
+    const rawBank = [];
+    const seenBank = new Set();
+    const secARaw = out.secA.slice(0, 8);
+    secARaw.forEach((s, idx) => {
+      const ansWord = String(s.ans || s.base || '').trim();
+      const baseWord = String(s.base || ansWord).trim();
+      const item = resolveItem(baseWord, s.pos, s.mean, 'a' + idx);
+      if (ansWord && !seenBank.has(ansWord.toLowerCase())) {
+        seenBank.add(ansWord.toLowerCase());
+        rawBank.push({ word: ansWord, base: item.w, pos: s.pos || formatPos(item), mean: s.mean || item.m, uid: item.uid });
+      }
+    });
+    for (const d of (Array.isArray(out.distractors) ? out.distractors : [])) {
+      if (rawBank.length >= 12) break;
+      const w = String(d?.word || d?.base || '').trim();
+      if (!w || seenBank.has(w.toLowerCase())) continue;
+      seenBank.add(w.toLowerCase());
+      const item = resolveItem(d.base || w, d.pos, d.mean, 'd' + rawBank.length);
+      rawBank.push({ word: w, base: item.w, pos: d.pos || formatPos(item), mean: d.mean || item.m, uid: item.uid });
+    }
+    for (let i = rawBank.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rawBank[i], rawBank[j]] = [rawBank[j], rawBank[i]];
+    }
+    rawBank.forEach((bw, idx) => { bw.letter = LETTERS[idx]; });
+
+    const sentenceMap = [];
+    const secAItems = [];
+    const secAParagraphs = [[], []];
+    const halfA = Math.ceil(secARaw.length / 2);
+    // Guard against LLM returning overlapping boundary text between adjacent secA items
+    const stripBoundaryOverlap = (prevAfter, curBefore) => {
+      const pa = String(prevAfter || '').trimEnd();
+      let cb = String(curBefore || '').trimStart();
+      if (!pa || !cb) return cb;
+      const paLow = pa.toLowerCase(), cbLow = cb.toLowerCase();
+      const maxLen = Math.min(paLow.length, cbLow.length);
+      for (let len = maxLen; len >= 4; len--) {
+        if (paLow.slice(paLow.length - len) === cbLow.slice(0, len)) {
+          // Ensure we cut on a clean word/punctuation boundary
+          const beforeOk = (paLow.length === len) || /[\s,;:.!?—-]/.test(paLow[paLow.length - len - 1]);
+          const afterOk = (cbLow.length === len) || /[\s,;:.!?—-]/.test(cbLow[len]);
+          if (beforeOk && afterOk) {
+            cb = cb.slice(len).replace(/^[\s,;:]+/, '');
+            break;
+          }
+        }
+      }
+      return cb;
+    };
+    secARaw.forEach((s, idx) => {
+      const qnum = 26 + idx;
+      const ansWord = String(s.ans || s.base || '').trim();
+      const item = resolveItem(s.base || ansWord, s.pos, s.mean, 'a' + idx);
+      const bw = rawBank.find(x => x.word.toLowerCase() === ansWord.toLowerCase());
+      const sameParaPrev = (idx > 0 && idx !== halfA) ? secAItems[idx - 1] : null;
+      let before = String(s.before || '');
+      if (sameParaPrev) before = stripBoundaryOverlap(sameParaPrev.after, before);
+      if (before && !/\s$/.test(before) && !/[—\-("“]$/.test(before)) before += ' ';
+      let after = String(s.after || '');
+      if (after && !/^[\s,.;:!?)'"”’—\-]/.test(after)) after = ' ' + after;
+      const fullSent = `${before}${ansWord}${after}`;
+      secAItems.push({
+        qnum,
+        item,
+        tier: tierOf(item),
+        sentence: fullSent,
+        cn: String(s.cn || ''),
+        matchedForm: ansWord,
+        before,
+        after,
+        ansLetter: bw ? bw.letter : 'A',
+      });
+      secAParagraphs[idx < halfA ? 0 : 1].push({ idx, qnum, lead: '', before, after });
+      if (s.cn) {
+        sentenceMap.push({ en: fullSent, enBlanked: `${before}______ (${qnum})${after}`, cn: String(s.cn), isBlank: true, qnum, blankMeaning: s.mean || item.m, order: idx });
+      }
+    });
+
+    const secBParas = (Array.isArray(out.secBParas) ? out.secBParas : []).slice(0, 6).map((p, pi) => {
+      const label = String(p.label || 'ABCDEF'[pi] || String(pi + 1)).trim().toUpperCase()[0] || 'A';
+      const en = String(p.en || p.text || '').trim();
+      const cn = String(p.cn || '').trim();
+      if (en && cn) sentenceMap.push({ en, cn, isBlank: false, qnum: 36 + pi, order: 50 + pi });
+      return { label, en, cn, pivot: String(p.pivot || '').trim() };
+    }).filter(x => x.en);
+
+    const secBQuestions = (Array.isArray(out.secBQuestions) ? out.secBQuestions : []).slice(0, 5).map((q, idx) => ({
+      qnum: 36 + idx,
+      stmt: String(q.stmt || q.statement || '').trim(),
+      ans: String(q.ans || q.answer || 'A').trim().toUpperCase()[0] || 'A',
+      word: String(q.word || '').trim(),
+      cn: String(q.cn || '').trim(),
+      hint: String(q.hint || '').trim(),
+    })).filter(x => x.stmt);
+
+    const secCParagraphs = out.secCParas.slice(0, 4).map((para, pi) => {
+      const arr = Array.isArray(para) ? para : (para?.text ? [{ en: para.text, cn: para.cn || '', pivot: para.pivot || '' }] : []);
+      return arr.map((seg, si) => {
+        const en = String(seg.en || seg.text || '').trim();
+        const cn = String(seg.cn || '').trim();
+        if (en && cn) {
+          sentenceMap.push({ en, cn, isBlank: false, qnum: 46 + pi, order: 100 + pi * 10 + si });
+        }
+        return { lead: '', sent: en, word: String(seg.pivot || '').trim(), qnum: 46 + pi };
+      }).filter(x => x.sent);
+    }).filter(p => p.length);
+
+    const secCQuestions = out.secCQuestions.slice(0, 5).map((q, idx) => {
+      const qnum = 46 + idx;
+      const item = resolveItem(q.word || q.pivot, q.pos, q.mean, 'c' + idx);
+      const ans = String(q.ans || q.answer || 'A').trim().toUpperCase()[0] || 'A';
+      const opts = (q.options || []).slice(0, 4).map((txt, oi) => {
+        const lt = 'ABCD'[oi];
+        return { letter: lt, text: String(txt || '').replace(/^[A-D][\.\)\s]+/, ''), ok: lt === ans, uid: item.uid };
+      });
+      return {
+        qnum,
+        paraNum: Number(q.paraNum) || 1,
+        item,
+        tier: tierOf(item),
+        stem: `${qnum}. ${String(q.stem || '').replace(/^\d+[\.\s]+/, '')}`,
+        options: opts,
+        ansLetter: ans,
+        sent: String(q.sent || ''),
+        cn: String(q.cn || ''),
+      };
+    });
+
+    const secDTrans = (Array.isArray(out.secDTrans) ? out.secDTrans : []).slice(0, 3).map((t, idx) => ({
+      qnum: 51 + idx,
+      kind: t.kind === 'long' || idx === 1 ? 'long' : 'short',
+      word: String(t.word || '').trim(),
+      pos: String(t.pos || '').trim(),
+      mean: String(t.mean || '').trim(),
+      en: String(t.en || '').trim(),
+      cn: String(t.cn || '').trim(),
+      keyPoints: Array.isArray(t.keyPoints) ? t.keyPoints.map(String) : [],
+    })).filter(x => x.en);
+
+    const secEWriting = (includeWriting && out.secEWriting && out.secEWriting.prompt) ? {
+      title: String(out.secEWriting.title || '阶段实战写作').trim(),
+      prompt: String(out.secEWriting.prompt || '').trim(),
+      targetWords: Array.isArray(out.secEWriting.targetWords) ? out.secEWriting.targetWords.map(String) : [],
+      outline: Array.isArray(out.secEWriting.outline) ? out.secEWriting.outline.map(String) : [],
+      sample: String(out.secEWriting.sample || '').trim(),
+      milestoneDays: wm.completedDays,
+    } : null;
+
+    if (secEWriting) prog.lastWritingMilestone = wm.milestone;
+
+    const testedAll = [...secAItems.map(x => x.tier), ...secCQuestions.map(x => x.tier)];
+    const paper = {
+      id: 'ai_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      aiCohesive: true,
+      isShowcase: false,
+      aiTitle: String(out.title || '').trim(),
+      subjectName: data.name,
+      tabTitle: `${title} · AI 原创真题卷`,
+      secAItems,
+      secAParagraphs,
+      bankWords: rawBank,
+      secBParas,
+      secBQuestions,
+      secCParagraphs,
+      secCQuestions,
+      secDTrans,
+      secEWriting,
+      sentenceMap,
+      extra: [],
+      stats: {
+        no: testedAll.filter(t => t === 'no').length,
+        mid: testedAll.filter(t => t === 'mid').length,
+        ok: testedAll.filter(t => t === 'ok').length,
+        fresh: testedAll.filter(t => t === 'fresh').length,
+      },
+      wrongWords: [],
+      fuzzyWords: [],
+      answersA: {},
+      answersB: {},
+      answersC: {},
+      answersTrans: {},
+      writingAnswer: '',
+      submitted: false,
+      started: false,
+      covered: [...payload.chronicHard, ...payload.fuzzyWords, ...payload.todayWords].map(x => x.uid),
+      generatedAtCount: payload.todayCount,
+      targetThreshold: threshold,
+      reachedThreshold: payload.todayCount >= threshold,
+      updatedAt: Date.now(),
+      sourceMeta: {
+        direct: true,
+        todayCount: payload.todayCount,
+        historySupCount: payload.reviewDue.length,
+        deckSupCount: payload.upcomingWords.length,
+        srsTarget: threshold,
+        srsBadge: srsRec.badge,
+      },
+    };
+
+    if (!prog.papers) prog.papers = {};
+    if (!prog.exposure) prog.exposure = {};
+    prog.papers[key] = paper;
+    const xp = prog.exposure[paper.id] = { seen: {}, filled: {} };
+    const text = [
+      ...paper.secAParagraphs.flat().map(x => x.before + ' ' + x.after),
+      ...paper.secBParas.map(x => x.en),
+      ...paper.secCParagraphs.flat().map(x => x.sent),
+      ...paper.secCQuestions.map(q => q.stem.replace(/<[^>]+>/g, '')),
+    ].join(' ');
+    countReadingText(data, xp, text);
+
+    saveState();
+    if (!silent || (state.subject === targetSid && state.vocabUI[targetSid]?.mode === 'reading')) {
+      state.vocabUI[targetSid].mode = 'reading';
+      activeReadingPaper = paper;
+      activeBlankIdx = 0;
+      if (typeof showKeyToast === 'function') showKeyToast('✨ AI 原创连贯阅读卷已就绪！', 'ok');
+    } else if (typeof showKeyToast === 'function') {
+      showKeyToast('✨ 今日 AI 专属阅读卷已在后台备好，切到「阅读卷」直接开刷！', 'ok');
+    }
+  } catch (e) {
+    if (!silent && typeof showKeyToast === 'function') {
+      showKeyToast('AI 出卷失败：' + (e?.message || '请稍后再试'), 'no');
+    }
+  } finally {
+    aiReadingGenerating = false;
+    if (!silent || state.vocabUI[targetSid]?.mode === 'reading') renderCurrentSubject();
+  }
+}
+const generateAiCohesiveReadingPaper = generateFullAiReadingPaper;
+
+function rebuildPaperSentenceMap(paper) {
+  const map = [];
+  (paper.secAItems || []).forEach((b, idx) => {
+    if (b.sentence && b.cn) {
+      map.push({
+        en: b.sentence,
+        enBlanked: `${b.before || ''}______ (${b.qnum})${b.after || ''}`.trim(),
+        cn: b.cn,
+        isBlank: true,
+        qnum: b.qnum,
+        blankMeaning: b.item?.m || '',
+        order: idx,
+      });
+    }
+  });
+  (paper.secBParas || []).forEach((p, pi) => {
+    if (p.en && p.cn) {
+      map.push({ en: p.en, cn: p.cn, isBlank: false, qnum: 36 + pi, order: 50 + pi });
+    }
+  });
+  // Preserve Section C sentence translations from existing sentenceMap when secC wasn't replaced
+  const existingSecC = (paper.sentenceMap || []).filter(s => !s.isBlank && (s.order ?? 0) >= 100);
+  if (existingSecC.length) {
+    map.push(...existingSecC);
+  }
+  paper.sentenceMap = map;
+}
+
+function getPaperUpgradePlan(paper, wm) {
+  const answeredA = Object.keys(paper.answersA || {}).filter(k => paper.answersA[k]);
+  const answeredB = Object.keys(paper.answersB || {}).filter(k => paper.answersB[k]);
+  const answeredC = Object.keys(paper.answersC || {}).filter(k => paper.answersC[k]);
+  const answeredT = Object.keys(paper.answersTrans || {}).filter(k => String(paper.answersTrans[k] || '').trim().length > 0).map(Number);
+  const answeredE = String(paper.writingAnswer || '').trim().length > 0;
+  const openTransQnums = (paper.secDTrans || []).filter(t => !answeredT.includes(t.qnum)).map(t => t.qnum);
+  return {
+    upgradeA: answeredA.length === 0,
+    upgradeB: answeredB.length === 0,
+    upgradeC: answeredC.length === 0,
+    upgradeT: openTransQnums.length > 0 || !(paper.secDTrans && paper.secDTrans.length),
+    openTransQnums,
+    upgradeE: Boolean(wm?.unlocked && !answeredE),
+    frozenCount: answeredA.length + answeredB.length + answeredC.length + answeredT.length + (answeredE ? 1 : 0),
+  };
+}
+
+async function upgradeAiReadingPaperPreservingAnswered(paper, opts = {}) {
+  const silent = Boolean(opts && opts.silent);
+  if (aiReadingGenerating || !paper || paper.submitted || !paper.aiCohesive || !isVocabSubject()) return;
+  if (typeof activeModel === 'undefined' || !activeModel || typeof personalModel !== 'function') return;
+
+  const targetSid = state.subject;
+  const { data, prog, items, threshold } = readingPool();
+  const wm = getWritingMilestoneStatus(prog);
+  const plan = getPaperUpgradePlan(paper, wm);
+
+  // If the user hasn't answered ANYTHING at all, simply regenerate a clean full paper for the new threshold!
+  if (plan.frozenCount === 0) {
+    return generateFullAiReadingPaper({ silent });
+  }
+  if (!plan.upgradeA && !plan.upgradeB && !plan.upgradeC && !plan.upgradeT && !plan.upgradeE) {
+    paper.reachedThreshold = true;
+    paper.updatedAtCount = items.length;
+    saveState();
+    return;
+  }
+
+  aiReadingGenerating = true;
+  try {
+    const payload = buildStructuredAiReadingPayload(data, prog, items, threshold);
+    const prevCovered = new Set(paper.covered || []);
+    const newlyAdded = [...payload.chronicHard, ...payload.fuzzyWords, ...payload.todayWords]
+      .filter(w => !prevCovered.has(w.uid));
+
+    const examTrack = String(targetSid || '').includes('en1') ? '考研英语一'
+      : String(targetSid || '').includes('en2') ? '考研英语二'
+      : String(targetSid || '').includes('cet4') ? '大学英语四级'
+      : '大学英语六级';
+
+    const requestedParts = [];
+    if (plan.upgradeA) requestedParts.push('"secA": [...6-8道选词填空...], "distractors": [...4个干扰词...]');
+    if (plan.upgradeB) requestedParts.push('"secBParas": [...4段[A]-[D]含en/cn/pivot...], "secBQuestions": [...4道匹配题...]');
+    if (plan.upgradeC) requestedParts.push('"secCParas": [...3段句子数组含en/cn/pivot...], "secCQuestions": [...4-5道仔细阅读四选一...]');
+    if (plan.upgradeT) requestedParts.push(`"secDTrans": [...${Math.max(1, plan.openTransQnums.length || 2)}道短句/长难句翻译含kind/word/pos/mean/en/cn/keyPoints...]`);
+    if (plan.upgradeE) requestedParts.push('"secEWriting": {"title":"...","prompt":"...","targetWords":[...],"outline":[...],"sample":"..."}');
+
+    const prompt = `你是${examTrack}命题专家。用户之前提前点开了今日阅读卷并已作答了部分题目（已作答部分将被系统原样冻结不动），随后用户继续刷词并达到了今日记忆曲线阈值（${items.length} 词）。
+请**仅为你被要求更新的未作答大题**生成全新高质量连贯真题，并优先把 newly_studied_after_start（用户后续新刷到的错词/模糊词/新词）以及 chronic_hard_words / fuzzy_words 放到最关键的设题位置，正文流畅使用 mastered_words 与地道学术表达。
+严格只返回以下需要更新字段的 JSON（不要 markdown 代码块）：
+{ ${requestedParts.join(', ')} }`;
+
+    const out = await personalModel(prompt, {
+      exam_track: examTrack,
+      paper_theme: paper.aiTitle || '',
+      newly_studied_after_start: newlyAdded.slice(0, 16).map(({ w, pos, m }) => ({ w, pos, m })),
+      chronic_hard_words: payload.chronicHard.map(({ w, pos, m }) => ({ w, pos, m })),
+      fuzzy_words: payload.fuzzyWords.map(({ w, pos, m }) => ({ w, pos, m })),
+      mastered_words: payload.masteredWords.map(({ w }) => w),
+    }, activeModel, null, null, { thinking: 'high' });
+
+    if (!out || typeof out !== 'object') return;
+
+    const byWord = new Map((data?.vocab || []).map(v => [String(v.w || '').toLowerCase(), { ...v, uid: v.uid || ('v_' + v.r) }]));
+    const isMastered = (uid) => Boolean(prog.mastered?.[uid] || prog.done?.[uid] || prog.srs?.[uid]?.firstDay);
+    const tierOf = (it) => prog.wrong?.[it.uid] ? 'no' : (prog.fuzzy?.[it.uid] ? 'mid' : (isMastered(it.uid) ? 'ok' : 'fresh'));
+    const resolveItem = (w, pos, m, idx) => {
+      const hit = byWord.get(String(w || '').toLowerCase());
+      if (hit) return hit;
+      return { w: String(w || 'word'), p: String(pos || ''), pos: String(pos || ''), m: String(m || '核心语境词'), uid: 'ai_' + idx };
+    };
+
+    if (plan.upgradeA && Array.isArray(out.secA) && out.secA.length >= 4) {
+      const LETTERS = 'ABCDEFGHIJKLMNO';
+      const rawBank = [];
+      const seenBank = new Set();
+      const secARaw = out.secA.slice(0, 8);
+      secARaw.forEach((s, idx) => {
+        const ansWord = String(s.ans || s.base || '').trim();
+        const item = resolveItem(s.base || ansWord, s.pos, s.mean, 'ua' + idx);
+        if (ansWord && !seenBank.has(ansWord.toLowerCase())) {
+          seenBank.add(ansWord.toLowerCase());
+          rawBank.push({ word: ansWord, base: item.w, pos: s.pos || formatPos(item), mean: s.mean || item.m, uid: item.uid });
+        }
+      });
+      for (const d of (Array.isArray(out.distractors) ? out.distractors : [])) {
+        if (rawBank.length >= 12) break;
+        const w = String(d?.word || d?.base || '').trim();
+        if (!w || seenBank.has(w.toLowerCase())) continue;
+        seenBank.add(w.toLowerCase());
+        const item = resolveItem(d.base || w, d.pos, d.mean, 'ud' + rawBank.length);
+        rawBank.push({ word: w, base: item.w, pos: d.pos || formatPos(item), mean: d.mean || item.m, uid: item.uid });
+      }
+      for (let i = rawBank.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rawBank[i], rawBank[j]] = [rawBank[j], rawBank[i]];
+      }
+      rawBank.forEach((bw, idx) => { bw.letter = LETTERS[idx]; });
+      const secAItems = [];
+      const secAParagraphs = [[], []];
+      const halfA = Math.ceil(secARaw.length / 2);
+      secARaw.forEach((s, idx) => {
+        const qnum = 26 + idx;
+        const ansWord = String(s.ans || s.base || '').trim();
+        const item = resolveItem(s.base || ansWord, s.pos, s.mean, 'ua' + idx);
+        const bw = rawBank.find(x => x.word.toLowerCase() === ansWord.toLowerCase());
+        const before = String(s.before || '');
+        const after = String(s.after || '');
+        secAItems.push({
+          qnum, item, tier: tierOf(item),
+          sentence: `${before}${ansWord}${after}`, cn: String(s.cn || ''),
+          matchedForm: ansWord, before, after, ansLetter: bw ? bw.letter : 'A',
+        });
+        secAParagraphs[idx < halfA ? 0 : 1].push({ idx, qnum, lead: '', before, after });
+      });
+      paper.secAItems = secAItems;
+      paper.secAParagraphs = secAParagraphs;
+      paper.bankWords = rawBank;
+    }
+
+    if (plan.upgradeB && Array.isArray(out.secBParas) && out.secBParas.length && Array.isArray(out.secBQuestions) && out.secBQuestions.length) {
+      paper.secBParas = out.secBParas.slice(0, 6).map((p, pi) => ({
+        label: String(p.label || 'ABCDEF'[pi] || String(pi + 1)).trim().toUpperCase()[0] || 'A',
+        en: String(p.en || p.text || '').trim(),
+        cn: String(p.cn || '').trim(),
+        pivot: String(p.pivot || '').trim(),
+      })).filter(x => x.en);
+      paper.secBQuestions = out.secBQuestions.slice(0, 5).map((q, idx) => ({
+        qnum: 36 + idx,
+        stmt: String(q.stmt || q.statement || '').trim(),
+        ans: String(q.ans || q.answer || 'A').trim().toUpperCase()[0] || 'A',
+        word: String(q.word || '').trim(),
+        cn: String(q.cn || '').trim(),
+        hint: String(q.hint || '').trim(),
+      })).filter(x => x.stmt);
+    }
+
+    let newSecCMap = null;
+    if (plan.upgradeC && Array.isArray(out.secCParas) && out.secCParas.length && Array.isArray(out.secCQuestions) && out.secCQuestions.length) {
+      newSecCMap = [];
+      paper.secCParagraphs = out.secCParas.slice(0, 4).map((para, pi) => {
+        const arr = Array.isArray(para) ? para : (para?.text ? [{ en: para.text, cn: para.cn || '', pivot: para.pivot || '' }] : []);
+        return arr.map((seg, si) => {
+          const en = String(seg.en || seg.text || '').trim();
+          const cn = String(seg.cn || '').trim();
+          if (en && cn) newSecCMap.push({ en, cn, isBlank: false, qnum: 46 + pi, order: 100 + pi * 10 + si });
+          return { lead: '', sent: en, word: String(seg.pivot || '').trim(), qnum: 46 + pi };
+        }).filter(x => x.sent);
+      }).filter(p => p.length);
+      paper.secCQuestions = out.secCQuestions.slice(0, 5).map((q, idx) => {
+        const qnum = 46 + idx;
+        const item = resolveItem(q.word || q.pivot, q.pos, q.mean, 'uc' + idx);
+        const ans = String(q.ans || q.answer || 'A').trim().toUpperCase()[0] || 'A';
+        const opts = (q.options || []).slice(0, 4).map((txt, oi) => {
+          const lt = 'ABCD'[oi];
+          return { letter: lt, text: String(txt || '').replace(/^[A-D][\.\)\s]+/, ''), ok: lt === ans, uid: item.uid };
+        });
+        return {
+          qnum, paraNum: Number(q.paraNum) || 1, item, tier: tierOf(item),
+          stem: `${qnum}. ${String(q.stem || '').replace(/^\d+[\.\s]+/, '')}`,
+          options: opts, ansLetter: ans, sent: String(q.sent || ''), cn: String(q.cn || ''),
+        };
+      });
+    }
+
+    if (plan.upgradeT && Array.isArray(out.secDTrans) && out.secDTrans.length) {
+      const existing = Array.isArray(paper.secDTrans) ? paper.secDTrans.slice() : [];
+      if (!existing.length) {
+        paper.secDTrans = out.secDTrans.slice(0, 2).map((t, idx) => ({
+          qnum: 51 + idx, kind: t.kind === 'long' || idx === 1 ? 'long' : 'short',
+          word: String(t.word || ''), pos: String(t.pos || ''), mean: String(t.mean || ''),
+          en: String(t.en || '').trim(), cn: String(t.cn || '').trim(),
+          keyPoints: Array.isArray(t.keyPoints) ? t.keyPoints.map(String) : [],
+        })).filter(x => x.en);
+      } else {
+        let repIdx = 0;
+        paper.secDTrans = existing.map(oldT => {
+          if (!plan.openTransQnums.includes(oldT.qnum) || !out.secDTrans[repIdx]) return oldT;
+          const nt = out.secDTrans[repIdx++];
+          return {
+            qnum: oldT.qnum, kind: oldT.kind,
+            word: String(nt.word || ''), pos: String(nt.pos || ''), mean: String(nt.mean || ''),
+            en: String(nt.en || '').trim() || oldT.en, cn: String(nt.cn || '').trim() || oldT.cn,
+            keyPoints: Array.isArray(nt.keyPoints) ? nt.keyPoints.map(String) : oldT.keyPoints,
+          };
+        });
+      }
+    }
+
+    if (plan.upgradeE && out.secEWriting && out.secEWriting.prompt) {
+      paper.secEWriting = {
+        title: String(out.secEWriting.title || '阶段实战写作').trim(),
+        prompt: String(out.secEWriting.prompt || '').trim(),
+        targetWords: Array.isArray(out.secEWriting.targetWords) ? out.secEWriting.targetWords.map(String) : [],
+        outline: Array.isArray(out.secEWriting.outline) ? out.secEWriting.outline.map(String) : [],
+        sample: String(out.secEWriting.sample || '').trim(),
+        milestoneDays: wm.completedDays,
+      };
+      prog.lastWritingMilestone = wm.milestone;
+    }
+
+    rebuildPaperSentenceMap(paper);
+    if (newSecCMap) {
+      paper.sentenceMap = paper.sentenceMap.filter(s => (s.order ?? 0) < 100).concat(newSecCMap);
+    }
+
+    const prevCnt = Number(paper.generatedAtCount || 0);
+    paper.reachedThreshold = true;
+    paper.updatedAtCount = items.length;
+    paper.upgradedNotice = `已融入后续新刷词汇（${prevCnt} → ${items.length} 词），未作答题目已更新，已答题目完好保留`;
+    paper.covered = [...new Set([...(paper.covered || []), ...newlyAdded.map(x => x.uid)])];
+    paper.updatedAt = Date.now();
+    saveState();
+
+    if (typeof showKeyToast === 'function') {
+      showKeyToast(`✨ 已达今日记忆阈值（${items.length} 词）！后台已更新未作答题目，你已选的答案完好保留`, 'ok');
+    }
+    if (state.subject === targetSid && state.vocabUI[targetSid]?.mode === 'reading' && activeReadingPaper?.id === paper.id) {
+      renderCurrentSubject();
+    }
+  } catch (e) {
+    if (!silent && typeof showKeyToast === 'function') {
+      showKeyToast('增量更新阅读卷失败：' + (e?.message || '已保留原试卷'), 'mid');
+    }
+  } finally {
+    aiReadingGenerating = false;
+  }
+}
+
+function maybeAutoGenerateDailyReadingPaper() {
+  if (aiReadingGenerating || !isVocabSubject()) return;
+  if (typeof activeModel === 'undefined' || !activeModel || typeof personalModel !== 'function') return;
+  const { prog, key, items, threshold } = readingPool();
+  if (!prog || items.length < threshold) return;
+  const existing = prog.papers?.[key];
+  if (existing && existing.aiCohesive) {
+    // If user generated today's paper BEFORE reaching threshold (e.g. 30/60) and now reached threshold (60/60),
+    // silently upgrade ONLY unanswered sections while freezing every answered question intact!
+    if (!existing.submitted && !existing.reachedThreshold) {
+      const upKey = `${state.subject}|${key}|upgrade`;
+      if (aiAutoGenAttemptedKeys.has(upKey)) return;
+      aiAutoGenAttemptedKeys.add(upKey);
+      setTimeout(() => upgradeAiReadingPaperPreservingAnswered(existing, { silent: true }), 450);
+    }
+    return;
+  }
+  const guardKey = `${state.subject}|${key}`;
+  if (aiAutoGenAttemptedKeys.has(guardKey)) return;
+  aiAutoGenAttemptedKeys.add(guardKey);
+  setTimeout(() => generateFullAiReadingPaper({ silent: true }), 450);
 }
 
 function renderReadingExamHtml(paper) {
@@ -707,15 +1491,22 @@ function renderReadingExamHtml(paper) {
   }
   const usedLetters = new Set(Object.values(paper.answersA));
   const sub = paper.submitted;
+  const hasAi = typeof activeModel !== 'undefined' && !!activeModel;
+  const isShowcase = Boolean(paper.isShowcase);
 
   const scoreHtml = sub ? `
     <div class="cet-score-banner">
       <div class="cet-score-big">${paper.score.right} / ${paper.score.total}（${paper.score.pct}%）</div>
       <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px">
-        本卷做错的词汇已自动加入「错词本」以便回炉强化！
+        ${isShowcase
+          ? '体验卷成绩不会改动你的词库错词本；<b>点击任意红/绿空位或选项即可弹出该题详解</b>，也可点顶部「对答案」在侧栏对照！'
+          : '绿色为答对、红色为答错，错词已自动加入「错词本」；<b>点击任意红/绿空位或选项即可弹出该题详解</b>，也可点顶部「对答案」在侧栏对照！'}
       </div>
-      <button class="primary-btn" onclick="startGroupReadingExam(true, true)">再出一套新阅读卷</button>
-      <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷卡</button>
+      ${isShowcase
+        ? `<button class="primary-btn" onclick="${hasAi ? 'generateFullAiReadingPaper()' : 'openAISetup()'}">${hasAi ? '✨ 让 AI 现写今日专属原创卷' : '🔑 绑定 AI 解锁每日原创卷'}</button>
+           <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="openShowcaseReadingPaper(true)">↺ 重做本体验卷</button>`
+        : `<button class="primary-btn" onclick="generateFullAiReadingPaper()">✨ AI 再出一套新阅读卷</button>
+           <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷卡</button>`}
     </div>` : "";
 
   const secAParaHtml = paper.secAParagraphs.map(para => {
@@ -727,7 +1518,7 @@ function renderReadingExamHtml(paper) {
       let label = `___${b.qnum}___`;
       if (sub) {
         const isOk = picked === b.ansLetter;
-        cls += isOk ? " ok" : " bad";
+        cls += isOk ? " ok graded-hit" : " bad graded-hit";
         label = isOk ? `${b.qnum}. ${b.ansLetter}) ${b.matchedForm}` : `${b.qnum}. ${picked || "空"} → ${b.ansLetter}) ${b.matchedForm}`;
       } else if (picked) {
         const bw = paper.bankWords.find(x => x.letter === picked);
@@ -736,33 +1527,28 @@ function renderReadingExamHtml(paper) {
       } else if (activeBlankIdx === seg.idx) {
         cls += " active";
       }
-      return `${esc(seg.lead)}${esc(seg.before)}<span class="${cls}" onclick="selectReadingBlank(${seg.idx})">${esc(label)}</span>${esc(seg.after)}`;
+      return `${esc(seg.lead)}${esc(seg.before)}<span class="${cls}" data-sec="A" data-qnum="${b.qnum}" onclick="selectReadingBlank(${seg.idx}, this)">${esc(label)}</span>${esc(seg.after)}`;
     }).join(" ");
     return `<p>${body}</p>`;
   }).join("");
 
   const bankHtml = `
     <div class="cet-bank">
-      ${paper.bankWords.map(bw => `
-        <div class="cet-bank-item ${!sub && usedLetters.has(bw.letter) ? 'used' : ''}" onclick="pickBankWord('${bw.letter}')">
+      ${paper.bankWords.map(bw => {
+        const isUsed = !sub && usedLetters.has(bw.letter);
+        return `
+        <div class="cet-bank-item ${isUsed ? 'used' : ''}" title="${isUsed ? '再次点击可取消选中该词' : '点击填入当前高亮空'}" onclick="pickBankWord('${bw.letter}')">
           <b>${bw.letter})</b>${esc(bw.word)}
-        </div>`).join("")}
-    </div>`;
-
-  const secAExpHtml = sub ? `
-    <div class="cet-exp" style="margin-bottom:14px">
-      <b>Section A 逐空词义精析：</b><br>
-      ${paper.secAItems.map(b => {
-        const ok = paper.answersA[b.qnum] === b.ansLetter;
-        const tTag = b.tier === "no" ? "【不认识重点】" : (b.tier === "mid" ? "【模糊巩固】" : "【已掌握】");
-        return `<div style="margin-top:5px"><b>${b.qnum}. ${b.ansLetter}) ${esc(b.matchedForm)}</b> ${ok ? "✅" : "❌"} <span style="color:var(--primary)">${tTag}</span> ${esc(formatPos(b.item))} ${esc(b.item.m)}<br><span style="color:var(--muted)">译：${esc(b.cn)}</span></div>`;
+        </div>`;
       }).join("")}
-    </div>` : "";
+    </div>`;
 
   const secCParaHtml = paper.secCParagraphs.map((para, pi) => {
     if (!para || !para.length) return "";
     const text = para.map(seg => {
-      const hi = highlightWordInEx(seg.sent, seg.word).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>');
+      const hi = seg.word
+        ? highlightWordInEx(seg.sent, seg.word).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>')
+        : esc(seg.sent);
       return `${esc(seg.lead)}${hi}`;
     }).join(" ");
     return `<p><b>[P${pi + 1}]</b> ${text}</p>`;
@@ -770,23 +1556,27 @@ function renderReadingExamHtml(paper) {
 
   const secCQHtml = paper.secCQuestions.map(q => {
     const picked = paper.answersC[q.qnum];
-    const tierBadge = q.tier === "no" ? `<span class="badge wrong" style="margin-left:6px">重点·不认识词</span>`
-                    : (q.tier === "mid" ? `<span class="badge rev" style="margin-left:6px">强化·模糊词</span>` : "");
+    const isOk = picked && picked === q.ansLetter;
+    const verdictHtml = sub
+      ? (isOk
+        ? `<span class="cet-q-verdict ok">✓ 答对</span>`
+        : (picked ? `<span class="cet-q-verdict bad">✕ 答错（你选 ${esc(picked)}）</span>` : `<span class="cet-q-verdict bad">✕ 未作答</span>`))
+      : '';
+    const tierBadge = isShowcase ? ""
+                    : (q.tier === "no" ? `<span class="badge wrong" style="margin-left:6px">重点·不认识词</span>`
+                    : (q.tier === "mid" ? `<span class="badge rev" style="margin-left:6px">强化·模糊词</span>` : ""));
     return `
-      <div class="cet-q-block">
-        <div class="cet-q-stem">${esc(q.stem.replace(/<\/?u>/g, ''))}${tierBadge}</div>
+      <div class="cet-q-block" data-sec="C" data-qnum="${q.qnum}">
+        <div class="cet-q-stem">${esc(q.stem.replace(/<\/?u>/g, ''))}${tierBadge}${verdictHtml}</div>
         ${q.options.map(o => {
           let cls = "cet-opt";
           if (sub) {
-            if (o.ok) cls += " ok";
-            else if (picked === o.letter && !o.ok) cls += " bad";
+            if (o.ok) cls += " ok graded-hit";
+            else if (picked === o.letter && !o.ok) cls += " bad graded-hit";
+            else cls += " graded-hit";
           } else if (picked === o.letter) cls += " sel";
-          return `<button class="${cls}" onclick="pickReadingChoice(${q.qnum}, '${o.letter}')"><b>${o.letter})</b> ${esc(o.text)}</button>`;
+          return `<button class="${cls}" data-sec="C" data-qnum="${q.qnum}" onclick="pickReadingChoice(${q.qnum}, '${o.letter}', this)"><b>${o.letter})</b> ${esc(o.text)}</button>`;
         }).join("")}
-        ${sub ? `<div class="cet-exp">
-          <b>标准答案：${q.ansLetter}</b>（关键理解词：<b>${esc(q.item.w)}</b> ${esc(formatPos(q.item))} ${esc(q.item.m)}）<br>
-          <span style="color:var(--muted)">原句译文：${esc(q.cn)}</span>
-        </div>` : ""}
       </div>`;
   }).join("");
 
@@ -795,46 +1585,174 @@ function renderReadingExamHtml(paper) {
     ? `<span class="badge" style="background:var(--primary-soft);color:var(--primary)">⚡ 今日 ${sm.todayCount} 词${sm.historySupCount ? ` + 往期回捞 ${sm.historySupCount} 词` : ''}${sm.deckSupCount ? ` + 高频补齐 ${sm.deckSupCount} 词` : ''}</span>`
     : (sm && sm.srsBadge ? `<span class="badge" style="background:var(--primary-soft);color:var(--primary)">🧠 ${esc(sm.srsBadge)}</span>` : '');
 
+  const secBParas = paper.secBParas || [];
+  const secBQuestions = paper.secBQuestions || [];
+  const secBLabels = secBParas.map(p => p.label);
+  const secBHtml = (secBParas.length && secBQuestions.length) ? `
+      <div class="cet-sec-title" data-rs-sec-anchor="B">Section B &nbsp; Paragraph Matching（文段信息匹配 · 第 36–${35 + secBQuestions.length} 题）</div>
+      <div class="cet-dir">
+        <b>Directions:</b> Match each statement below with the paragraph (${secBLabels.join(' / ')}) that contains the corresponding information.
+      </div>
+      <div class="cet-passage cet-match-paras">
+        ${secBParas.map(p => {
+          const hi = p.pivot ? highlightWordInEx(p.en, p.pivot).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>') : esc(p.en);
+          return `<p><b>[${esc(p.label)}]</b> ${hi}</p>`;
+        }).join('')}
+      </div>
+      <div class="cet-match-list">
+        ${secBQuestions.map(q => {
+          const picked = (paper.answersB || {})[q.qnum];
+          const isOk = picked && picked === q.ans;
+          const verdictHtml = sub
+            ? (isOk
+              ? `<span class="cet-q-verdict ok">✓ 答对</span>`
+              : (picked ? `<span class="cet-q-verdict bad">✕ 答错（你选 ${esc(picked)}，正解 ${esc(q.ans)}）</span>` : `<span class="cet-q-verdict bad">✕ 未作答（正解 ${esc(q.ans)}）</span>`))
+            : '';
+          return `
+            <div class="cet-q-block cet-match-row" data-sec="B" data-qnum="${q.qnum}">
+              <div class="cet-q-stem">${q.qnum}. ${esc(q.stmt)}${verdictHtml}</div>
+              <div class="cet-match-opts">
+                ${secBLabels.map(lt => {
+                  let cls = 'cet-match-btn';
+                  if (sub) {
+                    if (lt === q.ans) cls += ' ok graded-hit';
+                    else if (picked === lt) cls += ' bad graded-hit';
+                    else cls += ' graded-hit';
+                  } else if (picked === lt) cls += ' sel';
+                  return `<button type="button" class="${cls}" data-sec="B" data-qnum="${q.qnum}" onclick="pickReadingMatch(${q.qnum}, '${lt}', this)">${esc(lt)}</button>`;
+                }).join('')}
+              </div>
+            </div>`;
+        }).join('')}
+      </div>` : '';
+
+  const secDTrans = paper.secDTrans || [];
+  const secDHtml = secDTrans.length ? `
+      <div class="cet-sec-title" data-rs-sec-anchor="T">Section D &nbsp; Translation（短句与长难句精译 · 第 51–${50 + secDTrans.length} 题）</div>
+      <div class="cet-dir">
+        <b>Directions:</b> Translate the following English sentences into natural Chinese. You may handwrite directly below or type into the box.
+      </div>
+      <div class="cet-trans-list">
+        ${secDTrans.map(t => {
+          const val = (paper.answersTrans || {})[t.qnum] || '';
+          const aiFb = (paper.aiSubjectiveFeedback?.trans || []).find(x => Number(x.qnum) === t.qnum);
+          return `
+            <div class="cet-q-block cet-trans-card" data-sec="T" data-qnum="${t.qnum}">
+              <div class="cet-trans-head">
+                <span class="cet-trans-tag ${t.kind === 'long' ? 'long' : 'short'}">${t.kind === 'long' ? '长难句精译' : '核心短句翻译'}</span>
+                <span class="cet-trans-num">第 ${t.qnum} 题</span>
+                ${aiFb ? `<span class="cet-q-verdict ok">AI 评分 ${esc(aiFb.score)}/${esc(aiFb.max || 10)}</span>` : ''}
+              </div>
+              <div class="cet-trans-en">${esc(t.en)}</div>
+              <textarea class="cet-trans-input" rows="${t.kind === 'long' ? 3 : 2}" placeholder="在此输入译文，或直接用答题笔在卷面下方空白处手写作答…" oninput="setReadingTransAnswer(${t.qnum}, this.value)">${esc(val)}</textarea>
+              ${sub ? `
+                <div class="cet-trans-ref">
+                  <div><b>参考译文：</b>${esc(t.cn)}</div>
+                  ${t.keyPoints?.length ? `<div class="cet-trans-kp"><b>踩分要点：</b>${t.keyPoints.map(k => `<span>${esc(k)}</span>`).join('')}</div>` : ''}
+                  ${aiFb?.comment ? `<div class="cet-trans-ai"><b>✨ AI 阅卷点评：</b>${esc(aiFb.comment)}</div>` : ''}
+                </div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>` : '';
+
+  const secEHtml = paper.secEWriting ? `
+      <div class="cet-sec-title" data-rs-sec-anchor="E">Section E &nbsp; Writing（满 5 个达标日解锁 · 阶段实战写作）</div>
+      <div class="cet-write-card" data-sec="E">
+        <div class="cet-write-title">✍️ ${esc(paper.secEWriting.title || '阶段实战写作')}</div>
+        <div class="cet-write-prompt">${esc(paper.secEWriting.prompt)}</div>
+        ${paper.secEWriting.targetWords?.length ? `
+          <div class="cet-write-targets">
+            <b>建议融入加分词：</b>${paper.secEWriting.targetWords.map(w => `<span>${esc(w)}</span>`).join('')}
+          </div>` : ''}
+        ${paper.secEWriting.outline?.length ? `
+          <div class="cet-write-outline">
+            <b>审题提纲：</b>${paper.secEWriting.outline.map((o, i) => `${i + 1}. ${esc(o)}`).join(' · ')}
+          </div>` : ''}
+        <textarea class="cet-write-input" rows="6" placeholder="在此撰写作文（120–160 词），或使用答题笔在草稿纸/卷面手写作答…" oninput="setReadingWritingAnswer(this.value)">${esc(paper.writingAnswer || '')}</textarea>
+        ${sub ? `
+          <div class="cet-trans-ref">
+            ${paper.aiSubjectiveFeedback?.writing ? `
+              <div class="cet-trans-ai" style="margin-bottom:8px">
+                <b>✨ AI 作文评分：${esc(paper.aiSubjectiveFeedback.writing.score)} / ${esc(paper.aiSubjectiveFeedback.writing.max || 15)}</b> — ${esc(paper.aiSubjectiveFeedback.writing.comment || '')}
+                ${paper.aiSubjectiveFeedback.writing.improved ? `<div style="margin-top:4px"><b>升格示范句：</b>${esc(paper.aiSubjectiveFeedback.writing.improved)}</div>` : ''}
+              </div>` : ''}
+            ${paper.secEWriting.sample ? `<div><b>高分参考范文：</b><div style="margin-top:4px;white-space:pre-line;font-family:Georgia,serif">${esc(paper.secEWriting.sample)}</div></div>` : ''}
+          </div>` : ''}
+      </div>` : '';
+
   return `
     <div class="cet-paper">
+      <button type="button" class="rs-expand-btn" onclick="toggleReadingStudio()" title="展开全屏做卷与卷面手写（收起左右侧栏）" aria-label="展开全屏阅读卷">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 3 21 3 21 9"></polyline>
+          <polyline points="9 21 3 21 3 15"></polyline>
+          <polyline points="21 15 21 21 15 21"></polyline>
+          <polyline points="3 9 3 3 9 3"></polyline>
+          <line x1="21" y1="3" x2="14" y2="10"></line>
+          <line x1="3" y1="21" x2="10" y2="14"></line>
+          <line x1="21" y1="21" x2="14" y2="14"></line>
+          <line x1="3" y1="3" x2="10" y2="10"></line>
+        </svg>
+      </button>
       <div class="cet-hdr">
         <div class="cet-part">Part III &nbsp; Reading Comprehension</div>
-        <div class="cet-sub">${esc(paper.subjectName)} · ${esc(paper.tabTitle)} 专属巩固阅读卷（仿 CET-6 真题体例）</div>
+        <div class="cet-sub">${isShowcase
+          ? `${esc(paper.subjectName)} · ${esc((paper.showcaseTag || '官方体验卷').replace(/精装修/g, ''))}${paper.showcaseTitle ? ` · 《${esc(paper.showcaseTitle)}》` : ''}`
+          : `${esc(paper.subjectName)} · ${esc(paper.tabTitle)}${paper.aiTitle ? ` · 《${esc(paper.aiTitle)}》` : ''}`}</div>
         <div class="cet-weight-bar">
-          ${sourceBadgeHtml}
-          <span class="badge wrong">不认识重点 ${paper.stats.no} 处</span>
-          <span class="badge rev">模糊强化 ${paper.stats.mid} 处</span>
-          <span class="badge new">已掌握串联 ${paper.stats.ok} 处</span>
-          <button class="pill-btn" style="padding:2px 9px;font-size:11px" onclick="copyAiReadingPrompt()">📋 复制 AI 定制阅读指令</button>
+          ${isShowcase
+            ? `${hasAi
+                 ? `<button type="button" class="pill-btn" style="padding:3px 11px;font-size:11.5px" ${aiReadingGenerating ? 'disabled' : ''} onclick="generateFullAiReadingPaper()">${aiReadingGenerating ? '⏳ AI 原创出卷中…' : '✨ 让 AI 按今日生词现写新卷'}</button>`
+                 : `<button type="button" class="pill-btn" style="padding:3px 11px;font-size:11.5px;color:var(--primary);border-color:rgba(37,99,235,.32)" onclick="openAISetup()">🔑 绑定 AI 解锁原创定制试卷及手写答案自动批改</button>`}`
+            : `${sourceBadgeHtml}
+               ${paper.stats.no > 0 ? `<span class="badge wrong">不认识重点 ${paper.stats.no} 处</span>` : ''}
+               ${paper.stats.mid > 0 ? `<span class="badge rev">模糊强化 ${paper.stats.mid} 处</span>` : ''}
+               ${paper.stats.ok > 0 ? `<span class="badge new">已掌握串联 ${paper.stats.ok} 处</span>` : ''}
+               ${(paper.stats.fresh || 0) > 0 ? `<span class="badge" style="background:var(--bg);color:var(--muted)">高频新词 ${paper.stats.fresh} 处</span>` : ''}
+               ${paper.aiCohesive ? `<span class="badge" style="background:rgba(16,185,129,0.14);color:#047857">✨ AI 连贯原创卷</span>` : ''}
+               ${paper.upgradedNotice ? `<span class="badge" style="background:rgba(37,99,235,0.12);color:var(--primary)" title="${esc(paper.upgradedNotice)}">🔄 已融新词更新未答题目</span>` : ''}
+               ${hasAi ? `<button type="button" class="pill-btn" style="padding:2px 9px;font-size:11px" ${aiReadingGenerating ? 'disabled' : ''} onclick="generateFullAiReadingPaper()">${aiReadingGenerating ? '⏳ AI 现写中…' : '✨ AI 重写一套新卷'}</button>` : ''}`}
         </div>
       </div>
 
       ${scoreHtml}
 
-      ${paper.secAItems.length ? `<div class="cet-sec-title">Section A &nbsp; Banked Cloze（选词填空 · 第 26–${25 + paper.secAItems.length} 题）</div>
+      ${paper.secAItems.length ? `<div class="cet-sec-title" data-rs-sec-anchor="A">Section A &nbsp; Banked Cloze（选词填空 · 第 26–${25 + paper.secAItems.length} 题）</div>
       <div class="cet-dir">
         <b>Directions:</b> In this section, there is a passage with ${paper.secAItems.length} blanks. Select one word for each blank from the word bank below. Click any blank, then tap a choice letter (A–${paper.bankWords[paper.bankWords.length - 1]?.letter || "L"}) to fill it in.
       </div>
       <div class="cet-passage">${secAParaHtml}</div>
-      ${bankHtml}
-      ${secAExpHtml}` : ''}
+      ${bankHtml}` : ''}
 
-      <div class="cet-sec-title">Section C &nbsp; Careful Reading（仔细阅读 · 第 46–${45 + paper.secCQuestions.length} 题）</div>
+      ${secBHtml}
+
+      <div class="cet-sec-title" data-rs-sec-anchor="C">Section C &nbsp; Careful Reading（仔细阅读 · 第 46–${45 + paper.secCQuestions.length} 题）</div>
       <div class="cet-dir">
         <b>Directions:</b> Questions 46 to ${45 + paper.secCQuestions.length} are based on the following passage. Pay close attention to the highlighted pivot words — understanding them is the key to choosing the correct answer.
       </div>
       <div class="cet-passage">${secCParaHtml}</div>
       ${secCQHtml}
+      ${secDHtml}
+      ${secEHtml}
       ${extraReadingHtml(paper)}
 
       ${!sub ? `
-        <div style="display:flex;gap:9px;margin-top:14px">
-          <button class="primary-btn" style="flex:1;padding:12px;margin:0;font-size:15px" onclick="submitReadingExam()">交卷并查看逐题精析</button>
-          ${paper.started ? '' : '<button class="pill-btn" onclick="startGroupReadingExam(true, true)">⚡ 换一套题</button>'}
+        <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
+          ${hasAi
+            ? `<button type="button" class="primary-btn" style="flex:1 1 220px;padding:12px;margin:0;font-size:15px" onclick="recognizeReadingHandwrittenAnswers(true)">✨ AI 识别手写并自动改卷</button>
+               <button type="button" class="pill-btn" style="padding:11px 14px;font-size:13px;font-weight:750" onclick="submitReadingExam()">✅ 直接交卷判分</button>`
+            : `<button type="button" class="primary-btn" style="flex:1 1 220px;padding:12px;margin:0;font-size:15px" onclick="submitReadingExam()">✅ 交卷判分（已点选答案）</button>
+               <button type="button" class="pill-btn" style="padding:11px 14px;font-size:13px;font-weight:750" onclick="openReadingAnswerPane('A')">📋 手动对全卷答案</button>`}
+          ${isShowcase
+            ? `<button type="button" class="pill-btn" onclick="openShowcaseReadingPaper(true)">↺ 重置体验卷</button>`
+            : (hasAi ? `<button type="button" class="pill-btn" ${aiReadingGenerating ? 'disabled' : ''} onclick="generateFullAiReadingPaper()">✨ AI 换一套新卷</button>` : '')}
         </div>` : `
         <div style="text-align:center;margin-top:12px">
-          <button class="primary-btn" onclick="startGroupReadingExam(true, true)">再出一套新阅读卷</button>
-          <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷词</button>
+          ${isShowcase
+            ? `<button class="primary-btn" onclick="${hasAi ? 'generateFullAiReadingPaper()' : 'openAISetup()'}">${hasAi ? '✨ 让 AI 现写今日专属原创卷' : '🔑 绑定 AI 解锁每日原创卷'}</button>
+               <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="openShowcaseReadingPaper(true)">↺ 重做本体验卷</button>`
+            : `<button class="primary-btn" onclick="generateFullAiReadingPaper()">✨ AI 再出一套新阅读卷</button>
+               <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷词</button>`}
         </div>`}
     </div>`;
 }

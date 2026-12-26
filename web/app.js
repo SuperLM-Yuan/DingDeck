@@ -703,6 +703,7 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   historyCursor = -1;
   cardMode = "hidden";
   activeReadingPaper = null;
+  if (typeof activePracticeExam !== "undefined") activePracticeExam = null;
   if (typeof lpRegenOpen !== "undefined") lpRegenOpen = false;
   state.subject = id;
   listSearch = "";
@@ -2191,6 +2192,10 @@ function cleanupStageMorph() {
   const st = document.getElementById("stage");
   if (st) {
     st.classList.remove("stage-morph-hidden", "stage-morph-reveal");
+    st.querySelectorAll(".dd-rise-in, .dd-settle-in, .dd-brief-swap").forEach(el => {
+      el.classList.remove("dd-rise-in", "dd-settle-in", "dd-brief-swap");
+      el.style.removeProperty("--dd-delay");
+    });
   }
 }
 
@@ -2274,17 +2279,47 @@ function playStageMagicMorph(src) {
     shell.style.borderRadius = tcs.borderRadius || "20px";
   });
 
-  // Beat 3 (185ms -> 410ms): Real new content fades in cleanly at its final locked position while shell dissolves
+  // Beat 3 (185ms): Reveal target seamlessly while morphing shell dissolves.
+  // For Learning Path cards, keep the outer frame steady and glide inner text/elements smoothly upward from below!
+  const isLpTarget = Boolean(
+    target.closest(".lp-wrap") &&
+    (target.classList.contains("lp-gate-card") || target.classList.contains("lp-header-card"))
+  );
   _stageMorphTimers.push(setTimeout(() => {
     if (_stageMorphEl !== shell) return;
-    st.classList.remove("stage-morph-hidden");
-    st.classList.add("stage-morph-reveal");
-    shell.classList.add("dissolve");
+    if (isLpTarget) {
+      const inner = [...target.children].filter(el => el.nodeType === 1);
+      const siblings = [...st.querySelectorAll(".lp-wrap > .lp-graph-card, .lp-wrap > .lp-roadmap-card, .lp-wrap > .lp-local-fallback")];
+      const riseTargets = [...inner, ...siblings].slice(0, 9);
+      riseTargets.forEach((el, idx) => {
+        el.style.setProperty("--dd-delay", Math.min(280, idx * 38) + "ms");
+        el.classList.add("dd-rise-in");
+      });
+      st.classList.remove("stage-morph-hidden");
+      shell.classList.add("dissolve");
+    } else {
+      st.classList.remove("stage-morph-hidden");
+      st.classList.add("stage-morph-reveal");
+      shell.classList.add("dissolve");
+    }
   }, 185));
 
   _stageMorphTimers.push(setTimeout(() => {
-    if (_stageMorphEl === shell) cleanupStageMorph();
+    if (_stageMorphEl === shell) {
+      shell.remove();
+      _stageMorphEl = null;
+    }
+    if (!isLpTarget) cleanupStageMorph();
   }, 440));
+
+  if (isLpTarget) {
+    _stageMorphTimers.push(setTimeout(() => {
+      st.querySelectorAll(".dd-rise-in").forEach(el => {
+        el.classList.remove("dd-rise-in");
+        el.style.removeProperty("--dd-delay");
+      });
+    }, 920));
+  }
 }
 
 function renderDesktopQuizChrome(data, ctx) {
@@ -2303,7 +2338,7 @@ function renderDesktopQuizChrome(data, ctx) {
 
   const crumb = document.getElementById("deskCrumb");
   const planTab = ui.view === "plan" ? quizStudyContext(data).tab : null;
-  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "scan" ? "扫卷模式" : (ui.view === "wrong" ? "错题本" : (ui.view === "cheatsheet" ? (data.isBook ? "教材目录与自测" : "学习路径与总览") : "章节练习"));
+  const viewName = planTab ? `<span class="crumb-status-pill ${dayToggleClass(planTab)}">${esc(planTab.title)} · ${esc(planTab.detailLabel)}${dayBadge(planTab)}</span>` : ui.view === "scan" ? "扫卷模式" : ui.view === "exam" ? "练习卷" : (ui.view === "wrong" ? "错题本" : (ui.view === "cheatsheet" ? (data.isBook ? "教材目录与自测" : "学习路径与总览") : "章节练习"));
   if (crumb) crumb.innerHTML = `${esc(data.name)}<span>/</span>${viewName}`;
   const dr = document.getElementById("deskTopRight");
   if (dr) {
@@ -2313,18 +2348,23 @@ function renderDesktopQuizChrome(data, ctx) {
           <option value="all" ${ui.setFilter==='all'?'selected':''}>全部 ${setNames.length} 套卷</option>
           ${setNames.map(sn => `<option value="${esc(sn)}" ${ui.setFilter===sn?'selected':''}>${esc(sn)}</option>`).join("")}
         </select>` : ""}
-      <div class="seg">
-        <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
-        <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
-        <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本${wrongCnt ? ` (${wrongCnt})` : ''}</button>
-        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook ? '目录与自测' : '学习路径'}</button>
+      <div class="quiz-seg-split">
+        <div class="seg">
+          <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
+          <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
+        </div>
+        <div class="seg">
+          <button class="${ui.view==='exam'?'active':''}" onclick="setQuizView('exam')">练习卷</button>
+          <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本${wrongCnt ? ` (${wrongCnt})` : ''}</button>
+          <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook ? '目录与自测' : '学习路径'}</button>
+        </div>
       </div>`;
   }
 
   const isLpStudio = ui.view === "cheatsheet" && !data.isBook;
   const st = document.getElementById("stage");
   if (st) {
-    st.classList.toggle("wide-stage", ui.view === "cheatsheet" || ui.view === "scan");
+    st.classList.toggle("wide-stage", ui.view === "cheatsheet" || ui.view === "scan" || ui.view === "exam");
     st.classList.toggle("lp-wide", isLpStudio);
   }
   setDeskLpMode(isLpStudio);
@@ -2710,6 +2750,9 @@ function commitVocabCardNow(level, silent, source = "touch", stamp, backendLevel
   if (typeof schedulePrefetchUpcomingVocabDeep === "function") {
     setTimeout(schedulePrefetchUpcomingVocabDeep, 260);
   }
+  if (typeof maybeAutoGenerateDailyReadingPaper === "function") {
+    maybeAutoGenerateDailyReadingPaper();
+  }
 }
 
 function undoLastVocab() {
@@ -2801,7 +2844,7 @@ function getQuizFiltered(data) {
   if (ui.view === "scan" && window.scanInk?.active && window.scanInk.subject === state.subject) {
     return window.scanInk.items || [];
   }
-  if (ui.view === "cheatsheet" || ui.view === "scan") return [];
+  if (ui.view === "cheatsheet" || ui.view === "scan" || ui.view === "exam") return [];
   let list = data.questions;
   if (ui.view === "wrong") list = list.filter(q => prog.wrong[q.id]);
   else if (ui.view === "practice") {
@@ -2814,15 +2857,18 @@ function getQuizFiltered(data) {
 function toggleQuizType(tid) { state.quizUI[state.subject].types[tid] = !state.quizUI[state.subject].types[tid]; playSfx("flip"); saveState(); rebuildCurrentQueue(false); }
 function setQuizView(v) {
   if (typeof exitScanInkMode === "function" && window.scanInk?.active) exitScanInkMode(false);
+  if (typeof exitPracticeExamFullscreen === "function") exitPracticeExamFullscreen();
   if (typeof resetLpGraphUiState === "function") resetLpGraphUiState();
   const prevView = state.quizUI[state.subject]?.view || "plan";
   const nextView = v === "due" ? "plan" : v;
-  const shouldMorph = prevView !== nextView && (prevView === "cheatsheet" || nextView === "cheatsheet");
+  const shouldMorph = prevView !== nextView && (prevView === "cheatsheet" || nextView === "cheatsheet") && prevView !== "scan" && nextView !== "scan";
   const morphSrc = shouldMorph ? captureStageMorphSource() : null;
+  window._pendingStageMorph = Boolean(morphSrc);
   state.quizUI[state.subject].view = nextView;
   playSfx("flip");
   saveState();
   rebuildCurrentQueue(false);
+  window._pendingStageMorph = false;
   if (morphSrc) playStageMagicMorph(morphSrc);
 }
 function setQuizSetFilter(sf) { state.quizUI[state.subject].setFilter = sf; saveState(); rebuildCurrentQueue(false); }
@@ -3170,6 +3216,7 @@ function renderCurrentSubject(pickedKey) {
     attachQuizTrail(stage);
   }
   refreshHandwriting();
+  if (typeof syncReadingStudioLifecycle === 'function') syncReadingStudioLifecycle();
   if (!switchingSubjectNow || window.innerWidth >= 960) {
     if (changed || activeQuiz) stage.scrollTop = 0;
     if (changed) {
@@ -3181,6 +3228,106 @@ function renderCurrentSubject(pickedKey) {
   document.getElementById('progWrap').classList.toggle('passive-progress',!inStudyPlan(state.subject));
   if (!vocab) showSelectedDay();
   if (typeof syncAndroidChoiceVolInstant === 'function') syncAndroidChoiceVolInstant();
+  applyStageViewTransition(stage, vocab, briefNow);
+}
+
+let _lastStageViewKey = "";
+let _stageAnimCleanTimer = null;
+function computeStageViewKey(vocab, briefNow) {
+  const sid = state.subject || "";
+  if (vocab) {
+    const m = state.vocabUI?.[sid]?.mode || "card";
+    if (m === "list" || m === "reading") return `${sid}|vocab:${m}`;
+    return `${sid}|vocab:${briefNow ? `brief:${m}` : m}`;
+  }
+  const v = state.quizUI?.[sid]?.view || "plan";
+  if (v === "scan") {
+    const ink = Boolean(window.scanInk?.active && window.scanInk.subject === sid);
+    return `${sid}|quiz:${ink ? "scan_ink" : "scan"}`;
+  }
+  if (v === "cheatsheet") return `${sid}|quiz:cheatsheet`;
+  return `${sid}|quiz:${briefNow ? `brief:${v}` : v}`;
+}
+
+function applyStageViewTransition(stage, vocab, briefNow) {
+  if (!stage) return;
+  const nextKey = computeStageViewKey(vocab, briefNow);
+  const prevKey = _lastStageViewKey;
+  _lastStageViewKey = nextKey;
+
+  if (!prevKey || prevKey === nextKey) return;
+  // Never interfere with Magic Morph, Daily Brief launch slide-away, Focus Zen transition, or reduced motion
+  if (window._pendingStageMorph || _stageMorphEl) return;
+  if (typeof dailyBriefDismissing !== "undefined" && dailyBriefDismissing) return;
+  if (document.body.classList.contains("desk-zen-pre") || document.body.classList.contains("desk-zen-animating") || document.body.classList.contains("desk-zen-exiting")) return;
+  if (document.body.classList.contains("no-micro-anim")) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  // Do not animate dismissing Daily Brief -> active study card (handled by daily-brief.js slide animation)
+  const [prevSid, prevMode] = prevKey.split("|");
+  const [nextSid, nextMode] = nextKey.split("|");
+  const prevIsBrief = prevMode.startsWith("vocab:brief") || prevMode.startsWith("quiz:brief");
+  const nextIsBrief = nextMode.startsWith("vocab:brief") || nextMode.startsWith("quiz:brief");
+  if (prevSid === nextSid && prevIsBrief && !nextIsBrief && nextMode !== "vocab:list" && nextMode !== "vocab:reading" && nextMode !== "quiz:scan" && nextMode !== "quiz:cheatsheet" && nextMode !== "quiz:wrong") {
+    return;
+  }
+  if (nextMode === "quiz:scan_ink") return;
+
+  clearTimeout(_stageAnimCleanTimer);
+  const clearClasses = () => {
+    stage.querySelectorAll(".dd-rise-in, .dd-settle-in, .dd-brief-swap").forEach(el => {
+      el.classList.remove("dd-rise-in", "dd-settle-in", "dd-brief-swap");
+      el.style.removeProperty("--dd-delay");
+    });
+  };
+  clearClasses();
+
+  let targets = [];
+  let cls = "dd-settle-in";
+
+  if (nextMode === "quiz:scan") {
+    cls = "dd-rise-in";
+    const paper = stage.querySelector(".paper-scan");
+    if (paper) {
+      const f = paper.querySelector(".scan-filters");
+      const c = paper.querySelector(".scan-count-bar");
+      const qs = [...paper.querySelectorAll("#scanList > .scan-q")].slice(0, 7);
+      targets = [f, c, ...qs].filter(Boolean);
+    }
+  } else if (nextMode === "quiz:cheatsheet") {
+    cls = "dd-rise-in";
+    const primary = stage.querySelector(".lp-gate-card, .lp-header-card, :scope > .cheat-box");
+    const inner = primary ? [...primary.children].filter(el => el.nodeType === 1) : [];
+    const siblings = [...stage.querySelectorAll(".lp-wrap > .lp-graph-card, .lp-wrap > .lp-roadmap-card, .lp-wrap > .lp-local-fallback")];
+    targets = [...inner, ...siblings].slice(0, 9);
+  } else if (nextMode === "vocab:list") {
+    cls = "dd-rise-in";
+    const tools = stage.querySelector(".list-tools");
+    const items = [...stage.querySelectorAll(".list-wrap > .list-item")].slice(0, 8);
+    targets = [tools, ...items].filter(Boolean);
+  } else if (nextMode === "vocab:reading") {
+    cls = "dd-rise-in";
+    const direct = [...stage.children].filter(el => el.nodeType === 1);
+    if (direct.length === 1 && direct[0].children.length > 1) {
+      targets = [...direct[0].children].slice(0, 8);
+    } else {
+      targets = direct.slice(0, 8);
+    }
+  } else if (prevIsBrief && nextIsBrief) {
+    cls = "dd-brief-swap";
+    targets = [...stage.querySelectorAll(":scope > .db-card")].slice(0, 2);
+  } else {
+    cls = "dd-settle-in";
+    targets = [...stage.querySelectorAll(":scope > .db-card, :scope > .card, :scope > .done-box, :scope > .prev-word-card, :scope > .dock")].slice(0, 5);
+  }
+
+  if (!targets.length) return;
+  const stepMs = cls === "dd-rise-in" ? 36 : 40;
+  targets.forEach((el, idx) => {
+    el.style.setProperty("--dd-delay", Math.min(260, idx * stepMs) + "ms");
+    el.classList.add(cls);
+  });
+
+  _stageAnimCleanTimer = setTimeout(clearClasses, 840);
 }
 
 function showSelectedDay(previousLeft = 0) {
@@ -3661,17 +3808,23 @@ function renderQuizSubject(data, pickedKey) {
   data.questions.forEach(q => { typeCounts[q.qtype] = (typeCounts[q.qtype] || 0) + 1; });
   renderDesktopQuizChrome(data, { setNames, wrongCnt, filtered, doneCnt, typeCounts });
 
+  const mobViewNames = { plan: '刷题模式', scan: '扫卷模式', exam: '练习卷', wrong: '错题本', cheatsheet: data.isBook ? '目录与自测' : '学习路径' };
   document.getElementById("subToolbar").innerHTML = `
     <div class="control-row">
       ${(ui.view === 'plan' || !inStudyPlan(state.subject)) ? `<div class="mob-ctrl-top">
-        ${ui.view === 'plan' ? quizDayToggleHtml(data) : '<span></span>'}
+        ${ui.view === 'plan' ? quizDayToggleHtml(data) : `<span class="mob-subj-pill">${esc(data.name)} · ${mobViewNames[ui.view] || '学习'}</span>`}
         ${!inStudyPlan(state.subject) ? '<button class="quick-plan-pill" onclick="quickJoinCurrentPlan()">＋ 加入计划</button>' : ''}
       </div>` : ''}
-      <div class="seg quiz-view-tabs">
-        <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
-        <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
-        <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本 (${wrongCnt})</button>
-        <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook?'目录与自测':'学习路径'}</button>
+      <div class="quiz-seg-split mob-quiz-split quiz-view-tabs">
+        <div class="seg">
+          <button class="${ui.view==='plan'?'active':''}" onclick="setQuizView('plan')">刷题模式</button>
+          <button class="${ui.view==='scan'?'active':''}" onclick="setQuizView('scan')">扫卷模式</button>
+        </div>
+        <div class="seg">
+          <button class="${ui.view==='exam'?'active':''}" onclick="setQuizView('exam')">练习卷</button>
+          <button class="${ui.view==='wrong'?'active':''}" onclick="setQuizView('wrong')">错题本 (${wrongCnt})</button>
+          <button class="${ui.view==='cheatsheet'?'active':''}" onclick="setQuizView('cheatsheet')">${data.isBook?'目录与自测':'学习路径'}</button>
+        </div>
       </div>
       ${ui.view === 'practice' ? `
         <select class="pill-btn" onchange="setQuizSetFilter(this.value)">
@@ -3691,6 +3844,15 @@ function renderQuizSubject(data, pickedKey) {
   const isScanInkActive = Boolean(window.scanInk?.active && window.scanInk.subject === state.subject);
   if (ui.view === 'scan' && !isScanInkActive) {
     showScannedPaper(data,ui);
+    return;
+  }
+  if (ui.view === 'exam') {
+    document.getElementById("progWrap").style.display = "none";
+    st.innerHTML = typeof renderPracticeExamHtml === "function"
+      ? renderPracticeExamHtml(state.subject, data, prog)
+      : '<div class="done-box"><h2>练习卷模块加载中…</h2></div>';
+    renderKatexIn(st);
+    if (typeof updateImmersiveBackdrop === "function") updateImmersiveBackdrop({ kind: "quiz", subject: state.subject, q: null, focused: true });
     return;
   }
   if (ui.view === "cheatsheet") {
@@ -3884,6 +4046,7 @@ window.__closeAnyModal = function () {
   if (lab.classList.contains('open')) { lab.dismiss(); return true; }
   if (currentCheck) { closeBookCheck(); return true; }
   if (document.body.classList.contains("ink-work")) { closeHandwriting(); return true; }
+  if (document.body.classList.contains("pe-fs") && typeof exitPracticeExamFullscreen === "function") { exitPracticeExamFullscreen(); return true; }
   if (document.getElementById("materialModal").classList.contains("open")) { closeMaterialImport(); return true; }
   if (document.getElementById("examModal").classList.contains("open")) { closeExamEditor(); return true; }
   if (typeof obActive !== "undefined" && obActive) { finishOnboardingGuide(); return true; }

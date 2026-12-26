@@ -958,7 +958,7 @@ async function generateDeckLearningPath() {
       '3. formulas 给 5-8 条最高价值的核心公式/思维模型与避坑点。',
       '4. 若输入中包含 customGoal（例如用户想考前冲刺或侧重某方向），请自然融入 stages 和 summary 中。'
     ].join('');
-    const result = await personalModel(instruction, digest, config);
+    const result = await personalModel(instruction, digest, config, null, null, { thinking: 'high' });
     const hasGraph = Array.isArray(result?.graph?.nodes) && result.graph.nodes.length >= 2;
     const hasStages = Array.isArray(result?.stages) && result.stages.length >= 1;
     const fallbackMd = String(result?.markdown || result?.content || '').trim();

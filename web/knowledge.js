@@ -495,7 +495,7 @@ async function autoAnalyzeSolutionBg(sid, q, key, text) {
     const result = await personalModel(
       '提取学习者实际写出或使用的方法（即使算错也保留，不要根据标准答案猜测），并严格判断哪些知识点在推导中得到了「完整且充分的运用」（不只是顺口提名字，而是真正写出了关键步骤或公式应用）。有同义词时优先使用候选知识点名称。返回 JSON 对象 {"used":["方法名"],"completeUsed":["完整充分运用的方法名"]}。',
       { 题干: q.stem, 解题过程: text, 候选: questionTopics(q) },
-      config
+      config, null, null, { thinking: 'medium' }
     );
     if (!Array.isArray(result?.used)) return;
     const targetEntry = state.quizProg?.[sid]?.concepts?.[key];
@@ -549,7 +549,7 @@ async function analyzeSolution(button) {
     const config = await requireAI();
     if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
     confirmModel(config,'这道题的题干、候选知识点与解题过程');
-    const result = await personalModel('提取学习者实际写出或使用的方法（即使算错也保留，不要根据标准答案猜测），并严格判断哪些知识点在推导中得到了「完整且充分的运用」（不只是顺口提名字，而是真正写出了关键步骤或公式应用）。返回 JSON 对象 {"used":["方法名"],"completeUsed":["完整充分运用的方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)},config);
+    const result = await personalModel('提取学习者实际写出或使用的方法（即使算错也保留，不要根据标准答案猜测），并严格判断哪些知识点在推导中得到了「完整且充分的运用」（不只是顺口提名字，而是真正写出了关键步骤或公式应用）。返回 JSON 对象 {"used":["方法名"],"completeUsed":["完整充分运用的方法名"]}。', {题干:q.stem, 解题过程:text, 候选:questionTopics(q)},config, null, null, { thinking: 'medium' });
     if (!button.isConnected || draft !== solutionDraft || draft.text !== text) return;
     if (!Array.isArray(result.used)) throw new Error('模型需要返回 used 数组');
     const usedList = topicNames(result.used);
@@ -830,8 +830,10 @@ function collectKnowledge(map, d, data) {
     }
   }
   for (const e of Object.values(entries)) {
-    const q = byId.get(String(e.uid));
-    if (!q) continue;
+    const uidStr = String(e.uid || e.qid || '');
+    const q = byId.get(uidStr);
+    const isPracticeExam = Boolean(e.practiceExam || uidStr.startsWith('pe_'));
+    if (!q && !isPracticeExam) continue;
     const isUnansweredRetry = Number(e.attempt) > 1 && typeof e.correct !== 'boolean' && !e.used?.length && !e.directCorrect;
     if (isUnansweredRetry) continue;
     const {seen,used,directRight,directWrong,offWork,aiUsed,complete}=scoreTopicEntry(e);
@@ -840,8 +842,8 @@ function collectKnowledge(map, d, data) {
     const gradeVal = typeof e.correct === 'boolean' ? e.correct : (typeof e.ok === 'boolean' ? e.ok : null);
     for (const name of new Set([...seen, ...used])) {
       const item = topic(name);
-      if (!item.examples.length) item.examples.push({q,label:d.label});
-      if (seen.includes(name)) {
+      if (q && !item.examples.length) item.examples.push({q,label:d.label});
+      if (!isPracticeExam && seen.includes(name)) {
         item.s++;
         if (awardsSeen) item.seenXp += conceptXP.seen;
       }
@@ -856,7 +858,7 @@ function collectKnowledge(map, d, data) {
       if (e.date) item.days.add(e.date);
       if (hasGrade && gradeVal !== null) item.outcomes.push({ t: e.updatedAt || e.at || 0, ok: !!gradeVal });
       if (e.date > item.last) item.last = e.date;
-      item.sources.add(d.label+' · '+q.set+' 第'+q.qnum+'题');
+      item.sources.add(q ? (d.label+' · '+q.set+' 第'+q.qnum+'题') : (d.label+' · 练习卷'+(e.qnum ? ' 第'+e.qnum+'题' : '')));
     }
   }
   finalizeKnowledgeMap(map);
