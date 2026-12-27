@@ -2029,6 +2029,11 @@ function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label, m
     metrics=null;
   }
   const pct = totalCnt ? Math.min(100, Math.round(doneCnt * 100 / totalCnt)) : 0;
+  const glowPct = passive ? 0 : (metrics ? Math.min(100, 100 * metrics.ratio) : pct);
+  const glowRgb = typeof progressGlowRgb === "function" ? progressGlowRgb(glowPct / 100) : "148, 163, 184";
+  el.classList.add("dd-glow-card");
+  el.classList.toggle("dd-glow-zero", passive || glowPct <= 0);
+  el.style.setProperty("--pg-rgb", glowRgb);
   el.innerHTML = `
     <div class="ins-title-row">
       <span class="ins-title dashboard-title">冲刺仪表盘<span class="dashboard-percent">${pct}%</span></span>
@@ -2042,8 +2047,8 @@ function renderDesktopStatsCard(doneCnt, totalCnt, wrongCnt, remainCnt, label, m
         <div class="kpi-box"><div class="kpi-num">${remainCnt}</div><div class="kpi-lbl">待刷剩余</div></div>
       </div>
       <div class="ins-prog-meta"><span>${esc(label)}</span><span>${doneCnt} / ${totalCnt}</span></div>
-      <div class="bar"><div class="bar-fill" style="width:${pct}%;background:${metrics ? progressColor(metrics) : "var(--primary)"}"></div></div>
-    </div>`;
+    </div>
+    <div class="dd-glow-layer dd-glow-dash" aria-hidden="true"><div class="dd-glow-fill${glowPct >= 99.5 ? ' full' : ''}" style="width:${glowPct.toFixed(1)}%"></div></div>`;
 }
 
 function renderDesktopVocabChrome(data, ctx) {
@@ -2974,6 +2979,10 @@ function normalizeFillAnswer(s) {
     .toLowerCase();
 }
 function isFillAnswerMatch(userText, ansText) {
+  if (typeof window.smartLocalAnswerMatch === "function") {
+    const res = window.smartLocalAnswerMatch(userText, ansText, "fill", []);
+    if (res && res.ok) return true;
+  }
   const u = normalizeFillAnswer(userText);
   if (!u) return false;
   const full = normalizeFillAnswer(ansText);
@@ -3392,7 +3401,9 @@ function renderVocabToolbar(data) {
   const wrongCnt = Object.keys(prog.wrong).length;
   document.getElementById("progLabel").textContent = `${data.name} · ${tab.title}`;
   document.getElementById("progNums").innerHTML = `已掌握 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错词 <b style="color:var(--red)">${wrongCnt}</b>`;
-  document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
+  if (typeof applyBottomProgressGlow === "function") {
+    applyBottomProgressGlow(document.getElementById("progWrap"), document.getElementById("progBar"), filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0, true);
+  }
   showPlanProgress(tab, planMeta);
   const toggleStCls = dayToggleClass(tab);
   const toggleExt = dayBadge(tab);
@@ -3721,8 +3732,13 @@ function renderVocabSubject(data) {
     const innerAnimCls = isInnerTextAnim ? enterCls : "";
     const isSplitOpen = isLandscapeSplitVocabEnv() && (cardMode === "hint" || cardMode === "full");
 
+    const wrongExportHtml = (ui.day === "wrong" && !document.body.classList.contains("desk-zen") && typeof exportStudyNotebook === "function")
+      ? `<div class="wrong-export-bar"><span>📒 当前生词 / 错词本（共 ${filtered.length} 词）</span><div class="wrong-export-acts"><button type="button" class="pill-btn" onclick="exportStudyNotebook('anki')">导出 Anki (.tsv)</button><button type="button" class="pill-btn" onclick="exportStudyNotebook('md')">导出 Markdown</button></div></div>`
+      : "";
+
     st.innerHTML = `
       <div class="zen-top-spacer"></div>
+      ${wrongExportHtml}
       <div class="card imm-vocab-card ${isSplitOpen ? 'vocab-split-active' : ''} ${inHistory ? 'history-card' : ''} ${cardAnimCls}" id="vocabCardEl" style="cursor:pointer" onclick="onVocabCardTap()">
         <div class="${innerAnimCls} vocab-card-shell">
           <div class="card-top">${kindBadge}${ui.mode === "mix" ? '<span class="mix-mode-pill">混合 · 刷卡</span>' : ''}<span class="imm-scene-tag" id="immSceneCaption">SCENE</span>${rankBadge}</div>
@@ -3869,7 +3885,9 @@ function renderQuizSubject(data, pickedKey) {
   document.getElementById("progWrap").style.display = isScanInkActive ? "none" : "block";
   document.getElementById("progLabel").textContent = `${data.name} · ${(ui.view === 'wrong' ? '错题本' : '已选题型')}`;
   document.getElementById("progNums").innerHTML = `已过关 <b>${doneCnt}</b> / <b>${filtered.length}</b> · 错题 <b style="color:var(--red)">${wrongCnt}</b>`;
-  document.getElementById("progBar").style.width = (filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0) + "%";
+  if (typeof applyBottomProgressGlow === "function") {
+    applyBottomProgressGlow(document.getElementById("progWrap"), document.getElementById("progBar"), filtered.length ? Math.round(doneCnt * 100 / filtered.length) : 0, inStudyPlan(state.subject));
+  }
   showPlanProgress(null);
   if (ui.view === 'plan') {
     const { tab, planMeta } = quizStudyContext(data), m = tab.progress;
@@ -3987,8 +4005,13 @@ function renderQuizSubject(data, pickedKey) {
           <span class="badge quiz-set-badge">${esc(q.set)} · 第 ${q.qnum} 题</span>
           <span class="badge quiz-rem-badge">剩余 ${quizTrail.live?.queue.length ?? queue.length} 题</span>`;
 
+  const quizWrongExportHtml = (ui.view === "wrong" && !isScanInkActive && typeof exportStudyNotebook === "function")
+    ? `<div class="wrong-export-bar"><span>📒 当前错题本（共 ${filtered.length} 题）</span><div class="wrong-export-acts"><button type="button" class="pill-btn" onclick="exportStudyNotebook('anki')">导出 Anki (.tsv)</button><button type="button" class="pill-btn" onclick="exportStudyNotebook('md')">导出 Markdown</button></div></div>`
+    : "";
+
   st.innerHTML = `
     <div class="quiz-v-spacer top" aria-hidden="true"></div>
+    ${quizWrongExportHtml}
     <div class="card">
       <div>
         <div class="card-top quiz-card-top">
@@ -4364,6 +4387,7 @@ function openSettings() {
   if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
   if (typeof checkDesktopStorageHealth === "function") checkDesktopStorageHealth();
   if (typeof refreshVisualPackStatus === "function") refreshVisualPackStatus();
+  if (typeof syncTranslateSettingsUI === "function") syncTranslateSettingsUI();
   document.getElementById("settingsModal").classList.add("open");
 }
 async function closeSettings() {

@@ -273,6 +273,70 @@ def broadcast_lan_sse(event_obj: dict):
             pass
 
 
+def free_online_translate_proxy(text: str, mode: str = "phrase", from_lang: str = "en", to_lang: str = "zh-CN") -> dict:
+    q = str(text or "").strip()[:600]
+    if not q:
+        return {"ok": False, "error": "empty"}
+    sl = from_lang or "en"
+    tl = to_lang or "zh-CN"
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DingDeck/2.9"}
+
+    def _get(url: str, timeout: float = 4.5) -> str:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return ""
+            return resp.read().decode("utf-8", errors="replace")
+
+    # 1) Single-word mode: Youdao fast suggest (very reliable in China & global)
+    if mode == "word" and " " not in q:
+        try:
+            u = f"https://dict.youdao.com/suggest?num=1&ver=3.0&doctype=json&cache=false&le=en&q={urllib.parse.quote(q)}"
+            raw = _get(u, 4.0)
+            if raw.startswith("{"):
+                d = json.loads(raw)
+                entries = ((d.get("data") or {}).get("entries")) or []
+                if entries:
+                    exp = str(entries[0].get("explain") or "").strip()
+                    if exp:
+                        return {"ok": True, "engine": "有道词典免Key接口", "translation": exp}
+        except Exception:
+            pass
+
+    # 2) Google GTX public endpoint (fast & natural for phrases and sentences)
+    try:
+        u = (
+            "https://translate.googleapis.com/translate_a/single?client=gtx"
+            f"&sl={urllib.parse.quote(sl)}&tl={urllib.parse.quote(tl)}&dt=t&q={urllib.parse.quote(q)}"
+        )
+        raw = _get(u, 4.5)
+        if raw.startswith("["):
+            arr = json.loads(raw)
+            segs = arr[0] if isinstance(arr, list) and arr else []
+            tr = "".join(str(seg[0]) for seg in segs if isinstance(seg, list) and seg and seg[0]).strip()
+            if tr and tr.lower() != q.lower():
+                return {"ok": True, "engine": "Google 免费翻译", "translation": tr}
+    except Exception:
+        pass
+
+    # 3) MyMemory public fallback
+    try:
+        u = (
+            f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(q[:460])}"
+            f"&langpair={urllib.parse.quote(sl + '|' + tl)}"
+        )
+        raw = _get(u, 5.5)
+        if raw.startswith("{"):
+            d = json.loads(raw)
+            tr = str((d.get("responseData") or {}).get("translatedText") or "").strip()
+            if tr and not tr.upper().startswith("MYMEMORY WARNING") and tr.lower() != q.lower():
+                return {"ok": True, "engine": "MyMemory 免费接口", "translation": tr}
+    except Exception:
+        pass
+
+    return {"ok": False, "error": "免费在线翻译接口暂时不可达"}
+
+
 def start_udp_discovery_responder(lan_ip: str, http_port: int, stop_ev: threading.Event):
     def _worker():
         sock = None
@@ -536,6 +600,20 @@ def make_handler(lan_ip: str, port: int, lan_url: str):
                 with VPACK_LOCK:
                     VPACK_PROGRESS.update({"state": "idle", "pct": 0, "downloaded": 0, "total": 0, "count": 0, "error": ""})
                 return self._send_json({"ok": True})
+            if path == "/api/free-translate":
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                try:
+                    req_obj = json.loads(body.decode("utf-8"))
+                    res = free_online_translate_proxy(
+                        str(req_obj.get("text") or ""),
+                        str(req_obj.get("mode") or "phrase"),
+                        str(req_obj.get("from") or "en"),
+                        str(req_obj.get("to") or "zh-CN"),
+                    )
+                    return self._send_json(res)
+                except Exception as e:
+                    return self._send_json({"ok": False, "error": str(e)}, 200)
             return self._send_json({"error": "not found"}, 404)
 
     return AppHandler

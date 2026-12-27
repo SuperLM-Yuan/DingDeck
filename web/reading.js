@@ -579,11 +579,25 @@ function openShowcaseReadingPaper(resetFresh) {
   if (!resetFresh && saved && saved.isShowcase && saved.id === freshPaper.id
       && Array.isArray(saved.sentenceMap) && saved.sentenceMap.length
       && Array.isArray(saved.secBQuestions) && saved.secBQuestions.length
-      && Array.isArray(saved.secDTrans) && saved.secDTrans.length) {
+      && Array.isArray(saved.secDTrans) && saved.secDTrans.length
+      && saved.secCParagraphs?.[0]?.[0]?.cn && saved.secCQuestions?.[0]?.stemCn
+      && saved.secEWriting) {
     paper = saved;
     paper.subjectName = data.name;
   } else {
     paper = freshPaper;
+    // Preserve user answers when upgrading showcase schema in-place
+    if (!resetFresh && saved && saved.isShowcase && saved.id === freshPaper.id) {
+      paper.answersA = saved.answersA || {};
+      paper.answersB = saved.answersB || {};
+      paper.answersC = saved.answersC || {};
+      paper.answersTrans = saved.answersTrans || {};
+      paper.writingAnswer = saved.writingAnswer || '';
+      paper.submitted = Boolean(saved.submitted);
+      paper.score = saved.score || null;
+      paper.aiSubjectiveFeedback = saved.aiSubjectiveFeedback || null;
+      paper.started = Boolean(saved.started);
+    }
     prog.papers.showcase_demo = paper;
   }
   activeReadingPaper = paper;
@@ -754,6 +768,7 @@ function setReadingWritingAnswer(val) {
   activeReadingPaper.started = true;
   activeReadingPaper.updatedAt = Date.now();
   saveState();
+  if (typeof syncMainWritingGutter === 'function') syncMainWritingGutter();
 }
 
 function pickBankWord(letter) {
@@ -805,31 +820,125 @@ function pickReadingChoice(qnum, letter, btnEl) {
   renderCurrentSubject();
 }
 
+function resolveReadingWordRealUid(wordOrItem, data) {
+  if (!data || !Array.isArray(data.vocab)) return '';
+  const directUid = typeof wordOrItem === 'object' ? wordOrItem?.uid : '';
+  if (directUid && !isSyntheticReadingUid(directUid)) return directUid;
+  const rawW = String(typeof wordOrItem === 'object' ? (wordOrItem?.w || wordOrItem?.base || wordOrItem?.word || '') : wordOrItem).trim().toLowerCase();
+  if (!rawW) return '';
+  const hit = data.vocab.find(v => String(v.w || '').trim().toLowerCase() === rawW);
+  return hit ? ('v_' + hit.r) : '';
+}
+
 function submitReadingExam() {
   if (!activeReadingPaper || activeReadingPaper.submitted) return;
   activeReadingPaper.submitted = true;
   activeReadingPaper.started = true;
   activeReadingPaper.updatedAt = Date.now();
+  const data = DATA_CACHE[state.subject];
   const prog = state.vocabProg[state.subject];
   const recordWrong = !activeReadingPaper.isShowcase;
+  const selfMap = activeReadingPaper.selfGradeMap || {};
   const secB = activeReadingPaper.secBQuestions || [];
   let right = 0, total = activeReadingPaper.secAItems.length + secB.length + activeReadingPaper.secCQuestions.length + (activeReadingPaper.extra?.length || 0);
+
+  // Award Achievement Wall XP for every genuinely answered / self-graded question & translation
+  if (!prog.exposure || typeof prog.exposure !== 'object') prog.exposure = {};
+  const expKey = `exam_${getTodayDateStr()}_${activeReadingPaper.id || 'p'}_${Date.now().toString(36)}`;
+  const expBucket = { seen: {}, filled: {}, updatedAt: Date.now() };
+  const xpWords = new Set();
+  let totalXpEarned = 0;
+  const grantWordXp = (wordRef, isCorrect) => {
+    const uid = resolveReadingWordRealUid(wordRef, data);
+    if (!uid) return;
+    xpWords.add(uid);
+    if (isCorrect) {
+      expBucket.filled[uid] = (expBucket.filled[uid] || 0) + 1;
+      totalXpEarned += (typeof conceptXP !== 'undefined' ? conceptXP.used : 5);
+    } else {
+      expBucket.seen[uid] = (expBucket.seen[uid] || 0) + 1;
+      totalXpEarned += (typeof conceptXP !== 'undefined' ? conceptXP.seen : 2);
+    }
+  };
+
   activeReadingPaper.secAItems.forEach(b => {
-    if (activeReadingPaper.answersA[b.qnum] === b.ansLetter) right++;
-    else if (recordWrong && !isSyntheticReadingUid(b.item?.uid)) prog.wrong[b.item.uid] = 1;
+    const sg = selfMap[b.qnum];
+    const picked = activeReadingPaper.answersA[b.qnum];
+    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === b.ansLetter));
+    const attempted = Boolean(picked || sg);
+    if (isOk) {
+      right++;
+      grantWordXp(b.item || b.matchedForm, true);
+    } else {
+      if (attempted) grantWordXp(b.item || b.matchedForm, false);
+      if (recordWrong && !isSyntheticReadingUid(b.item?.uid)) prog.wrong[b.item.uid] = 1;
+    }
   });
   secB.forEach(q => {
-    if ((activeReadingPaper.answersB || {})[q.qnum] === q.ans) right++;
+    const sg = selfMap[q.qnum];
+    const picked = (activeReadingPaper.answersB || {})[q.qnum];
+    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === q.ans));
+    const attempted = Boolean(picked || sg);
+    if (isOk) {
+      right++;
+      if (q.word) grantWordXp(q.word, true);
+    } else if (attempted && q.word) {
+      grantWordXp(q.word, false);
+    }
   });
   activeReadingPaper.secCQuestions.forEach(q => {
-    if (activeReadingPaper.answersC[q.qnum] === q.ansLetter) right++;
-    else if (recordWrong && !isSyntheticReadingUid(q.item?.uid)) prog.wrong[q.item.uid] = 1;
+    const sg = selfMap[q.qnum];
+    const picked = activeReadingPaper.answersC[q.qnum];
+    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === q.ansLetter));
+    const attempted = Boolean(picked || sg);
+    if (isOk) {
+      right++;
+      grantWordXp(q.item, true);
+    } else {
+      if (attempted) grantWordXp(q.item, false);
+      if (recordWrong && !isSyntheticReadingUid(q.item?.uid)) prog.wrong[q.item.uid] = 1;
+    }
   });
   for (const q of (activeReadingPaper.extra || [])) {
-    if (activeReadingPaper.answersC[q.qnum] === q.uid) right++;
-    else if (recordWrong && !isSyntheticReadingUid(q.uid)) prog.wrong[q.uid] = 1;
+    const sg = selfMap[q.qnum];
+    const picked = activeReadingPaper.answersC[q.qnum];
+    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === q.uid));
+    const attempted = Boolean(picked || sg);
+    if (isOk) {
+      right++;
+      grantWordXp({ uid: q.uid }, true);
+    } else {
+      if (attempted) grantWordXp({ uid: q.uid }, false);
+      if (recordWrong && !isSyntheticReadingUid(q.uid)) prog.wrong[q.uid] = 1;
+    }
   }
-  activeReadingPaper.score = { right, total, pct: total ? Math.round(right * 100 / total) : 0 };
+  (activeReadingPaper.secDTrans || []).forEach(t => {
+    const userTrans = String(activeReadingPaper.answersTrans?.[t.qnum] || '').trim();
+    if (userTrans.length >= 2 && t.word) {
+      grantWordXp(t.word, true);
+    }
+  });
+  if (activeReadingPaper.secEWriting && String(activeReadingPaper.writingAnswer || '').trim().length >= 15) {
+    const essayLow = String(activeReadingPaper.writingAnswer || '').toLowerCase();
+    for (const tw of (activeReadingPaper.secEWriting.targetWords || [])) {
+      const clean = String(tw || '').trim().toLowerCase();
+      const stem = clean.replace(/(?:ing|ed|es|s)$/, '');
+      if (clean && (essayLow.includes(clean) || (stem.length >= 4 && essayLow.includes(stem)))) {
+        grantWordXp(clean, true);
+      }
+    }
+  }
+  if (xpWords.size > 0) {
+    prog.exposure[expKey] = expBucket;
+  }
+
+  activeReadingPaper.score = {
+    right,
+    total,
+    pct: total ? Math.round(right * 100 / total) : 0,
+    xpWords: xpWords.size,
+    xpTotal: totalXpEarned,
+  };
   playSfx(activeReadingPaper.score.pct >= 70 ? "ok" : "mid");
   haptic(25);
   saveState();
@@ -837,7 +946,7 @@ function submitReadingExam() {
   const sc = document.querySelector(".stage-scroll");
   if (sc) sc.scrollTo({ top: 0, behavior: "smooth" });
   if (typeof activeModel !== 'undefined' && activeModel && typeof personalModel === 'function') {
-    const hasTrans = Object.values(activeReadingPaper.answersTrans || {}).some(v => String(v || '').trim().length >= 3);
+    const hasTrans = Object.values(activeReadingPaper.answersTrans || {}).some(v => String(v || '').trim().length >= 2);
     const hasWrite = String(activeReadingPaper.writingAnswer || '').trim().length >= 15;
     if (hasTrans || hasWrite) gradeSubjectiveReadingTasks(activeReadingPaper);
   }
@@ -857,7 +966,12 @@ async function gradeSubjectiveReadingTasks(paper) {
       : null;
     if (!transItems.length && !writeTask) return;
     const res = await personalModel(
-      '你是考研/四六级英语阅卷名师。请对用户提交的翻译与写作作答给出简洁精准的评分与点评，返回严格 JSON：{"trans":[{"qnum":51,"score":8,"max":10,"comment":"亮点与扣分点（40字内）"}],"writing":{"score":12,"max":15,"comment":"内容/用词/语法点评（80字内）","improved":"一句高分润色示范"}}。',
+      [
+        '你是考研/四六级英语阅卷名师。请对用户提交的翻译与作文作答给出专业、详尽且结构化的评分与红笔精批（点评文本中请使用中文「」而非英文双引号，务必写完整句）。',
+        '对于 writing（作文），除总分(满分15)与四维分(content满分4、vocab满分4、grammar满分4、cohesion满分3)外，请务必给出 3-6 条 annotations（红笔批注，覆盖语法/拼写硬伤 err、平淡可升格句 up、亮点加分句 good），且每条 original 必须严格截取自用户作文原文的连续片段（精确匹配原文大小写与拼写），以便前端在原文上原地红笔高亮！',
+        '返回严格 JSON：',
+        '{"trans":[{"qnum":51,"score":8,"max":10,"comment":"亮点与扣分点（50字内完整句）"}],"writing":{"score":11.5,"max":15,"band":"二档偏上 · 良好","dims":{"content":3.5,"vocab":2.5,"grammar":2.8,"cohesion":2.7},"summary":"整体评价（50字内完整句）","annotations":[{"type":"err","original":"原文错词或短语","correction":"正确写法","title":"错误类型（12字内）","reason":"清晰语法/表达原因（45字内）","upgrade":"可套用的考场高分改写句"},{"type":"up","original":"原文平淡句段","correction":"","title":"表达可升格","reason":"为何建议升级（40字内）","upgrade":"保留原意的高分升格句"},{"type":"good","original":"原文亮点句段","correction":"","title":"考场加分亮点","reason":"夸奖亮点所在（35字内）","upgrade":""}],"improved":"一句核心高分润色示范"}}'
+      ].join('\n'),
       { translations: transItems, writing: writeTask },
       activeModel, null, null, { thinking: 'high' }
     );
@@ -928,9 +1042,9 @@ ${writingSchemaNote}
   "secBParas": [{"label":"A","en":"完整英文段落","cn":"完整中文译文","pivot":"核心词"}],
   "secBQuestions": [{"stmt":"英文信息陈述句","ans":"A","word":"核心词","cn":"陈述句中文译文","hint":"对应哪段及同义替换提示"}],
   "secCParas": [[{"en":"英文句","cn":"中文译文","pivot":"重点词或空"}]],
-  "secCQuestions": [{"paraNum":1,"word":"关键目标词","pos":"词性","mean":"中文释义","stem":"英文题干","options":["选项A","选项B","选项C","选项D"],"ans":"A","sent":"定位英文原句","cn":"定位原句中文译文"}],
+  "secCQuestions": [{"paraNum":1,"word":"关键目标词","pos":"词性","mean":"中文释义","stem":"英文题干","stem_cn":"题干中文译文","options":["选项A","选项B","选项C","选项D"],"options_cn":["选项A中文译文","选项B中文译文","选项C中文译文","选项D中文译文"],"ans":"A","sent":"定位英文原句","cn":"定位原句中文译文"}],
   "secDTrans": [{"kind":"short","word":"核心词","pos":"词性","mean":"中文释义","en":"英文待译句","cn":"参考译文","keyPoints":["踩分点1","踩分点2"]}],
-  "secEWriting": ${includeWriting ? '{"title":"写作标题","prompt":"英文/中文写作要求（120-160词）","targetWords":["词1","词2","词3","词4","词5"],"outline":["首段破题","主体论证","尾段总结"],"sample":"高分英文参考范文"}' : 'null'}
+  "secEWriting": ${includeWriting ? '{"title":"写作标题","prompt":"英文写作要求（120-160词）","prompt_cn":"写作要求中文译文","targetWords":["词1","词2","词3","词4","词5"],"outline":["首段破题","主体论证","尾段总结"],"sample":"高分英文参考范文"}' : 'null'}
 }`;
 
     const rawOut = await personalModel(prompt, {
@@ -1066,7 +1180,7 @@ ${writingSchemaNote}
         if (en && cn) {
           sentenceMap.push({ en, cn, isBlank: false, qnum: 46 + pi, order: 100 + pi * 10 + si });
         }
-        return { lead: '', sent: en, word: String(seg.pivot || '').trim(), qnum: 46 + pi };
+        return { lead: '', sent: en, cn, word: String(seg.pivot || '').trim(), qnum: 46 + pi };
       }).filter(x => x.sent);
     }).filter(p => p.length);
 
@@ -1074,9 +1188,16 @@ ${writingSchemaNote}
       const qnum = 46 + idx;
       const item = resolveItem(q.word || q.pivot, q.pos, q.mean, 'c' + idx);
       const ans = String(q.ans || q.answer || 'A').trim().toUpperCase()[0] || 'A';
+      const optsCn = Array.isArray(q.options_cn || q.optionsCn) ? (q.options_cn || q.optionsCn) : [];
       const opts = (q.options || []).slice(0, 4).map((txt, oi) => {
         const lt = 'ABCD'[oi];
-        return { letter: lt, text: String(txt || '').replace(/^[A-D][\.\)\s]+/, ''), ok: lt === ans, uid: item.uid };
+        return {
+          letter: lt,
+          text: String(txt || '').replace(/^[A-D][\.\)\s]+/, ''),
+          cn: String(optsCn[oi] || '').trim(),
+          ok: lt === ans,
+          uid: item.uid,
+        };
       });
       return {
         qnum,
@@ -1084,6 +1205,7 @@ ${writingSchemaNote}
         item,
         tier: tierOf(item),
         stem: `${qnum}. ${String(q.stem || '').replace(/^\d+[\.\s]+/, '')}`,
+        stemCn: String(q.stem_cn || q.stemCn || '').trim(),
         options: opts,
         ansLetter: ans,
         sent: String(q.sent || ''),
@@ -1105,6 +1227,7 @@ ${writingSchemaNote}
     const secEWriting = (includeWriting && out.secEWriting && out.secEWriting.prompt) ? {
       title: String(out.secEWriting.title || '阶段实战写作').trim(),
       prompt: String(out.secEWriting.prompt || '').trim(),
+      promptCn: String(out.secEWriting.prompt_cn || out.secEWriting.promptCn || '').trim(),
       targetWords: Array.isArray(out.secEWriting.targetWords) ? out.secEWriting.targetWords.map(String) : [],
       outline: Array.isArray(out.secEWriting.outline) ? out.secEWriting.outline.map(String) : [],
       sample: String(out.secEWriting.sample || '').trim(),
@@ -1426,6 +1549,7 @@ async function upgradeAiReadingPaperPreservingAnswered(paper, opts = {}) {
       paper.secEWriting = {
         title: String(out.secEWriting.title || '阶段实战写作').trim(),
         prompt: String(out.secEWriting.prompt || '').trim(),
+      promptCn: String(out.secEWriting.prompt_cn || out.secEWriting.promptCn || '').trim(),
         targetWords: Array.isArray(out.secEWriting.targetWords) ? out.secEWriting.targetWords.map(String) : [],
         outline: Array.isArray(out.secEWriting.outline) ? out.secEWriting.outline.map(String) : [],
         sample: String(out.secEWriting.sample || '').trim(),
@@ -1485,6 +1609,189 @@ function maybeAutoGenerateDailyReadingPaper() {
   setTimeout(() => generateFullAiReadingPaper({ silent: true }), 450);
 }
 
+function getWritingPaperLineMode() {
+  const m = typeof state !== 'undefined' ? state.writingPaperStyle : 'single';
+  return (m === 'four' || m === 'keyboard') ? m : 'single';
+}
+
+function setWritingPaperStyle(mode, focusTarget) {
+  const next = (mode === 'four' || mode === 'keyboard') ? mode : 'single';
+  if (typeof state !== 'undefined') {
+    state.writingPaperStyle = next;
+    if (typeof saveState === 'function') saveState();
+  }
+  renderCurrentSubject();
+  if (next === 'keyboard') {
+    requestAnimationFrame(() => {
+      const el = focusTarget
+        ? document.querySelector(focusTarget)
+        : document.querySelector('#stage .cet-write-card textarea.cet-write-input, #stage .cet-trans-card textarea.cet-trans-input');
+      if (el && typeof el.focus === 'function') el.focus();
+    });
+  }
+}
+
+function adjustLinedPaperRows(kind, qnum, delta) {
+  if (!activeReadingPaper) return;
+  if (!activeReadingPaper._rows) activeReadingPaper._rows = {};
+  const key = kind === 'write' ? 'write' : ('t_' + qnum);
+  const def = kind === 'write' ? 10 : (delta === 0 ? 3 : 3);
+  const cur = Number(activeReadingPaper._rows[key]) || (kind === 'write' ? 10 : 3);
+  const next = delta === 0
+    ? (kind === 'write' ? 10 : 3)
+    : Math.max(kind === 'write' ? 8 : 3, Math.min(kind === 'write' ? 24 : 10, cur + delta));
+  activeReadingPaper._rows[key] = next;
+  saveState();
+  renderCurrentSubject();
+}
+
+function renderWritingSchemeAGradeHtml(paper) {
+  const fb = paper?.aiSubjectiveFeedback?.writing;
+  const essay = String(paper?.writingAnswer || '').trim();
+  const wTask = paper?.secEWriting;
+  if (!fb) {
+    if (paper?._subjectiveGrading && essay.length >= 15) {
+      return `<div class="wg-grading-wait">⏳ AI 名师正在逐句红笔精批你的作文并生成四维诊断报告…</div>`;
+    }
+    return '';
+  }
+
+  const score = Number(fb.score);
+  const maxScore = Number(fb.max) || 15;
+  const scoreTxt = Number.isFinite(score) ? (Number.isInteger(score) ? String(score) : score.toFixed(1)) : '--';
+  const band = fb.band || (score >= 13 ? '一档 · 优秀' : score >= 10.5 ? '二档 · 良好' : score >= 8 ? '三档 · 合格' : '四档 · 待提升');
+  const dims = fb.dims || {};
+  const dimItems = [
+    { label: '内容切题', val: Number(dims.content), max: 4 },
+    { label: '词汇表达', val: Number(dims.vocab), max: 4 },
+    { label: '语法准确', val: Number(dims.grammar), max: 4 },
+    { label: '结构连贯', val: Number(dims.cohesion), max: 3 },
+  ].filter(d => Number.isFinite(d.val));
+
+  const targets = Array.isArray(wTask?.targetWords) ? wTask.targetWords : [];
+  const essayLow = essay.toLowerCase();
+  const targetStatus = targets.map(w => {
+    const clean = String(w || '').trim();
+    const stem = clean.toLowerCase().replace(/(?:ing|ed|es|s)$/, '');
+    const hit = clean && (essayLow.includes(clean.toLowerCase()) || (stem.length >= 4 && essayLow.includes(stem)));
+    return { w: clean, hit };
+  }).filter(x => x.w);
+  const hitCount = targetStatus.filter(x => x.hit).length;
+
+  const rawAnns = Array.isArray(fb.annotations) ? fb.annotations.filter(a => a && a.original) : [];
+  // Build safe non-overlapping inline highlighted paragraphs on user's essay
+  const matchedAnns = [];
+  let essayMarkupHtml = '';
+  if (essay) {
+    const spans = [];
+    rawAnns.forEach((ann, idx) => {
+      const needle = String(ann.original || '').trim();
+      if (!needle) return;
+      let pos = essay.indexOf(needle);
+      if (pos < 0) pos = essay.toLowerCase().indexOf(needle.toLowerCase());
+      if (pos < 0) return;
+      const end = pos + needle.length;
+      if (spans.some(s => pos < s.end && end > s.start)) return;
+      const type = ['err', 'up', 'good'].includes(ann.type) ? ann.type : 'up';
+      const item = { ...ann, type, start: pos, end, idx: matchedAnns.length };
+      spans.push(item);
+      matchedAnns.push(item);
+    });
+    spans.sort((a, b) => a.start - b.start);
+
+    // Split into paragraphs while preserving inline spans
+    let cursor = 0;
+    let rich = '';
+    for (const sp of spans) {
+      if (sp.start > cursor) rich += esc(essay.slice(cursor, sp.start));
+      const origText = esc(essay.slice(sp.start, sp.end));
+      const selCls = sp.idx === 0 ? ' selected' : '';
+      if (sp.type === 'err') {
+        const corr = sp.correction ? `<ins>${esc(sp.correction)}</ins>` : '';
+        rich += `<span class="wg-mk wg-mk-err${selCls}" data-wg-ann="${sp.idx}" onclick="selectWritingAnnotation(${sp.idx}, this)"><del>${origText}</del>${corr}</span>`;
+      } else if (sp.type === 'good') {
+        rich += `<span class="wg-mk wg-mk-good${selCls}" data-wg-ann="${sp.idx}" onclick="selectWritingAnnotation(${sp.idx}, this)">${origText}</span>`;
+      } else {
+        rich += `<span class="wg-mk wg-mk-up${selCls}" data-wg-ann="${sp.idx}" onclick="selectWritingAnnotation(${sp.idx}, this)">${origText}</span>`;
+      }
+      cursor = sp.end;
+    }
+    if (cursor < essay.length) rich += esc(essay.slice(cursor));
+    essayMarkupHtml = rich.split(/\n+/).filter(p => p.trim()).map(p => `<p>${p}</p>`).join('');
+  }
+  window.__wgAnnotations = matchedAnns.length ? matchedAnns : rawAnns.map((a, idx) => ({ ...a, idx }));
+
+  const firstAnn = window.__wgAnnotations[0] || null;
+  const renderNoteCard = (a) => {
+    if (!a) return '';
+    const t = ['err', 'up', 'good'].includes(a.type) ? a.type : 'up';
+    const tagTxt = t === 'err' ? '语法/拼写硬伤' : (t === 'good' ? '考场亮点加分' : '表达可升格');
+    return `
+      <div class="wg-note-head">
+        <span class="wg-note-badge ${t}">${tagTxt}</span>
+        <span>${esc(a.title || a.original || '')}${a.correction ? `（${esc(a.original)} → ${esc(a.correction)}）` : ''}</span>
+      </div>
+      ${a.reason ? `<div class="wg-note-body">${esc(a.reason)}</div>` : ''}
+      ${a.upgrade ? `<div class="wg-note-up">✨ 考场高分写法：${esc(a.upgrade)}</div>` : ''}`;
+  };
+
+  return `
+    <div class="wg-report">
+      <div class="wg-dash">
+        <div class="wg-ring">
+          <div class="wg-score">${esc(scoreTxt)} <small>/ ${maxScore}</small></div>
+          <div class="wg-band">${esc(band)}</div>
+        </div>
+        <div class="wg-dims">
+          ${dimItems.map(d => `
+            <div class="wg-dim">
+              <div class="wg-dim-lbl"><span>${d.label}</span><span>${d.val} / ${d.max}</span></div>
+              <div class="wg-dim-bar"><div class="wg-dim-fill" style="width:${Math.min(100, Math.round(d.val * 100 / d.max))}%"></div></div>
+            </div>`).join('')}
+          ${targetStatus.length ? `
+            <div class="wg-hits">
+              <b>加分词命中（${hitCount}/${targetStatus.length}）：</b>
+              ${targetStatus.map(x => `<span class="wg-hit-chip ${x.hit ? 'hit' : 'miss'}">${x.hit ? '✓' : '○'} ${esc(x.w)}</span>`).join('')}
+            </div>` : ''}
+          ${(fb.summary || fb.comment) ? `<div class="wg-summary"><b>✨ 总体评语：</b>${esc(fb.summary || fb.comment)}</div>` : ''}
+        </div>
+      </div>
+
+      ${essayMarkupHtml ? `
+        <div class="wg-legend">
+          <div class="wg-legend-items">
+            <span><i style="background:#DC2626"></i>红删绿改 = 硬伤必改</span>
+            <span><i style="background:#7C3AED"></i>紫虚线 = 表达可升格</span>
+            <span><i style="background:#D97706"></i>金高光 = 亮点加分</span>
+          </div>
+          ${window.__wgAnnotations.length ? '<span>👆 点击彩色标注查看深度批注</span>' : ''}
+        </div>
+        <div class="wg-essay-box">${essayMarkupHtml}</div>` : ''}
+
+      ${firstAnn ? `<div class="wg-note-card" id="wgActiveNoteCard">${renderNoteCard(firstAnn)}</div>` : ''}
+      ${(!firstAnn && fb.improved) ? `<div class="wg-note-card"><div class="wg-note-up" style="margin-top:0">✨ 高分升格示范：${esc(fb.improved)}</div></div>` : ''}
+    </div>`;
+}
+
+function selectWritingAnnotation(idx, el) {
+  const list = window.__wgAnnotations || [];
+  const a = list[idx];
+  if (!a) return;
+  document.querySelectorAll('.wg-mk.selected').forEach(m => m.classList.remove('selected'));
+  if (el) el.classList.add('selected');
+  const box = document.getElementById('wgActiveNoteCard');
+  if (!box) return;
+  const t = ['err', 'up', 'good'].includes(a.type) ? a.type : 'up';
+  const tagTxt = t === 'err' ? '语法/拼写硬伤' : (t === 'good' ? '考场亮点加分' : '表达可升格');
+  box.innerHTML = `
+    <div class="wg-note-head">
+      <span class="wg-note-badge ${t}">${tagTxt}</span>
+      <span>${esc(a.title || a.original || '')}${a.correction ? `（${esc(a.original)} → ${esc(a.correction)}）` : ''}</span>
+    </div>
+    ${a.reason ? `<div class="wg-note-body">${esc(a.reason)}</div>` : ''}
+    ${a.upgrade ? `<div class="wg-note-up">✨ 考场高分写法：${esc(a.upgrade)}</div>` : ''}`;
+}
+
 function renderReadingExamHtml(paper) {
   if (!paper) {
     return `<div class="done-box"><h2>词量不足，暂无法生成阅读卷</h2><p>请先背诵或切换到包含至少 6 个单词的词表分组。</p></div>`;
@@ -1497,6 +1804,7 @@ function renderReadingExamHtml(paper) {
   const scoreHtml = sub ? `
     <div class="cet-score-banner">
       <div class="cet-score-big">${paper.score.right} / ${paper.score.total}（${paper.score.pct}%）</div>
+      ${paper.score.xpTotal > 0 ? `<div class="pe-xp-banner" style="margin:6px 0 6px">🏆 已计入成就墙：${paper.score.xpWords} 个核心词 · +${paper.score.xpTotal} 经验</div>` : ''}
       <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px">
         ${isShowcase
           ? '体验卷成绩不会改动你的词库错词本；<b>点击任意红/绿空位或选项即可弹出该题详解</b>，也可点顶部「对答案」在侧栏对照！'
@@ -1508,6 +1816,22 @@ function renderReadingExamHtml(paper) {
         : `<button class="primary-btn" onclick="generateFullAiReadingPaper()">✨ AI 再出一套新阅读卷</button>
            <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷卡</button>`}
     </div>` : "";
+
+  const renderXrayBlock = (lines) => {
+    const cleanLines = (lines || []).filter(Boolean);
+    if (!cleanLines.length) return '';
+    return `<div class="rs-xray-cn" aria-hidden="true"><div>${cleanLines.map(t => `<p class="rs-xray-line"><span class="rs-xray-tag">译</span>${esc(t)}</p>`).join('')}</div></div>`;
+  };
+
+  const maskSecACnForXray = (b) => {
+    if (!b || !b.cn) return '';
+    if (sub) return String(b.cn);
+    if (typeof window.__rsMaskBlankCn === 'function') {
+      const m = window.__rsMaskBlankCn(b.cn, b.item?.m || '');
+      if (m && m.masked) return m.text;
+    }
+    return `（第 ${b.qnum} 空所在句含待填空位，交卷后显示完整译文）`;
+  };
 
   const secAParaHtml = paper.secAParagraphs.map(para => {
     if (!para.length) return "";
@@ -1529,7 +1853,8 @@ function renderReadingExamHtml(paper) {
       }
       return `${esc(seg.lead)}${esc(seg.before)}<span class="${cls}" data-sec="A" data-qnum="${b.qnum}" onclick="selectReadingBlank(${seg.idx}, this)">${esc(label)}</span>${esc(seg.after)}`;
     }).join(" ");
-    return `<p>${body}</p>`;
+    const cnLines = para.map(seg => maskSecACnForXray(paper.secAItems[seg.idx])).filter(Boolean);
+    return `<p>${body}</p>${renderXrayBlock(cnLines)}`;
   }).join("");
 
   const bankHtml = `
@@ -1551,7 +1876,8 @@ function renderReadingExamHtml(paper) {
         : esc(seg.sent);
       return `${esc(seg.lead)}${hi}`;
     }).join(" ");
-    return `<p><b>[P${pi + 1}]</b> ${text}</p>`;
+    const cnLines = para.map(seg => seg.cn || '').filter(Boolean);
+    return `<p><b>[P${pi + 1}]</b> ${text}</p>${renderXrayBlock(cnLines)}`;
   }).join("");
 
   const secCQHtml = paper.secCQuestions.map(q => {
@@ -1568,6 +1894,7 @@ function renderReadingExamHtml(paper) {
     return `
       <div class="cet-q-block" data-sec="C" data-qnum="${q.qnum}">
         <div class="cet-q-stem">${esc(q.stem.replace(/<\/?u>/g, ''))}${tierBadge}${verdictHtml}</div>
+        ${q.stemCn ? renderXrayBlock([q.stemCn]) : ''}
         ${q.options.map(o => {
           let cls = "cet-opt";
           if (sub) {
@@ -1575,7 +1902,8 @@ function renderReadingExamHtml(paper) {
             else if (picked === o.letter && !o.ok) cls += " bad graded-hit";
             else cls += " graded-hit";
           } else if (picked === o.letter) cls += " sel";
-          return `<button class="${cls}" data-sec="C" data-qnum="${q.qnum}" onclick="pickReadingChoice(${q.qnum}, '${o.letter}', this)"><b>${o.letter})</b> ${esc(o.text)}</button>`;
+          const optXray = o.cn ? `<div class="rs-xray-opt-cn" aria-hidden="true"><div><span>${esc(o.cn)}</span></div></div>` : '';
+          return `<button class="${cls}" data-sec="C" data-qnum="${q.qnum}" onclick="pickReadingChoice(${q.qnum}, '${o.letter}', this)"><b>${o.letter})</b> ${esc(o.text)}${optXray}</button>`;
         }).join("")}
       </div>`;
   }).join("");
@@ -1596,7 +1924,7 @@ function renderReadingExamHtml(paper) {
       <div class="cet-passage cet-match-paras">
         ${secBParas.map(p => {
           const hi = p.pivot ? highlightWordInEx(p.en, p.pivot).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>') : esc(p.en);
-          return `<p><b>[${esc(p.label)}]</b> ${hi}</p>`;
+          return `<p><b>[${esc(p.label)}]</b> ${hi}</p>${p.cn ? renderXrayBlock([p.cn]) : ''}`;
         }).join('')}
       </div>
       <div class="cet-match-list">
@@ -1611,6 +1939,7 @@ function renderReadingExamHtml(paper) {
           return `
             <div class="cet-q-block cet-match-row" data-sec="B" data-qnum="${q.qnum}">
               <div class="cet-q-stem">${q.qnum}. ${esc(q.stmt)}${verdictHtml}</div>
+              ${q.cn ? renderXrayBlock([q.cn]) : ''}
               <div class="cet-match-opts">
                 ${secBLabels.map(lt => {
                   let cls = 'cet-match-btn';
@@ -1626,25 +1955,49 @@ function renderReadingExamHtml(paper) {
         }).join('')}
       </div>` : '';
 
+  const lineMode = getWritingPaperLineMode();
   const secDTrans = paper.secDTrans || [];
   const secDHtml = secDTrans.length ? `
       <div class="cet-sec-title" data-rs-sec-anchor="T">Section D &nbsp; Translation（短句与长难句精译 · 第 51–${50 + secDTrans.length} 题）</div>
       <div class="cet-dir">
-        <b>Directions:</b> Translate the following English sentences into natural Chinese. You may handwrite directly below or type into the box.
+        <b>Directions:</b> Translate the following sentences accurately. You may handwrite directly on the lined paper below or type into the box.
       </div>
       <div class="cet-trans-list">
         ${secDTrans.map(t => {
           const val = (paper.answersTrans || {})[t.qnum] || '';
           const aiFb = (paper.aiSubjectiveFeedback?.trans || []).find(x => Number(x.qnum) === t.qnum);
+          const isZhToEn = t.dir === 'zh2en' || /[\u4e00-\u9fff]/.test(String(t.en || ''));
+          const isKb = lineMode === 'keyboard';
+          const tLineCls = (isZhToEn && lineMode === 'four') ? 'mode-four' : 'mode-single';
+          const defaultRows = t.kind === 'long' ? 4 : 3;
+          const rows = Number(paper._rows?.['t_' + t.qnum]) || defaultRows;
+          const sheetH = rows * 36 + 14;
+          const transBodyHtml = isKb
+            ? `<textarea class="cet-trans-input rs-lined-ta mode-single" rows="${rows}" style="min-height:${sheetH}px" placeholder="键盘输入译文…" oninput="setReadingTransAnswer(${t.qnum}, this.value)">${esc(val)}</textarea>`
+            : `<div class="cet-trans-input rs-lined-paper ${tLineCls}" style="min-height:${sheetH}px" aria-label="翻译横线手写纸">${val ? `<div class="rs-lined-readonly-txt">${esc(val)}</div>` : `<span class="rs-lined-ph">请用顶部「答题笔」手写译文（需打字请切至「键盘输入」）</span>`}</div>`;
           return `
             <div class="cet-q-block cet-trans-card" data-sec="T" data-qnum="${t.qnum}">
               <div class="cet-trans-head">
                 <span class="cet-trans-tag ${t.kind === 'long' ? 'long' : 'short'}">${t.kind === 'long' ? '长难句精译' : '核心短句翻译'}</span>
                 <span class="cet-trans-num">第 ${t.qnum} 题</span>
                 ${aiFb ? `<span class="cet-q-verdict ok">AI 评分 ${esc(aiFb.score)}/${esc(aiFb.max || 10)}</span>` : ''}
+                <div class="rs-line-seg" style="margin-left:auto">
+                  <button type="button" class="${(!isKb && (!isZhToEn || lineMode==='single'))?'active':''}" onclick="setWritingPaperStyle('single')">真题单横线</button>
+                  ${isZhToEn ? `<button type="button" class="${lineMode==='four'?'active':''}" onclick="setWritingPaperStyle('four')">英文四线三格</button>` : ''}
+                  <button type="button" class="${isKb?'active':''}" onclick="setWritingPaperStyle('keyboard', '#stage .cet-trans-card[data-qnum=\\'${t.qnum}\\'] textarea.cet-trans-input')">键盘输入</button>
+                </div>
               </div>
               <div class="cet-trans-en">${esc(t.en)}</div>
-              <textarea class="cet-trans-input" rows="${t.kind === 'long' ? 3 : 2}" placeholder="在此输入译文，或直接用答题笔在卷面下方空白处手写作答…" oninput="setReadingTransAnswer(${t.qnum}, this.value)">${esc(val)}</textarea>
+              ${sub
+                ? (t.cn ? renderXrayBlock([t.cn]) : '')
+                : renderXrayBlock(['🛡️ 翻译题防剧透保护：提交试卷后此处将同步展开参考译文（生词仍可点击上方单词单独查译）'])}
+              <div class="rs-lined-sheet compact">
+                ${transBodyHtml}
+                <div class="rs-lined-foot">
+                  <span>📝 翻译答题纸 · ${rows} 行${isKb ? '（键盘输入模式）' : '（纯手写横线纸 · 不唤起系统输入法）'}</span>
+                  <button type="button" class="rs-lined-btn" onclick="adjustLinedPaperRows('trans', ${t.qnum}, 2)">＋ 加 2 行</button>
+                </div>
+              </div>
               ${sub ? `
                 <div class="cet-trans-ref">
                   <div><b>参考译文：</b>${esc(t.cn)}</div>
@@ -1655,11 +2008,39 @@ function renderReadingExamHtml(paper) {
         }).join('')}
       </div>` : '';
 
+  const writeRows = Number(paper._rows?.write) || 10;
+  const writeGutterHtml = Array.from({ length: writeRows }, (_, idx) => {
+    const i = idx + 1;
+    let label = String(i), cls = '';
+    if (i === 4) { label = '~60词'; cls = 'milestone'; }
+    else if (i === 8) { label = '~120词'; cls = 'milestone'; }
+    else if (i === 10) { label = '~150词'; cls = 'milestone'; }
+    return `<div class="rs-lined-grow ${cls}">${label}</div>`;
+  }).join('');
+
+  const writeSheetH = writeRows * 36 + 18;
+  const writeIsKb = lineMode === 'keyboard';
+  const writeVal = paper.writingAnswer || '';
+  const writeAreaHtml = writeIsKb
+    ? `<textarea class="cet-write-input rs-lined-ta mode-single" rows="${writeRows}" style="min-height:${writeSheetH}px" placeholder="键盘输入英文作文（120–160 词）…" oninput="setReadingWritingAnswer(this.value)">${esc(writeVal)}</textarea>`
+    : `<div class="cet-write-input rs-lined-paper ${lineMode==='four'?'mode-four':'mode-single'}" style="min-height:${writeSheetH}px" aria-label="作文横线手写纸">${writeVal ? `<div class="rs-lined-readonly-txt">${esc(writeVal)}</div>` : `<span class="rs-lined-ph">请用顶部「答题笔」手写英文作文（需打字请切至「键盘输入」）</span>`}</div>`;
+
   const secEHtml = paper.secEWriting ? `
-      <div class="cet-sec-title" data-rs-sec-anchor="E">Section E &nbsp; Writing（满 5 个达标日解锁 · 阶段实战写作）</div>
+      <div class="cet-sec-title" data-rs-sec-anchor="E">Section E &nbsp; Writing（${isShowcase ? '官方实战写作体验' : '满 5 个达标日解锁 · 阶段实战写作'}）</div>
       <div class="cet-write-card" data-sec="E">
-        <div class="cet-write-title">✍️ ${esc(paper.secEWriting.title || '阶段实战写作')}</div>
+        <div class="cet-write-head-row">
+          <div class="cet-write-title" style="margin-bottom:0">✍️ ${esc(paper.secEWriting.title || '阶段实战写作')}</div>
+          <div class="cet-write-head-acts">
+            <div class="rs-line-seg">
+              <button type="button" class="${lineMode==='single'?'active':''}" onclick="setWritingPaperStyle('single')">真题单横线</button>
+              <button type="button" class="${lineMode==='four'?'active':''}" onclick="setWritingPaperStyle('four')">英文四线三格</button>
+              <button type="button" class="${lineMode==='keyboard'?'active':''}" onclick="setWritingPaperStyle('keyboard', '#stage .cet-write-card textarea.cet-write-input')">键盘输入</button>
+            </div>
+            <button type="button" class="rs-wz-open-btn" onclick="openWritingZoomStudio()" title="全屏放大写作区，大行距沉浸手写/打字">⤢ 放大书写</button>
+          </div>
+        </div>
         <div class="cet-write-prompt">${esc(paper.secEWriting.prompt)}</div>
+        ${paper.secEWriting.promptCn ? renderXrayBlock([paper.secEWriting.promptCn]) : ''}
         ${paper.secEWriting.targetWords?.length ? `
           <div class="cet-write-targets">
             <b>建议融入加分词：</b>${paper.secEWriting.targetWords.map(w => `<span>${esc(w)}</span>`).join('')}
@@ -1668,16 +2049,26 @@ function renderReadingExamHtml(paper) {
           <div class="cet-write-outline">
             <b>审题提纲：</b>${paper.secEWriting.outline.map((o, i) => `${i + 1}. ${esc(o)}`).join(' · ')}
           </div>` : ''}
-        <textarea class="cet-write-input" rows="6" placeholder="在此撰写作文（120–160 词），或使用答题笔在草稿纸/卷面手写作答…" oninput="setReadingWritingAnswer(this.value)">${esc(paper.writingAnswer || '')}</textarea>
+        <div class="rs-lined-sheet">
+          <div class="rs-lined-body">
+            <div class="rs-lined-gutter" aria-hidden="true">${writeGutterHtml}</div>
+            ${writeAreaHtml}
+          </div>
+          <div class="rs-lined-foot">
+            <span class="rs-write-foot-meta">📝 作文答题卡 · ${writeRows} 行${writeIsKb ? '（键盘输入模式）' : '（纯手写横线纸 · 不唤起系统输入法）'}</span>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="rs-lined-btn" onclick="adjustLinedPaperRows('write', 0, 4)">＋ 加 4 行</button>
+              ${writeRows > 10 ? `<button type="button" class="rs-lined-btn" onclick="adjustLinedPaperRows('write', 0, 0)">还原 10 行</button>` : ''}
+            </div>
+          </div>
+        </div>
         ${sub ? `
-          <div class="cet-trans-ref">
-            ${paper.aiSubjectiveFeedback?.writing ? `
-              <div class="cet-trans-ai" style="margin-bottom:8px">
-                <b>✨ AI 作文评分：${esc(paper.aiSubjectiveFeedback.writing.score)} / ${esc(paper.aiSubjectiveFeedback.writing.max || 15)}</b> — ${esc(paper.aiSubjectiveFeedback.writing.comment || '')}
-                ${paper.aiSubjectiveFeedback.writing.improved ? `<div style="margin-top:4px"><b>升格示范句：</b>${esc(paper.aiSubjectiveFeedback.writing.improved)}</div>` : ''}
-              </div>` : ''}
-            ${paper.secEWriting.sample ? `<div><b>高分参考范文：</b><div style="margin-top:4px;white-space:pre-line;font-family:Georgia,serif">${esc(paper.secEWriting.sample)}</div></div>` : ''}
-          </div>` : ''}
+          ${renderWritingSchemeAGradeHtml(paper)}
+          ${paper.secEWriting.sample ? `
+            <details class="wg-sample-fold">
+              <summary>📖 展开高分参考范文</summary>
+              <div class="wg-sample-body">${esc(paper.secEWriting.sample)}</div>
+            </details>` : ''}` : ''}
       </div>` : '';
 
   return `
@@ -1737,15 +2128,21 @@ function renderReadingExamHtml(paper) {
       ${extraReadingHtml(paper)}
 
       ${!sub ? `
-        <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
+        <div class="rs-submit-bar">
+          <button type="button" class="primary-btn rs-submit-btn" onclick="submitReadingExam()">✅ 填入答案判分</button>
           ${hasAi
-            ? `<button type="button" class="primary-btn" style="flex:1 1 220px;padding:12px;margin:0;font-size:15px" onclick="recognizeReadingHandwrittenAnswers(true)">✨ AI 识别手写并自动改卷</button>
-               <button type="button" class="pill-btn" style="padding:11px 14px;font-size:13px;font-weight:750" onclick="submitReadingExam()">✅ 直接交卷判分</button>`
-            : `<button type="button" class="primary-btn" style="flex:1 1 220px;padding:12px;margin:0;font-size:15px" onclick="submitReadingExam()">✅ 交卷判分（已点选答案）</button>
-               <button type="button" class="pill-btn" style="padding:11px 14px;font-size:13px;font-weight:750" onclick="openReadingAnswerPane('A')">📋 手动对全卷答案</button>`}
+            ? `<button type="button" class="primary-btn rs-submit-btn rs-hw-grade-btn" onclick="recognizeReadingHandwrittenAnswers(true)">✍️ 手写答案判分</button>`
+            : `<div class="rs-hw-tip-wrap">
+                 <button type="button" class="rs-submit-btn rs-hw-grade-btn locked" aria-describedby="rsHwTipPop" onclick="event.stopPropagation();this.parentElement.classList.toggle('tip-open')">✍️ 手写答案判分</button>
+                 <div class="rs-hw-tip-pop" id="rsHwTipPop" role="tooltip">
+                   <div class="rs-hw-tip-txt">🔑 接入个人 AI API 后，可直接识别卷面手写的字母、勾选与翻译/写作译文并自动评分（兼容红笔自改卷面）。</div>
+                   <button type="button" class="rs-hw-tip-link" onclick="event.stopPropagation();this.closest('.rs-hw-tip-wrap')?.classList.remove('tip-open');openAISetup()">去接入 AI →</button>
+                 </div>
+               </div>`}
+          <button type="button" class="pill-btn rs-submit-sub-btn" onclick="toggleReadingAnswerPane('A')">📋 手动对全卷答案</button>
           ${isShowcase
-            ? `<button type="button" class="pill-btn" onclick="openShowcaseReadingPaper(true)">↺ 重置体验卷</button>`
-            : (hasAi ? `<button type="button" class="pill-btn" ${aiReadingGenerating ? 'disabled' : ''} onclick="generateFullAiReadingPaper()">✨ AI 换一套新卷</button>` : '')}
+            ? `<button type="button" class="pill-btn rs-submit-sub-btn rs-reset-btn" onclick="openShowcaseReadingPaper(true)">↺ 重置体验卷</button>`
+            : (hasAi ? `<button type="button" class="pill-btn rs-submit-sub-btn rs-reset-btn" ${aiReadingGenerating ? 'disabled' : ''} onclick="generateFullAiReadingPaper()">✨ AI 换一套新卷</button>` : '')}
         </div>` : `
         <div style="text-align:center;margin-top:12px">
           ${isShowcase

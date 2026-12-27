@@ -261,12 +261,25 @@ async function clearDownloadedVisualPack() {
 }
 
 /* ==================== UNIFIED "全部" + 官方下载中心 MODAL ==================== */
+let downloadedDictPackIds = new Set();
+
+async function refreshDownloadedDictPackIds() {
+  try {
+    if (typeof listDownloadedDictPacksFromIdb === "function") {
+      const list = await listDownloadedDictPacksFromIdb();
+      downloadedDictPackIds = new Set(list.map(x => x.id));
+    }
+  } catch {}
+}
+
 async function openAllDecksModal(initialTab) {
   if (initialTab === "store" || initialTab === "mine") allDecksTab = initialTab;
+  await refreshDownloadedDictPackIds();
   renderAllDecksModal();
   document.getElementById("allDecksModal").classList.add("open");
   await loadStoreCatalog(false);
   await refreshVisualPackStatus();
+  await refreshDownloadedDictPackIds();
   if (document.getElementById("allDecksModal")?.classList.contains("open")) {
     renderAllDecksModal();
   }
@@ -434,7 +447,140 @@ function renderAllDecksModal() {
             <div class="store-prog-txt" id="progTxt_${esc(d.id)}">准备下载…</div>
           </div>
         </div>`;
+    }).join("")}
+    ${renderOfflineDictPacksSection()}`;
+}
+
+function renderOfflineDictPacksSection() {
+  const dictPacks = (STORE_CATALOG && Array.isArray(STORE_CATALOG.dictPacks) && STORE_CATALOG.dictPacks.length)
+    ? STORE_CATALOG.dictPacks
+    : [{
+        id: "offline_dict_en", lang: "en", name: "全量英汉离线词典（ECDICT 精选）",
+        ico: "英", color: "#1F4E79", sizeLabel: "4.55 MB · 58,226词 + 词形还原",
+        badge: "内置默认 · MIT 开源", builtin: true,
+        desc: "随软件内置的轻量全量英汉离线词典，完全断网也能秒查生词；不需要时可在此移除，随时恢复。"
+      }];
+  return `
+    <div class="store-top-bar" style="margin-top:14px">
+      <span>📖 离线词典包（英汉内置可删 · 其他语种按需下载）</span>
+    </div>
+    ${dictPacks.map(p => {
+      const isBuiltin = !!p.builtin;
+      const installed = isBuiltin
+        ? (typeof isOfflineDictEnabled === "function" ? isOfflineDictEnabled(p.id) : true)
+        : downloadedDictPackIds.has(p.id);
+      const actBtns = isBuiltin
+        ? (installed
+            ? `<div class="store-card-acts"><span class="badge new">已内置启用</span><button class="ad-del" onclick="removeOfflineDictPack('${esc(p.id)}')">删除</button></div>`
+            : `<button class="sync-mini-btn primary" onclick="restoreOfflineDictPack('${esc(p.id)}')">⬇ 恢复内置词典</button>`)
+        : (installed
+            ? `<div class="store-card-acts"><span class="badge new">已下载</span><button class="ad-del" onclick="removeOfflineDictPack('${esc(p.id)}')">删除</button></div>`
+            : `<div class="store-card-acts">
+                <button class="sync-mini-btn primary" id="btnDlDict_${esc(p.id)}" onclick="downloadOfflineDictPack('${esc(p.id)}')">⬇ 下载</button>
+                <button class="sync-mini-btn" onclick="importLocalOfflineDictPack('${esc(p.id)}','${esc(p.lang || '')}')">导入 JSON</button>
+              </div>`);
+      return `
+        <div class="store-card" id="storeDict_${esc(p.id)}">
+          <div class="store-card-top">
+            <div class="ad-ico" style="background:${esc(p.color || '#1F4E79')}">${esc(p.ico || '词')}</div>
+            <div class="ad-body">
+              <div class="ad-title">${esc(p.name)}</div>
+              <div class="ad-meta">${esc(p.sizeLabel || '')}</div>
+            </div>
+          </div>
+          <div class="store-card-act-row">
+            <span class="badge">${esc(p.badge || '离线词典')}</span>
+            ${actBtns}
+          </div>
+          <div class="store-desc">${esc(p.desc || '')}</div>
+        </div>`;
     }).join("")}`;
+}
+
+async function removeOfflineDictPack(packId) {
+  const p = ((STORE_CATALOG && STORE_CATALOG.dictPacks) || []).find(x => x.id === packId);
+  const label = p ? p.name : packId;
+  if (!confirm(`确定删除离线词典「${label}」吗？\n删除后将不再加载该离线词典（随时可在下载中心一键恢复/重下）。`)) return;
+  if (packId === "offline_dict_en") {
+    if (!Array.isArray(state.removedOfflineDicts)) state.removedOfflineDicts = [];
+    if (!state.removedOfflineDicts.includes(packId)) state.removedOfflineDicts.push(packId);
+    if (typeof unloadOfflineEnglishDict === "function") unloadOfflineEnglishDict();
+    saveState();
+  } else {
+    if (typeof removeDownloadedDictPackFromIdb === "function") await removeDownloadedDictPackFromIdb(packId);
+    if (p?.lang && typeof unregisterExtraOfflineDictPack === "function") unregisterExtraOfflineDictPack(p.lang);
+    downloadedDictPackIds.delete(packId);
+  }
+  showKeyToast(`已移除离线词典「${label}」`, "");
+  renderAllDecksModal();
+}
+
+async function restoreOfflineDictPack(packId) {
+  if (!Array.isArray(state.removedOfflineDicts)) state.removedOfflineDicts = [];
+  state.removedOfflineDicts = state.removedOfflineDicts.filter(x => x !== packId);
+  saveState();
+  if (packId === "offline_dict_en" && typeof ensureOfflineEnglishDictLoaded === "function") {
+    await ensureOfflineEnglishDictLoaded();
+  }
+  playSfx("ok");
+  showKeyToast("已恢复内置全量英汉离线词典（58,226 词）！", "ok");
+  renderAllDecksModal();
+}
+
+async function downloadOfflineDictPack(packId) {
+  const p = ((STORE_CATALOG && STORE_CATALOG.dictPacks) || []).find(x => x.id === packId);
+  if (!p) return;
+  const btn = document.getElementById("btnDlDict_" + packId);
+  if (btn) { btn.disabled = true; btn.textContent = "下载中…"; }
+  try {
+    if (!p.downloadUrl) throw new Error("该语种云端词典包正在制作中，可点右侧「导入 JSON」导入自定义离线词典");
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const tm = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+    const r = await fetch(p.downloadUrl, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
+    if (tm) clearTimeout(tm);
+    if (!r.ok) throw new Error(`该语种官方词典包尚未上线 (HTTP ${r.status})，可先用「免 Key 免费在线翻译」或点击「导入 JSON」`);
+    const obj = await r.json();
+    const entries = obj?.entries || obj;
+    if (!entries || typeof entries !== "object" || !Object.keys(entries).length) throw new Error("词典包格式无效");
+    const packObj = { id: p.id, lang: p.lang || "other", name: p.name, entries, count: Object.keys(entries).length, updatedAt: Date.now() };
+    if (typeof saveDownloadedDictPackToIdb === "function") await saveDownloadedDictPackToIdb(packObj);
+    if (typeof registerExtraOfflineDictPack === "function") registerExtraOfflineDictPack(packObj.lang, entries);
+    downloadedDictPackIds.add(p.id);
+    playSfx("ok");
+    showKeyToast(`已下载「${p.name}」（${packObj.count} 词条）！`, "ok");
+    renderAllDecksModal();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "⬇ 下载"; }
+    showKeyToast(e.message || "词典包下载失败", "mid");
+  }
+}
+
+function importLocalOfflineDictPack(packId, lang) {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".json,application/json";
+  inp.onchange = async () => {
+    const file = inp.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const obj = JSON.parse(txt);
+      const entries = (obj && typeof obj.entries === "object") ? obj.entries : obj;
+      if (!entries || typeof entries !== "object" || Array.isArray(entries) || !Object.keys(entries).length) {
+        throw new Error('JSON 需为 {"词条": ["音标", "中文释义"]} 或 {"entries": {...}} 格式');
+      }
+      const packObj = { id: packId, lang: lang || "custom", name: file.name, entries, count: Object.keys(entries).length, updatedAt: Date.now() };
+      if (typeof saveDownloadedDictPackToIdb === "function") await saveDownloadedDictPackToIdb(packObj);
+      if (typeof registerExtraOfflineDictPack === "function") registerExtraOfflineDictPack(packObj.lang, entries);
+      downloadedDictPackIds.add(packId);
+      playSfx("ok");
+      showKeyToast(`已导入离线词典（${packObj.count} 词条）！`, "ok");
+      renderAllDecksModal();
+    } catch (e) {
+      showKeyToast("导入失败：" + (e.message || "JSON 格式错误"), "no");
+    }
+  };
+  inp.click();
 }
 
 async function onRefreshStoreCatalog() {

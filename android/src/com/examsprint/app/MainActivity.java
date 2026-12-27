@@ -15,6 +15,7 @@ import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
@@ -54,6 +55,9 @@ import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URL;
+import java.net.URLEncoder;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -65,6 +69,15 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private WebView webView;
     private static final int PICK_MATERIAL = 3406;
     private ValueCallback<Uri[]> fileSelection;
+    private volatile boolean suppressSelectionActionMode = false;
+
+    @Override
+    public void onActionModeStarted(android.view.ActionMode mode) {
+        super.onActionModeStarted(mode);
+        if (suppressSelectionActionMode && mode != null) {
+            mode.finish();
+        }
+    }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -1078,6 +1091,149 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     });
                 }
             });
+        }
+
+        private final ExecutorService translateExecutor = Executors.newCachedThreadPool();
+
+        @JavascriptInterface
+        public void freeTranslateAsync(final int reqId, final String text, final String mode, final String fromLang, final String toLang) {
+            translateExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final String res = freeTranslate(text, mode, fromLang, toLang);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (webView != null) {
+                                webView.evaluateJavascript(
+                                        "window.__onAndroidFreeTranslate && window.__onAndroidFreeTranslate(" + reqId + "," + JSONObject.quote(res) + ");",
+                                        null
+                                );
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String freeTranslate(final String text, final String mode, final String fromLang, final String toLang) {
+            if (text == null || text.trim().isEmpty()) return "{\"ok\":false}";
+            final String q = text.trim().length() > 600 ? text.trim().substring(0, 600) : text.trim();
+            final String sl = (fromLang == null || fromLang.isEmpty()) ? "en" : fromLang;
+            final String tl = (toLang == null || toLang.isEmpty()) ? "zh-CN" : toLang;
+            // 1) Word mode: Youdao fast suggest (great reliability in China & global, ~80ms)
+            if ("word".equals(mode) && q.indexOf(' ') < 0) {
+                try {
+                    String u = "https://dict.youdao.com/suggest?num=1&ver=3.0&doctype=json&cache=false&le=en&q=" + URLEncoder.encode(q, "UTF-8");
+                    String body = httpGetText(u, 2200, 2600);
+                    if (body != null && body.startsWith("{")) {
+                        JSONObject root = new JSONObject(body);
+                        JSONObject data = root.optJSONObject("data");
+                        JSONArray entries = data != null ? data.optJSONArray("entries") : null;
+                        if (entries != null && entries.length() > 0) {
+                            JSONObject first = entries.getJSONObject(0);
+                            String exp = first.optString("explain", "").trim();
+                            if (!exp.isEmpty()) {
+                                JSONObject out = new JSONObject();
+                                out.put("ok", true);
+                                out.put("engine", "有道词典免Key接口");
+                                out.put("translation", exp);
+                                return out.toString();
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            // 2) MyMemory public endpoint (fast & reachable directly in Mainland China without VPN)
+            try {
+                String u = "https://api.mymemory.translated.net/get?q=" + URLEncoder.encode(q.length() > 460 ? q.substring(0, 460) : q, "UTF-8")
+                        + "&langpair=" + URLEncoder.encode(sl + "|" + tl, "UTF-8");
+                String body = httpGetText(u, 2400, 3000);
+                if (body != null && body.startsWith("{")) {
+                    JSONObject root = new JSONObject(body);
+                    JSONObject rd = root.optJSONObject("responseData");
+                    String tr = rd != null ? rd.optString("translatedText", "").trim() : "";
+                    if (!tr.isEmpty() && !tr.toUpperCase(Locale.ROOT).startsWith("MYMEMORY WARNING") && !tr.equalsIgnoreCase(q)) {
+                        JSONObject out = new JSONObject();
+                        out.put("ok", true);
+                        out.put("engine", "MyMemory 免费接口");
+                        out.put("translation", tr);
+                        return out.toString();
+                    }
+                }
+            } catch (Exception ignored) {}
+            // 3) Google GTX public translate endpoint (short connect timeout so blocked networks never hang)
+            try {
+                String u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl="
+                        + URLEncoder.encode(sl, "UTF-8") + "&tl=" + URLEncoder.encode(tl, "UTF-8")
+                        + "&dt=t&q=" + URLEncoder.encode(q, "UTF-8");
+                String body = httpGetText(u, 1800, 2400);
+                if (body != null && body.startsWith("[")) {
+                    JSONArray arr = new JSONArray(body);
+                    JSONArray segs = arr.optJSONArray(0);
+                    if (segs != null && segs.length() > 0) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < segs.length(); i++) {
+                            JSONArray seg = segs.optJSONArray(i);
+                            if (seg != null && seg.length() > 0 && !seg.isNull(0)) sb.append(seg.optString(0, ""));
+                        }
+                        String tr = sb.toString().trim();
+                        if (!tr.isEmpty()) {
+                            JSONObject out = new JSONObject();
+                            out.put("ok", true);
+                            out.put("engine", "Google 免费翻译");
+                            out.put("translation", tr);
+                            return out.toString();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "{\"ok\":false}";
+        }
+
+        private String httpGetText(String urlStr, int connectTimeoutMs, int readTimeoutMs) throws Exception {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(connectTimeoutMs);
+                conn.setReadTimeout(readTimeoutMs);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 DingDeck");
+                if (conn.getResponseCode() != 200) return null;
+                try (InputStream is = new BufferedInputStream(conn.getInputStream());
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                    return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                }
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+
+        @JavascriptInterface
+        public boolean saveTextFile(final String filename, final String content) {
+            if (filename == null || content == null) return false;
+            try {
+                String safe = filename.replaceAll("[\\\\/:*?\"<>|]", "_");
+                File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) dir = getFilesDir();
+                if (!dir.exists()) dir.mkdirs();
+                File dst = new File(dir, safe);
+                try (FileOutputStream fos = new FileOutputStream(dst)) {
+                    fos.write(content.getBytes(StandardCharsets.UTF_8));
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void setReadingSelectActive(final boolean active) {
+            suppressSelectionActionMode = active;
         }
 
         @JavascriptInterface

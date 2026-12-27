@@ -102,7 +102,7 @@ body.ink-work #stage .lesson-face { padding:13px 4px }
 #penPane {
   display:flex; flex-direction:column; position:fixed; inset:0 0 0 var(--ink-test-width);
   background:var(--card); color:var(--text); z-index:80; padding:10px;
-  border-left:1px solid var(--border); gap:8px; overflow:auto;
+  border-left:1px solid var(--border); gap:8px; overflow:hidden;
   transition:left .42s cubic-bezier(.22,1,.36,1), right .42s cubic-bezier(.22,1,.36,1), top .42s cubic-bezier(.22,1,.36,1);
 }
 /* Left-handed layout: handwriting sheet on left, question card on right */
@@ -127,7 +127,7 @@ body.ink-work.scan-ink-mode.ink-review-expand:not(.ink-review-peek) #penPane .in
 .ink-tools button { background:var(--bg); color:var(--primary); padding:5.5px 8.5px; border:1px solid var(--border); border-radius:8px; font-size:12.5px; cursor:pointer }
 .ink-tools button[aria-pressed=true],#inkAnalyze { background:var(--primary); color:var(--card) }
 .ink-paper {
-  flex:1; min-height:140px; overflow:hidden; position:relative; overscroll-behavior:contain;
+  flex:1 1 0; min-height:110px; overflow:hidden; position:relative; overscroll-behavior:contain;
   background-color:var(--card, #fff);
   background-image:radial-gradient(circle, rgba(148,163,184,0.42) 1.1px, transparent 1.1px);
   background-size:22px 22px;
@@ -154,6 +154,7 @@ body.dark .ink-paper {
   body.ink-work #stage { min-height:0; margin:0 auto!important }
   body.ink-work #stage .quiz-v-spacer { display:none }
   body.ink-work, #penPane { --ink-test-height:39vh; --ink-test-width:100% }
+  body.ink-work.pe-ink-mode, body.ink-work.pe-ink-mode #penPane { --ink-test-height:44vh; --ink-test-width:100% }
   body.ink-work.scan-ink-mode, body.ink-work.scan-ink-mode #penPane { --ink-test-height:44vh; --ink-test-width:100% }
   body.ink-work.scan-ink-mode.ink-review-expand,
   body.ink-work.scan-ink-mode.ink-review-expand #penPane { --ink-test-height:74vh; --ink-test-width:100% }

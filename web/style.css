@@ -134,19 +134,77 @@ body.dark .seg button.active { color: #0F172A; }
 }
 .chk-chip.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
 
-/* Progress */
+/* Progress — Restrained Bottom-Edge Ambient Mist Glow (No solid bar line) */
 .progress-wrap {
-  background: var(--card); border: 1px solid var(--border); border-radius: 11px;
-  padding: 7px 11px; margin-bottom: 8px;
+  position: relative;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  padding: 9px 12px 10px; margin-bottom: 8px;
   max-height: 90px; overflow: hidden;
   transition: max-height .38s cubic-bezier(0.22, 1, 0.36, 1), opacity .28s ease, padding .38s cubic-bezier(0.22, 1, 0.36, 1), margin .38s cubic-bezier(0.22, 1, 0.36, 1), border-color .28s ease;
 }
 .progress-meta {
-  display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; flex-wrap: wrap; gap: 4px;
+  position: relative; z-index: 2;
+  display: flex; justify-content: space-between; align-items: center; font-size: 11.8px; color: var(--muted); margin-bottom: 0; flex-wrap: wrap; gap: 4px;
 }
 .progress-meta b { color: var(--text); }
 .bar { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--primary); width: 0%; transition: width .25s ease; }
+
+.dd-glow-card {
+  position: relative;
+  overflow: hidden;
+  --pg-rgb: 148, 163, 184;
+}
+.dd-glow-card > .ins-title-row,
+.dd-glow-card > .countdown-row,
+.dd-glow-card > .dashboard-progress {
+  position: relative;
+  z-index: 2;
+}
+.dd-glow-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  pointer-events: none;
+  z-index: 1;
+}
+.dd-glow-layer.dd-glow-dash {
+  height: 26px;
+}
+.dd-glow-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(
+    to top,
+    rgba(var(--pg-rgb), 0.16) 0%,
+    rgba(var(--pg-rgb), 0.065) 46%,
+    rgba(var(--pg-rgb), 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  transition: width .42s cubic-bezier(0.22, 1, 0.36, 1), opacity .28s ease;
+}
+.dd-glow-fill.full {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+body.dark .dd-glow-fill,
+body.immersive .dd-glow-fill {
+  background: linear-gradient(
+    to top,
+    rgba(var(--pg-rgb), 0.22) 0%,
+    rgba(var(--pg-rgb), 0.085) 48%,
+    rgba(var(--pg-rgb), 0) 100%
+  );
+}
+.dd-glow-card.dd-glow-zero .dd-glow-fill {
+  opacity: 0;
+}
 
 /* Main Stage (Card + Elevated Action Dock right below card!) */
 .stage { flex: 1; display: flex; flex-direction: column; }
@@ -1473,7 +1531,7 @@ body.layout-editing .stage > .prev-word-card * { pointer-events: none; }
   .kpi-num.green { color: var(--green); }
   .kpi-num.red { color: var(--red); }
   .kpi-lbl { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
-  .ins-prog-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .ins-prog-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 0; }
 
   /* Interactive Recent History Feed */
   .hist-feed {

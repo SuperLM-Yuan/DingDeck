@@ -2,16 +2,23 @@
 (function () {
   const STUDIO = {
     fs: false,
-    draftOpen: true,
+    draftOpen: false,
     sideView: 'draft',  // 'draft' | 'answers'
     answerSec: 'A',     // 'A' | 'C' | 'D'
     paperSide: 'right', // 'right' => Left Draft + Right Paper (default); 'left' => Left Paper + Right Draft
-    tool: 'select',     // 'select' | 'answer-pen' | 'grade-pen' | 'highlighter' | 'eraser'
+    railSide: 'right',  // 'right' | 'left' active scroll-rail edge when draft is closed
+    railAnimTimers: [],
+    railLeftEl: null,
+    railRightEl: null,
+    holdRingEl: null,
+    tool: 'select',     // 'select' (pure read / non-fs safe) | 'answer-pen' | 'grade-pen' | 'highlighter' | 'eraser'
     lastDrawTool: 'answer-pen',
     answerPenColor: '#1D4ED8',
     answerPenWidth: 2.2,
     gradePenColor: '#DC2626',
     gradePenWidth: 2.5,
+    highlighterColor: '#FACC15',
+    highlighterWidth: 15,
     draftColor: '#0F172A',
     draftTool: 'pen',   // 'pen' | 'eraser' | 'move'
     paperId: '',
@@ -37,8 +44,49 @@
     saveTimers: {},
     animatingLayout: false,
     flipAnims: [],
+    closingPaneEl: null,
     aiGradeBusy: false,
+    xrayLocked: false,
+    xrayPeeking: false,
+    xrayPalmHold: false,
+    xrayPalmTimer: 0,
+    xraySpaceHold: false,
+    xrayTabEl: null,
+    xrayGlowEl: null,
+    xraySyncRaf: 0,
+    activeInkPointers: new Set(),
+    lastPenAt: 0,
   };
+
+  function isPortraitDrawerMode() {
+    return window.innerWidth < 720 || (window.innerWidth < 860 && window.innerHeight > window.innerWidth);
+  }
+
+  function syncAndroidReadingSelectGuard() {
+    if (typeof window.AndroidBridge?.setReadingSelectActive !== 'function') return;
+    const paperEl = document.querySelector('#stage .cet-paper');
+    const activeEl = document.activeElement;
+    const isEditableFocused = Boolean(activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT'));
+    const shouldSuppress = Boolean(paperEl && !paperEl.classList.contains('pe-paper') && !isEditableFocused);
+    try { window.AndroidBridge.setReadingSelectActive(shouldSuppress); } catch {}
+  }
+
+  function clearDragWordHighlights() {
+    document.querySelectorAll('.rs-w.rs-w-drag').forEach(el => el.classList.remove('rs-w-drag'));
+  }
+
+  function scheduleXrayPalmRelease() {
+    clearTimeout(STUDIO.xrayPalmTimer);
+    if (!STUDIO.xrayPalmHold) return;
+    STUDIO.xrayPalmTimer = setTimeout(() => {
+      if (STUDIO.activeInkPointers.size > 0) {
+        scheduleXrayPalmRelease();
+        return;
+      }
+      STUDIO.xrayPalmHold = false;
+      syncXrayVisualState();
+    }, 1450);
+  }
 
   /* -------------------- 1. BUILT-IN BASIC ENGLISH & IRREGULAR TABLES -------------------- */
   const IRREGULAR_LEMMAS = {
@@ -435,7 +483,30 @@
       }
     }
 
-    // Layer 4: Cached AI lookup
+    // Layer 3.5: Built-in 58k MIT Offline English-Chinese Dictionary + Beginner-Friendly Smart Lemmatizer
+    if (typeof lookupOfflineDict === 'function') {
+      const od = lookupOfflineDict(clean);
+      if (od && od.mean) {
+        return {
+          word: od.word || clean,
+          lemma: od.lemma || clean,
+          inflected: Boolean(od.lemma && od.lemma.toLowerCase() !== clean.toLowerCase()),
+          lemmaRelation: od.lemmaRelation || '',
+          lemmaMeaning: od.lemmaMeaning || '',
+          ph: od.phonetic || '',
+          pos: od.pos || '',
+          meaning: od.mean,
+          colloc: '',
+          ex: '',
+          ex_cn: '',
+          uid: '',
+          sid: '',
+          source: od.source || 'offline_ecdict',
+        };
+      }
+    }
+
+    // Layer 4: Cached AI / Free-Online lookup
     if (STUDIO.aiWordCache.has(low)) return STUDIO.aiWordCache.get(low);
 
     return {
@@ -797,7 +868,7 @@
           if (!node.nodeValue || !/[A-Za-z]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
           const p = node.parentElement;
           if (!p) return NodeFilter.FILTER_REJECT;
-          if (p.closest('.cet-blank, .rs-w, .badge, button, script, style')) return NodeFilter.FILTER_REJECT;
+          if (p.closest('.cet-blank, .rs-w, .rs-xray-cn, .badge, button, script, style')) return NodeFilter.FILTER_REJECT;
           return NodeFilter.FILTER_ACCEPT;
         }
       });
@@ -837,6 +908,16 @@
       el.id = 'rsPopover';
       el.className = 'rs-popover';
       el.hidden = true;
+      // Instant close on pointerdown for ✕ (bypasses HarmonyOS/M-Pencil dropped synthetic click!)
+      el.addEventListener('pointerdown', (e) => {
+        const closeBtn = e.target?.closest?.('.rs-pop-x');
+        if (closeBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          document.body.classList.remove('rs-phrase-dragging');
+          closeReadingPopover();
+        }
+      });
       document.body.appendChild(el);
       STUDIO.popoverEl = el;
     }
@@ -846,6 +927,7 @@
   function closeReadingPopover() {
     if (STUDIO.popoverEl) STUDIO.popoverEl.hidden = true;
     document.querySelectorAll('.rs-w.rs-w-active').forEach(el => el.classList.remove('rs-w-active'));
+    clearDragWordHighlights();
     STUDIO.popoverAnchor = null;
   }
 
@@ -911,25 +993,42 @@
   }
 
   async function showWordPopover(wordEl, rawWord) {
-    const info = lookupEnglishWord(rawWord);
+    let info = lookupEnglishWord(rawWord);
+    if ((!info || info.source === 'miss') && typeof ensureOfflineEnglishDictLoaded === 'function') {
+      await ensureOfflineEnglishDictLoaded();
+      info = lookupEnglishWord(rawWord);
+    }
     if (!info) return;
+    document.body.classList.remove('rs-phrase-dragging');
     closeReadingPopover();
     if (wordEl) wordEl.classList.add('rs-w-active');
 
     const anchorRect = wordEl.getBoundingClientRect();
     const pop = ensurePopover();
-    const hasAi = typeof activeModel !== 'undefined' && !!activeModel;
+    const aiAllowed = typeof isAiTranslateEnabled === 'function'
+      ? isAiTranslateEnabled()
+      : (typeof activeModel !== 'undefined' && !!activeModel && typeof personalModel === 'function');
+    const freeAllowed = typeof isFreeOnlineTranslateEnabled === 'function' ? isFreeOnlineTranslateEnabled() : true;
     const starred = isWordStarredInCurrentDeck(info);
     const safeSpeak = esc(info.word).replace(/'/g, "\\'");
 
-    const renderBody = (data, loadingAi = false) => {
-      const lemmaTag = data.inflected && data.lemma
-        ? `<span class="rs-pop-lemma">原形：${esc(data.lemma)}</span>` : '';
+    const renderBody = (data, loadingMode = '') => {
+      const lemmaBadgeText = data.lemmaRelation
+        ? data.lemmaRelation
+        : (data.inflected && data.lemma ? `原型：${data.lemma}` : '');
+      const lemmaTag = lemmaBadgeText ? `<span class="rs-pop-lemma">${esc(lemmaBadgeText)}</span>` : '';
+      const lemmaMeanHtml = data.lemmaMeaning && data.lemma
+        ? `<div class="rs-pop-lemma-mean">原型 <b>${esc(data.lemma)}</b>：${esc(data.lemmaMeaning)}</div>` : '';
+      const engineBadge = data.source === 'ai' ? '<span class="rs-ai-tag">AI 语境</span>'
+        : (data.source === 'free_online' ? `<span class="rs-free-tag">${esc(data.engine || '免费在线')}</span>`
+        : (data.source === 'offline_ecdict' ? '<span class="rs-off-tag">离线词典</span>' : ''));
       const meaningHtml = data.meaning
         ? `<div class="rs-pop-mean">${data.pos ? `<span class="rs-pop-pos">${esc(data.pos)}</span>` : ''}<span>${esc(data.meaning)}</span></div>`
-        : (loadingAi
+        : (loadingMode === 'ai'
           ? `<div class="rs-pop-loading">✨ 正在调用 AI 实时查词与语境注音…</div>`
-          : `<div class="rs-pop-miss">本地词库未收录该专有名词/生僻词${hasAi ? '' : '（连接 AI 后可任意实时查词）'}</div>`);
+          : (loadingMode === 'free'
+            ? `<div class="rs-pop-loading">🌐 正在通过免 Key 免费在线词典查询…</div>`
+            : `<div class="rs-pop-miss">本地词库未收录该专有名词/生僻词${(aiAllowed || freeAllowed) ? '' : '（开启免费在线翻译或连接 AI 即可任意查词）'}</div>`));
       const collocHtml = data.colloc ? `<div class="rs-pop-sub"><b>搭配：</b>${esc(data.colloc)}</div>` : '';
       const allowEx = Boolean(typeof activeReadingPaper !== 'undefined' && activeReadingPaper?.submitted);
       const exHtml = (allowEx && data.ex) ? `<div class="rs-pop-ex"><div>${esc(data.ex)}</div>${data.ex_cn ? `<div class="rs-pop-ex-cn">${esc(data.ex_cn)}</div>` : ''}</div>` : '';
@@ -944,10 +1043,12 @@
             <div class="rs-pop-word-row">
               <span class="rs-pop-word">${esc(data.word)}</span>
               ${data.ph ? `<span class="rs-pop-ph">${esc(data.ph)}</span>` : ''}
-              ${lemmaTag}
+              ${engineBadge}
             </div>
+            ${lemmaTag ? `<div style="margin-top:4px">${lemmaTag}</div>` : ''}
           </div>
           ${meaningHtml}
+          ${lemmaMeanHtml}
           ${collocHtml}
           ${exHtml}
           <div class="rs-pop-acts">
@@ -960,8 +1061,9 @@
       positionPopoverNearRect(anchorRect, anchorRect);
     };
 
-    const needAi = info.source === 'miss' && hasAi && typeof personalModel === 'function';
-    renderBody(info, needAi);
+    const needAi = info.source === 'miss' && aiAllowed;
+    const needFree = info.source === 'miss' && !needAi && freeAllowed && typeof callFreeOnlineTranslate === 'function';
+    renderBody(info, needAi ? 'ai' : (needFree ? 'free' : ''));
 
     if (needAi) {
       const reqId = ++STUDIO.aiReqSeq;
@@ -979,9 +1081,31 @@
           source: 'ai',
         };
         STUDIO.aiWordCache.set(info.word.toLowerCase(), enriched);
-        renderBody(enriched, false);
+        renderBody(enriched, '');
       } catch {
-        if (reqId === STUDIO.aiReqSeq && !pop.hidden) renderBody(info, false);
+        if (reqId === STUDIO.aiReqSeq && !pop.hidden) renderBody(info, '');
+      }
+    } else if (needFree) {
+      const reqId = ++STUDIO.aiReqSeq;
+      try {
+        const out = await callFreeOnlineTranslate(info.word, 'word', 'en', 'zh-CN');
+        if (reqId !== STUDIO.aiReqSeq || pop.hidden) return;
+        if (out && out.ok && out.translation) {
+          const enriched = {
+            ...info,
+            ph: out.phonetic || '',
+            pos: '',
+            meaning: out.translation,
+            engine: out.engine || '免费在线',
+            source: 'free_online',
+          };
+          STUDIO.aiWordCache.set(info.word.toLowerCase(), enriched);
+          renderBody(enriched, '');
+        } else {
+          renderBody(info, '');
+        }
+      } catch {
+        if (reqId === STUDIO.aiReqSeq && !pop.hidden) renderBody(info, '');
       }
     }
   }
@@ -994,18 +1118,24 @@
     const firstRect = validRects[0];
     const lastRect = validRects[validRects.length - 1];
 
+    document.body.classList.remove('rs-phrase-dragging');
     closeReadingPopover();
     const pop = ensurePopover();
-    const hasAi = typeof activeModel !== 'undefined' && !!activeModel && typeof personalModel === 'function';
+    const hasBoundAi = typeof activeModel !== 'undefined' && !!activeModel && typeof personalModel === 'function';
+    const hasAi = typeof isAiTranslateEnabled === 'function' ? isAiTranslateEnabled() : hasBoundAi;
+    const allowFree = !hasAi && (typeof isFreeOnlineTranslateEnabled === 'function' ? isFreeOnlineTranslateEnabled() : true) && typeof callFreeOnlineTranslate === 'function';
     const matchedSents = matchPaperTranslations(cleanText);
     const keyVocab = extractKeyVocabFromSelection(cleanText);
     const offlineGrammar = analyzeOfflineGrammar(cleanText);
     const submitted = Boolean(typeof activeReadingPaper !== 'undefined' && activeReadingPaper?.submitted);
     const hasBlankToken = /_{2,}\s*\d+\s*_{2,}/.test(cleanText);
-    const cacheKey = `${submitted ? 'sub' : 'nosub'}:${cleanText.toLowerCase()}`;
+    const modeTag = hasAi ? 'ai' : (allowFree ? 'free' : 'off');
+    const cacheKey = `${modeTag}:${submitted ? 'sub' : 'nosub'}:${cleanText.toLowerCase()}`;
     const cachedAi = STUDIO.aiSentCache.get(cacheKey);
     const speakText = cleanText.replace(/_{2,}\s*\d+\s*_{2,}/g, ' blank ').slice(0, 220).replace(/'/g, "\\'");
 
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const willFetchOnline = isOnline && (hasAi || allowFree);
     const renderSentPop = (aiRes, aiLoading) => {
       const isPartialOffline = matchedSents.length === 1 && matchedSents[0].ratioSent < 0.72;
       let transHtml = '';
@@ -1014,11 +1144,14 @@
           ? aiRes.pairs.filter(x => x && x.cn).map(x => ({ cn: String(x.cn).trim(), en: String(x.en || '').trim() }))
           : [];
         const showPairEn = aiPairs.length >= 2;
+        const enginePill = aiRes._freeEngine
+          ? `<span class="rs-free-tag">${esc(aiRes._freeEngine)}</span>`
+          : `<span class="rs-ai-tag">AI 极速</span>`;
         transHtml = `
           <div class="rs-pop-trans">
             <div class="rs-pop-sec-lbl">
-              <span>✨ ${isPartialOffline ? '所划片段精准翻译' : `精准语境翻译${aiPairs.length > 1 ? `（共 ${aiPairs.length} 句）` : ''}`}</span>
-              <span>${!submitted && hasBlankToken ? '<span class="rs-spoiler-tag">🛡️ 防剧透</span> ' : ''}<span class="rs-ai-tag">AI 极速</span></span>
+              <span>${aiRes._freeEngine ? '🌐' : '✨'} ${isPartialOffline ? '所划片段精准翻译' : `精准语境翻译${aiPairs.length > 1 ? `（共 ${aiPairs.length} 句）` : ''}`}</span>
+              <span>${!submitted && hasBlankToken ? '<span class="rs-spoiler-tag">🛡️ 防剧透</span> ' : ''}${enginePill}</span>
             </div>
             ${aiPairs.length >= 2
               ? aiPairs.map(pr => `
@@ -1028,8 +1161,8 @@
                   </div>`).join('')
               : `<div class="rs-pop-trans-txt">${esc(aiRes.translation || aiPairs[0]?.cn || '')}</div>`}
           </div>`;
-      } else if (aiLoading && isPartialOffline) {
-        transHtml = `<div class="rs-pop-loading">⚡ 正在极速翻译你划选的片段…</div>`;
+      } else if (aiLoading) {
+        transHtml = `<div class="rs-pop-loading">${hasAi ? '✨ AI 正在精译所选语句，请稍候…' : '🌐 正在翻译所选语句，请稍候…'}</div>`;
       } else if (matchedSents.length) {
         let spoilerMaskedAny = false;
         let spoilerHiddenAny = false;
@@ -1123,6 +1256,12 @@
           </ul>
         </div>` : '';
 
+      const footTipHtml = hasBoundAi
+        ? `<div class="rs-pop-foot-tip">${hasAi ? '✨ 当前走 AI 精译 · ' : '💰 已省流关闭 AI 翻译 · '}<button type="button" class="rs-inline-link" onclick="toggleUseAiTranslate(${!hasAi});closeReadingPopover()">${hasAi ? '切为免费在线/离线省额度' : '切回 AI 语境精译'}</button></div>`
+        : (!allowFree
+          ? `<div class="rs-pop-foot-tip">💡 100% 纯离线拆解 · <button type="button" class="rs-inline-link" onclick="toggleFreeOnlineTranslate(true);closeReadingPopover()">开启免 Key 免费在线翻译</button> 或 <button type="button" class="rs-inline-link" onclick="closeReadingPopover();openAISetup()">绑定 AI Key</button></div>`
+          : `<div class="rs-pop-foot-tip">🌐 免 Key 免费在线翻译 + 离线词典 · <button type="button" class="rs-inline-link" onclick="closeReadingPopover();openAISetup()">绑定 AI Key</button> 解锁深度语法精讲</div>`);
+
       pop.innerHTML = `
         <div class="rs-pop-float-acts">
           <button type="button" class="rs-pop-mini" onclick="speakWord('${speakText}')" title="朗读所选片段">🔊</button>
@@ -1135,7 +1274,7 @@
           ${transHtml}
           ${kwHtml}
           ${gramHtml}
-          ${!hasAi ? `<div class="rs-pop-foot-tip">💡 离线本地秒级拆解 · <button type="button" class="rs-inline-link" onclick="closeReadingPopover();openAISetup()">绑定 AI Key</button> 解锁任意长度逐句精译</div>` : ''}
+          ${footTipHtml}
         </div>`;
 
       positionPopoverNearRect(lastRect, firstRect);
@@ -1146,26 +1285,52 @@
       return;
     }
 
-    renderSentPop(null, hasAi);
+    // Paint the popover IMMEDIATELY before starting any async network request (prevents HarmonyOS/Android delayed paint!)
+    // When online with AI or free translate enabled, show calm "正在翻译…" instead of flashing local text first;
+    // only fall back to local dictionary/sentence match when offline or request fails.
+    renderSentPop(null, willFetchOnline);
 
-    if (hasAi) {
+    if (willFetchOnline) {
       const reqId = ++STUDIO.aiReqSeq;
-      try {
-        const antiSpoiler = (!submitted && hasBlankToken)
-          ? '【极其重要】文本中的 ___数字___ 是考生尚未交卷的填空题空位，翻译时必须在对应位置保留“【____】”占位，严禁替考生猜出或透露该空缺失的词义！'
-          : '';
-        const prompt = `你是英语六级/考研阅读精讲老师。请严格只翻译用户划选的这段英文片段本身（真正做到「划哪译哪」：如果用户只划了半句、短语或从句，绝对只译出所划部分，严禁擅自补译没划到的上下文！），再提炼其中最关键的3-5个核心词/短语，并用1-2条极简要点拆解其语法结构。若划选包含 2 句及以上完整英文句子，请同时在 pairs 数组中逐句返回对应英文与中文译文。${antiSpoiler}返回严格 JSON：{"translation":"仅针对所划片段的精准中文译文","pairs":[{"cn":"第1句译文","en":"对应完整英文原句"}],"keywords":[{"word":"词/短语","pos":"词性","meaning":"语境中文义"}],"grammar":["语法要点1","语法要点2"]}。`;
-        const out = await personalModel(prompt, { selected: cleanText }, activeModel, null, null, { thinking: 'off' });
+      requestAnimationFrame(() => setTimeout(async () => {
         if (reqId !== STUDIO.aiReqSeq || pop.hidden) return;
-        if (out && (out.translation || out.keywords || out.grammar)) {
-          STUDIO.aiSentCache.set(cacheKey, out);
-          renderSentPop(out, false);
-        } else {
-          renderSentPop(null, false);
+        if (hasAi) {
+          try {
+            const antiSpoiler = (!submitted && hasBlankToken)
+              ? '【极其重要】文本中的 ___数字___ 是考生尚未交卷的填空题空位，翻译时必须在对应位置保留“【____】”占位，严禁替考生猜出或透露该空缺失的词义！'
+              : '';
+            const prompt = `你是英语六级/考研阅读精讲老师。请严格只翻译用户划选的这段英文片段本身（真正做到「划哪译哪」：如果用户只划了半句、短语或从句，绝对只译出所划部分，严禁擅自补译没划到的上下文！），再提炼其中最关键的3-5个核心词/短语，并用1-2条极简要点拆解其语法结构。若划选包含 2 句及以上完整英文句子，请同时在 pairs 数组中逐句返回对应英文与中文译文。${antiSpoiler}返回严格 JSON：{"translation":"仅针对所划片段的精准中文译文","pairs":[{"cn":"第1句译文","en":"对应完整英文原句"}],"keywords":[{"word":"词/短语","pos":"词性","meaning":"语境中文义"}],"grammar":["语法要点1","语法要点2"]}。`;
+            const out = await personalModel(prompt, { selected: cleanText }, activeModel, null, null, { thinking: 'off' });
+            if (reqId !== STUDIO.aiReqSeq || pop.hidden) return;
+            if (out && (out.translation || out.keywords || out.grammar)) {
+              STUDIO.aiSentCache.set(cacheKey, out);
+              renderSentPop(out, false);
+            } else {
+              renderSentPop(null, false);
+            }
+          } catch {
+            if (reqId === STUDIO.aiReqSeq && !pop.hidden) renderSentPop(null, false);
+          }
+        } else if (allowFree) {
+          try {
+            const safeText = (!submitted && hasBlankToken) ? cleanText.replace(/_{2,}\s*\d+\s*_{2,}/g, ' [___] ') : cleanText;
+            const out = await callFreeOnlineTranslate(safeText, 'phrase', 'en', 'zh-CN');
+            if (reqId !== STUDIO.aiReqSeq || pop.hidden) return;
+            if (out && out.ok && out.translation) {
+              const packed = {
+                translation: out.translation.replace(/\[\s*_{2,}\s*\]/g, '【___】'),
+                _freeEngine: out.engine || '免费在线翻译',
+              };
+              STUDIO.aiSentCache.set(cacheKey, packed);
+              renderSentPop(packed, false);
+            } else {
+              renderSentPop(null, false);
+            }
+          } catch {
+            if (reqId === STUDIO.aiReqSeq && !pop.hidden) renderSentPop(null, false);
+          }
         }
-      } catch {
-        if (reqId === STUDIO.aiReqSeq && !pop.hidden) renderSentPop(null, false);
-      }
+      }, 0));
     }
   }
 
@@ -1205,61 +1370,355 @@
     }
   }
 
-  /* -------------------- 7. DIRECT ON-PAPER INK & LEFT SCRATCHPAD CANVASES -------------------- */
-  function drawStrokeList(ctx, strokes, scale) {
-    for (const s of strokes) {
-      if (!s.pts || s.pts.length < 1) continue;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      if (s.tool === 'eraser') {
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.strokeStyle = 'rgba(0,0,0,1)';
-        ctx.lineWidth = (s.width || 18) * scale;
-      } else {
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = s.alpha ?? 1;
-        ctx.strokeStyle = s.color || '#DC2626';
-        ctx.lineWidth = (s.width || 2.2) * scale;
+  /* -------------------- 7. DIRECT ON-PAPER INK (BLOCK-ANCHORED) & LEFT SCRATCHPAD CANVASES -------------------- */
+  const PAPER_INK_ANCHOR_SEL = '.cet-hdr, .cet-sec-title, .cet-dir, .cet-passage > p, .cet-bank, .cet-q-stem, .cet-opt, .cet-match-opts, .cet-trans-en, .cet-trans-input, .cet-write-title, .cet-write-prompt, .cet-write-input, .cet-score-banner';
+
+  function assignPaperInkAnchors(paper) {
+    if (!paper) return;
+    // Use semantic, position-independent IDs so inserting .cet-score-banner on submit NEVER shifts existing ink anchors!
+    const hdr = paper.querySelector('.cet-hdr');
+    if (hdr) hdr.dataset.inkAnchor = 'hdr';
+    const score = paper.querySelector('.cet-score-banner');
+    if (score) score.dataset.inkAnchor = 'score';
+    paper.querySelectorAll('.cet-sec-title').forEach((el, i) => {
+      el.dataset.inkAnchor = 'sec_' + (el.dataset.rsSecAnchor || i);
+    });
+    paper.querySelectorAll('.cet-dir').forEach((el, i) => { el.dataset.inkAnchor = 'dir_' + i; });
+    paper.querySelectorAll('.cet-bank').forEach((el, i) => { el.dataset.inkAnchor = 'bank_' + i; });
+    paper.querySelectorAll('.cet-passage > p').forEach((el, i) => { el.dataset.inkAnchor = 'para_' + i; });
+    paper.querySelectorAll('.cet-q-block').forEach((blk, bi) => {
+      const tag = `${blk.dataset.sec || 'Q'}_${blk.dataset.qnum || bi}`;
+      const stem = blk.querySelector('.cet-q-stem');
+      if (stem) stem.dataset.inkAnchor = 'stem_' + tag;
+      blk.querySelectorAll('.cet-opt').forEach((o, oi) => { o.dataset.inkAnchor = `opt_${tag}_${oi}`; });
+      const mo = blk.querySelector('.cet-match-opts');
+      if (mo) mo.dataset.inkAnchor = 'mopt_' + tag;
+      const te = blk.querySelector('.cet-trans-en');
+      if (te) te.dataset.inkAnchor = 'ten_' + tag;
+      const ti = blk.querySelector('.cet-trans-input');
+      if (ti) ti.dataset.inkAnchor = 'tin_' + tag;
+    });
+    const wc = paper.querySelector('.cet-write-card');
+    if (wc) {
+      const wt = wc.querySelector('.cet-write-title'); if (wt) wt.dataset.inkAnchor = 'w_title';
+      const wp = wc.querySelector('.cet-write-prompt'); if (wp) wp.dataset.inkAnchor = 'w_prompt';
+      const wi = wc.querySelector('.cet-write-input'); if (wi) wi.dataset.inkAnchor = 'w_input';
+    }
+  }
+
+  function getPaperAnchorTopMap(paper) {
+    const map = new Map();
+    if (!paper) return map;
+    const pr = paper.getBoundingClientRect();
+    const nodes = paper.querySelectorAll('[data-ink-anchor]');
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      map.set(el.dataset.inkAnchor, el.getBoundingClientRect().top - pr.top);
+    }
+    return map;
+  }
+
+  function findPaperInkAnchorAtClientY(paper, clientY, scale) {
+    if (!paper) return null;
+    if (!paper.querySelector('[data-ink-anchor]')) assignPaperInkAnchors(paper);
+    const pr = paper.getBoundingClientRect();
+    const nodes = paper.querySelectorAll('[data-ink-anchor]');
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      const r = el.getBoundingClientRect();
+      if (r.height <= 0) continue;
+      if (clientY >= r.top - 4 && clientY <= r.bottom + 4) {
+        best = el;
+        bestDist = 0;
+        break;
       }
-      ctx.beginPath();
-      const p0 = s.pts[0];
-      ctx.moveTo(p0.x * scale, p0.y * scale);
-      if (s.pts.length === 1) {
-        ctx.lineTo(p0.x * scale + 0.1, p0.y * scale + 0.1);
-      } else {
-        for (let i = 1; i < s.pts.length; i++) {
-          ctx.lineTo(s.pts[i].x * scale, s.pts[i].y * scale);
+      const d = clientY < r.top ? (r.top - clientY) : (clientY - r.bottom);
+      if (d < bestDist) {
+        bestDist = d;
+        best = el;
+      }
+    }
+    if (!best) return null;
+    const topCss = best.getBoundingClientRect().top - pr.top;
+    const sc = scale > 0 ? scale : 1;
+    return { id: best.dataset.inkAnchor, baseTop: topCss / sc };
+  }
+
+  function getPaperStrokeDy(stroke, scale, anchorTopMap) {
+    if (!stroke || !stroke.anchorId || !Number.isFinite(stroke.anchorBaseTop) || !anchorTopMap) return 0;
+    const liveTop = anchorTopMap.get(stroke.anchorId);
+    if (!Number.isFinite(liveTop)) return 0;
+    return liveTop - (stroke.anchorBaseTop * scale);
+  }
+
+  function drawSmoothStroke(ctx, s, scale, ox = 0, oy = 0, dy = 0) {
+    if (!s || !s.pts || s.pts.length < 1) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (s.tool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.lineWidth = (s.width || 18) * scale;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = s.alpha ?? 1;
+      ctx.strokeStyle = s.color || '#DC2626';
+      ctx.lineWidth = (s.width || 2.2) * scale;
+    }
+    const pts = s.pts;
+    const n = pts.length;
+    ctx.beginPath();
+    const x0 = ox + pts[0].x * scale;
+    const y0 = oy + pts[0].y * scale + dy;
+    ctx.moveTo(x0, y0);
+    if (n === 1) {
+      ctx.lineTo(x0 + 0.1, y0 + 0.1);
+    } else if (n === 2) {
+      ctx.lineTo(ox + pts[1].x * scale, oy + pts[1].y * scale + dy);
+    } else {
+      let prevX = x0, prevY = y0;
+      for (let i = 1; i < n - 1; i++) {
+        const cx = ox + pts[i].x * scale;
+        const cy = oy + pts[i].y * scale + dy;
+        const nx = ox + pts[i + 1].x * scale;
+        const ny = oy + pts[i + 1].y * scale + dy;
+        const mx = (cx + nx) * 0.5;
+        const my = (cy + ny) * 0.5;
+        if (i === 1) {
+          ctx.lineTo((prevX + cx) * 0.5, (prevY + cy) * 0.5);
         }
+        ctx.quadraticCurveTo(cx, cy, mx, my);
+        prevX = cx; prevY = cy;
       }
-      ctx.stroke();
-      ctx.restore();
+      ctx.lineTo(ox + pts[n - 1].x * scale, oy + pts[n - 1].y * scale + dy);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawStrokeList(ctx, strokes, scale, anchorTopMap = null, ox = 0, oy = 0, clipH = 0, writeBox = null) {
+    for (const s of strokes) {
+      if (s.wPts && s.wPts.length >= 1 && writeBox) {
+        const mappedPts = s.wPts.map(p => ({
+          x: writeBox.left + p.nx * writeBox.width,
+          y: writeBox.top + 6 + p.row * 36,
+        }));
+        if (clipH > 0) {
+          let minY = Infinity, maxY = -Infinity;
+          for (let i = 0; i < mappedPts.length; i++) {
+            const yy = mappedPts[i].y;
+            if (yy < minY) minY = yy;
+            if (yy > maxY) maxY = yy;
+          }
+          if (maxY < -48 || minY > clipH + 48) continue;
+        }
+        drawSmoothStroke(ctx, { ...s, pts: mappedPts }, 1, 0, 0, 0);
+        continue;
+      }
+      if (!s.pts || s.pts.length < 1) continue;
+      const dy = anchorTopMap ? getPaperStrokeDy(s, scale, anchorTopMap) : 0;
+      if (clipH > 0) {
+        let minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < s.pts.length; i++) {
+          const yy = oy + s.pts[i].y * scale + dy;
+          if (yy < minY) minY = yy;
+          if (yy > maxY) maxY = yy;
+        }
+        if (maxY < -48 || minY > clipH + 48) continue;
+      }
+      drawSmoothStroke(ctx, s, scale, ox, oy, dy);
+    }
+  }
+
+  function ensurePaperInkCanvases() {
+    let committed = document.getElementById('rsPaperInkCanvas');
+    if (!committed) {
+      committed = document.createElement('canvas');
+      committed.id = 'rsPaperInkCanvas';
+      committed.className = 'rs-paper-ink-canvas';
+      committed.hidden = true;
+      document.body.appendChild(committed);
+    }
+    let live = document.getElementById('rsPaperLiveCanvas');
+    if (!live) {
+      live = document.createElement('canvas');
+      live.id = 'rsPaperLiveCanvas';
+      live.className = 'rs-paper-ink-canvas rs-live-layer';
+      live.hidden = true;
+      document.body.appendChild(live);
+    }
+    return { committed, live };
+  }
+
+  function hidePaperInkLayers() {
+    const c = document.getElementById('rsPaperInkCanvas');
+    const l = document.getElementById('rsPaperLiveCanvas');
+    if (c) c.hidden = true;
+    if (l) { l.hidden = true; l.classList.remove('drawing'); }
+  }
+
+  function syncPaperViewportCanvases(paper) {
+    const sc = document.querySelector('.stage-scroll');
+    if (!sc || !paper) return null;
+    const { committed, live } = ensurePaperInkCanvases();
+    const wzOpen = Boolean(document.getElementById('rsWriteZoomOverlay') && !document.getElementById('rsWriteZoomOverlay').hidden);
+    if (wzOpen) {
+      hidePaperInkLayers();
+      return null;
+    }
+    const sr = sc.getBoundingClientRect();
+    const tb = document.getElementById('rsToolbar');
+    const tbBottom = (tb && !tb.hidden) ? Math.max(0, Math.round(tb.getBoundingClientRect().bottom)) : 0;
+    // Clamp strictly to visible viewport so portrait/mobile (where window scrolls instead of .stage-scroll)
+    // NEVER allocates a 5000-8000px giant canvas!
+    const vLeft = Math.max(0, Math.round(sr.left));
+    const vTop = Math.max(tbBottom, Math.round(sr.top));
+    const vRight = Math.min(window.innerWidth, Math.round(sr.right));
+    const vBottom = Math.min(window.innerHeight, Math.round(sr.bottom));
+    const w = Math.max(1, vRight - vLeft);
+    const h = Math.max(1, vBottom - vTop);
+    const vr = { left: vLeft, top: vTop, right: vRight, bottom: vBottom, width: w, height: h };
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(w * dpr);
+    const ch = Math.round(h * dpr);
+    for (const cvs of [committed, live]) {
+      cvs.hidden = false;
+      cvs.style.left = vLeft + 'px';
+      cvs.style.top = vTop + 'px';
+      cvs.style.width = w + 'px';
+      cvs.style.height = h + 'px';
+      if (cvs.width !== cw || cvs.height !== ch) {
+        cvs.width = cw;
+        cvs.height = ch;
+      }
+    }
+    live.classList.toggle('drawing', STUDIO.fs && STUDIO.tool !== 'select');
+    return { committed, live, vr, w, h, dpr };
+  }
+
+  function computeWritingGutterData(rows, surfaceWidthPx, lineHeightPx) {
+    const rCount = Math.max(1, Number(rows) || 10);
+    const w = Math.max(150, Number(surfaceWidthPx) || 640);
+    const lh = Math.max(28, Number(lineHeightPx) || 36);
+    const usableW = Math.max(120, w - (lh >= 44 ? 36 : 28));
+    // Average handwritten/typed English word + space scales proportionally with line height (~1.14 * lineHeight)
+    const wordsPerRow = Math.max(5, Math.min(26, Math.round(usableW / (lh * 1.14))));
+    const milestones = [60, 120, 150, 180, 220, 260, 300];
+    const rowMap = new Map();
+    for (const m of milestones) {
+      const r = Math.max(1, Math.round(m / wordsPerRow));
+      if (r <= rCount && !rowMap.has(r)) rowMap.set(r, `~${m}词`);
+    }
+    return { wordsPerRow, rowMap };
+  }
+
+  function buildWritingGutterHtml(rows, surfaceWidthPx, lineHeightPx, rowClass) {
+    const rCount = Math.max(1, Number(rows) || 10);
+    const { wordsPerRow, rowMap } = computeWritingGutterData(rCount, surfaceWidthPx, lineHeightPx);
+    const html = Array.from({ length: rCount }, (_, idx) => {
+      const i = idx + 1;
+      const ms = rowMap.get(i);
+      return `<div class="${rowClass}${ms ? ' milestone' : ''}"${ms ? ` title="按当前纸宽约 ${wordsPerRow} 词/行估算"` : ''}>${ms || i}</div>`;
+    }).join('');
+    return { html, wordsPerRow };
+  }
+
+  function countEssayWords(txt) {
+    const m = String(txt || '').trim().match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g);
+    return m ? m.length : 0;
+  }
+
+  function syncMainWritingGutter(paper) {
+    const root = paper || document.querySelector('#stage .cet-paper');
+    if (!root) return;
+    const wiEl = root.querySelector('.cet-write-input');
+    const gutterEl = root.querySelector('.cet-write-card .rs-lined-gutter');
+    if (!wiEl || !gutterEl) return;
+    const sw = wiEl.clientWidth || wiEl.getBoundingClientRect().width;
+    if (!sw) return;
+    const rows = gutterEl.children.length || (Number(typeof activeReadingPaper !== 'undefined' ? activeReadingPaper?._rows?.write : 10) || 10);
+    const { html, wordsPerRow } = buildWritingGutterHtml(rows, sw, 36, 'rs-lined-grow');
+    const key = `${rows}:${Math.round(sw / 8)}:${wordsPerRow}`;
+    if (gutterEl.dataset.rulerKey !== key) {
+      gutterEl.dataset.rulerKey = key;
+      gutterEl.innerHTML = html;
+    }
+    const metaEl = root.querySelector('.cet-write-card .rs-write-foot-meta');
+    if (metaEl) {
+      const isKb = typeof getWritingPaperLineMode === 'function' && getWritingPaperLineMode() === 'keyboard';
+      const wc = isKb ? countEssayWords(typeof activeReadingPaper !== 'undefined' ? activeReadingPaper?.writingAnswer : '') : 0;
+      metaEl.textContent = isKb
+        ? `📝 作文答题卡 · ${rows} 行（约 ${wordsPerRow} 词/行 · 已写 ${wc} 词）`
+        : `📝 作文答题卡 · ${rows} 行（约 ${wordsPerRow} 词/行 · 纯手写横线纸）`;
+    }
+  }
+
+  function syncLinedPaperPlaceholders(paper) {
+    const root = paper || document.querySelector('#stage .cet-paper');
+    if (root) {
+      root.querySelectorAll('.rs-lined-sheet .rs-lined-ph').forEach(ph => {
+        const anc = ph.closest('[data-ink-anchor]')?.dataset?.inkAnchor;
+        const hasInk = Boolean(anc && STUDIO.paperStrokes.some(s => s.tool !== 'eraser' && s.anchorId === anc));
+        ph.hidden = hasInk;
+      });
+    }
+    const wzPh = document.querySelector('#rsWzSurface .rs-lined-ph');
+    if (wzPh) {
+      wzPh.hidden = STUDIO.paperStrokes.some(s => s.tool !== 'eraser' && isStrokeInsideWriting(s));
     }
   }
 
   function redrawPaperCanvas() {
     if (STUDIO.animatingLayout) return;
-    const canvas = document.getElementById('rsPaperInkCanvas');
-    const paper = canvas?.parentElement;
-    if (!canvas || !paper) return;
-    const w = Math.max(1, paper.clientWidth);
-    // Use offsetHeight (NOT scrollHeight!) so position:absolute canvas NEVER inflates paper height on widen!
-    const h = Math.max(1, paper.offsetHeight);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cw = Math.round(w * dpr);
-    const ch = Math.round(h * dpr);
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
-    }
-    canvas.style.width = w + 'px';
-    canvas.style.height = h + 'px';
-    const ctx = canvas.getContext('2d');
+    const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
+    if (!paper) { hidePaperInkLayers(); return; }
+    if (!paper.querySelector('[data-ink-anchor]')) assignPaperInkAnchors(paper);
+    syncMainWritingGutter(paper);
+    syncLinedPaperPlaceholders(paper);
+    const vp = syncPaperViewportCanvases(paper);
+    if (!vp) return;
+    const { committed, vr, w, h, dpr } = vp;
+    const ctx = committed.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!STUDIO.paperBaseW) STUDIO.paperBaseW = w;
-    const scale = STUDIO.paperBaseW > 0 ? (w / STUDIO.paperBaseW) : 1;
-    drawStrokeList(ctx, STUDIO.paperStrokes, scale);
+    if (!STUDIO.paperStrokes.length) return;
+    const pr = paper.getBoundingClientRect();
+    const pw = Math.max(1, pr.width);
+    if (!STUDIO.paperBaseW) STUDIO.paperBaseW = pw;
+    const scale = STUDIO.paperBaseW > 0 ? (pw / STUDIO.paperBaseW) : 1;
+    const ox = pr.left - vr.left;
+    const oy = pr.top - vr.top;
+    const anchorTopMap = getPaperAnchorTopMap(paper);
+    const wiEl = paper.querySelector('.cet-write-input');
+    const wr = wiEl ? wiEl.getBoundingClientRect() : null;
+    const writeBox = (wr && wr.width > 20)
+      ? { left: wr.left - vr.left, top: wr.top - vr.top, width: wr.width }
+      : null;
+    drawStrokeList(ctx, STUDIO.paperStrokes, scale, anchorTopMap, ox, oy, h, writeBox);
+  }
+
+  let _paperScrollRaf = 0;
+  function schedulePaperScrollRedraw() {
+    if (!document.querySelector('#stage .cet-paper:not(.pe-paper)')) return;
+    if (_paperScrollRaf) return;
+    _paperScrollRaf = requestAnimationFrame(() => {
+      _paperScrollRaf = 0;
+      redrawPaperCanvas();
+    });
+  }
+  function bindPaperViewportScrollSync() {
+    const sc = document.querySelector('.stage-scroll');
+    if (sc && sc.dataset.rsInkScrollBound !== '1') {
+      sc.dataset.rsInkScrollBound = '1';
+      sc.addEventListener('scroll', schedulePaperScrollRedraw, { passive: true });
+    }
+    if (!window.__rsWinInkScrollBound) {
+      window.__rsWinInkScrollBound = true;
+      window.addEventListener('scroll', schedulePaperScrollRedraw, { passive: true });
+    }
   }
 
   function redrawDraftCanvas() {
@@ -1343,9 +1802,11 @@
         return;
       }
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const activePenColor = STUDIO.tool === 'grade-pen' ? STUDIO.gradePenColor : STUDIO.answerPenColor;
+      const activePenWidth = STUDIO.tool === 'grade-pen' ? STUDIO.gradePenWidth : STUDIO.answerPenWidth;
       const cfg = STUDIO.draftTool === 'eraser'
         ? { tool: 'eraser', color: '#000', width: 20 / STUDIO.draftView.z, alpha: 1 }
-        : { tool: 'pen', color: STUDIO.draftColor, width: 2.3 / Math.sqrt(STUDIO.draftView.z), alpha: 0.96 };
+        : { tool: 'pen', color: activePenColor || '#1D4ED8', width: (activePenWidth || 2.3) / Math.sqrt(STUDIO.draftView.z), alpha: 0.96 };
       activePointerId = e.pointerId;
       activeStroke = { ...cfg, pts: [worldPt(e)] };
       STUDIO.draftStrokes.push(activeStroke);
@@ -1361,11 +1822,17 @@
       }
       if (!activeStroke || e.pointerId !== activePointerId) return;
       e.preventDefault();
-      const pt = worldPt(e);
-      const last = activeStroke.pts[activeStroke.pts.length - 1];
-      if (Math.hypot(pt.x - last.x, pt.y - last.y) < 1.0 / STUDIO.draftView.z) return;
-      activeStroke.pts.push(pt);
-      redrawDraftCanvas();
+      const _ce = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      const evs = (_ce && _ce.length > 0) ? _ce : [e];
+      let added = false;
+      for (let i = 0; i < evs.length; i++) {
+        const pt = worldPt(evs[i]);
+        const last = activeStroke.pts[activeStroke.pts.length - 1];
+        if (Math.hypot(pt.x - last.x, pt.y - last.y) < 0.8 / STUDIO.draftView.z) continue;
+        activeStroke.pts.push(pt);
+        added = true;
+      }
+      if (added) redrawDraftCanvas();
     });
 
     const end = (e) => {
@@ -1406,142 +1873,781 @@
   function getPaperToolConfig(tool) {
     if (tool === 'answer-pen') return { tool: 'pen', color: STUDIO.answerPenColor, width: STUDIO.answerPenWidth, alpha: 0.94 };
     if (tool === 'grade-pen') return { tool: 'pen', color: STUDIO.gradePenColor, width: STUDIO.gradePenWidth, alpha: 0.96 };
-    if (tool === 'highlighter') return { tool: 'hl', color: '#FACC15', width: 15, alpha: 0.34 };
+    if (tool === 'highlighter') return { tool: 'hl', color: STUDIO.highlighterColor || '#FACC15', width: STUDIO.highlighterWidth || 15, alpha: 0.34 };
     if (tool === 'eraser') return { tool: 'eraser', color: '#000', width: 20, alpha: 1 };
     return null;
   }
 
-  function bindCanvasDrawing(canvas, kind) {
-    if (!canvas || canvas.dataset.rsBound === '1') return;
-    canvas.dataset.rsBound = '1';
+  function ensureHoldRing() {
+    if (!STUDIO.holdRingEl) {
+      const el = document.createElement('div');
+      el.id = 'rsHoldRing';
+      el.className = 'rs-hold-ring';
+      el.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(el);
+      STUDIO.holdRingEl = el;
+    }
+    return STUDIO.holdRingEl;
+  }
+
+  function showHoldRing(cx, cy) {
+    const r = ensureHoldRing();
+    r.style.left = Math.round(cx) + 'px';
+    r.style.top = Math.round(cy) + 'px';
+    r.classList.add('show');
+  }
+
+  function hideHoldRing() {
+    if (STUDIO.holdRingEl) STUDIO.holdRingEl.classList.remove('show');
+  }
+
+  function bindPaperViewportInk(liveCanvas) {
+    if (!liveCanvas || liveCanvas.dataset.rsBound === '1') return;
+    liveCanvas.dataset.rsBound = '1';
+
+    const LOOKUP_SCOPE_SEL = '.cet-passage, .cet-dir, .cet-q-stem';
+    let gestureMode = null; // 'draw' | 'lookup' | 'pending'
     let activeStroke = null;
     let activePointerId = null;
+    let activePointerType = '';
     let downClientX = 0, downClientY = 0, downAt = 0, maxMovePx = 0;
     let downInteractiveEl = null;
-
-    const getPt = (e) => {
-      const r = canvas.getBoundingClientRect();
-      const baseW = kind === 'paper' ? (STUDIO.paperBaseW || r.width) : (STUDIO.draftBaseW || r.width);
-      const inv = (r.width > 0 && baseW > 0) ? (baseW / r.width) : 1;
-      return { x: (e.clientX - r.left) * inv, y: (e.clientY - r.top) * inv };
-    };
+    let downPaperEl = null;
+    let pendingCfg = null;
+    let holdTimer = 0;
+    let lkToks = [], lkStartIdx = -1, lkCurIdx = -1;
+    // Cached geometry per stroke: ZERO getBoundingClientRect() reflow during pointermove!
+    let sVpLeft = 0, sVpTop = 0, sVpW = 0, sVpH = 0, sDpr = 1;
+    let sPaperLeft = 0, sPaperTop = 0, sScale = 1, sInvScale = 1;
+    let sOx = 0, sOy = 0;
+    let lastDrawPt = null, lastMidPt = null;
+    // Two-finger smooth vertical scroll while in pen mode
+    const scrollTouches = new Map();
+    let twoFingerScrollY = null;
 
     const hitPaperUnder = (cx, cy) => {
-      const prevPe = canvas.style.pointerEvents;
-      canvas.style.pointerEvents = 'none';
+      const prevPe = liveCanvas.style.pointerEvents;
+      liveCanvas.style.pointerEvents = 'none';
       const el = document.elementFromPoint(cx, cy);
-      canvas.style.pointerEvents = prevPe;
+      liveCanvas.style.pointerEvents = prevPe;
       return el;
     };
 
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      let cfg;
-      if (kind === 'paper') {
-        const useTool = STUDIO.tool === 'select' ? (e.pointerType === 'pen' ? STUDIO.lastDrawTool : null) : STUDIO.tool;
-        cfg = getPaperToolConfig(useTool);
-      } else {
-        cfg = STUDIO.draftTool === 'eraser'
-          ? { tool: 'eraser', color: '#000', width: 20, alpha: 1 }
-          : { tool: 'pen', color: STUDIO.draftColor, width: 2.3, alpha: 0.95 };
+    const findWordUnderLive = (paper, cx, cy) => {
+      const prevPe = liveCanvas.style.pointerEvents;
+      liveCanvas.style.pointerEvents = 'none';
+      const tok = findWordTokenAtPoint(paper, cx, cy);
+      liveCanvas.style.pointerEvents = prevPe;
+      return tok;
+    };
+
+    const applyLkRange = (lo, hi) => {
+      for (let i = 0; i < lkToks.length; i++) {
+        lkToks[i].classList.toggle('rs-w-drag', i >= lo && i <= hi);
       }
+    };
+
+    const openLkPopover = (lo, hi) => {
+      if (lo < 0 || hi < 0 || lo >= lkToks.length || hi >= lkToks.length) return;
+      STUDIO.suppressClickUntil = Date.now() + 340;
+      if (lo === hi) {
+        const tok = lkToks[lo];
+        clearDragWordHighlights();
+        if (tok?.dataset?.w) showWordPopover(tok, tok.dataset.w);
+        return;
+      }
+      const range = document.createRange();
+      range.setStartBefore(lkToks[lo]);
+      range.setEndAfter(lkToks[hi]);
+      const txt = range.toString().replace(/\s+/g, ' ').trim();
+      const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      if (txt.length >= 2 && rects.length) {
+        showSelectionTranslationPopover(txt, rects).then(() => {
+          if (STUDIO.popoverEl && !STUDIO.popoverEl.hidden) {
+            for (let i = lo; i <= hi; i++) lkToks[i]?.classList.add('rs-w-drag');
+          }
+        });
+      } else {
+        clearDragWordHighlights();
+      }
+    };
+
+    const drawIncrementalBezier = (ctx, vx, vy, cfg) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (cfg.tool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+        ctx.lineWidth = (cfg.width || 20) * sScale;
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = cfg.alpha ?? 1;
+        ctx.strokeStyle = cfg.color || '#1D4ED8';
+        ctx.lineWidth = (cfg.width || 2.2) * sScale;
+      }
+      ctx.beginPath();
+      if (!lastDrawPt) {
+        ctx.moveTo(vx, vy);
+        ctx.lineTo(vx + 0.1, vy + 0.1);
+        lastDrawPt = { x: vx, y: vy };
+        lastMidPt = { x: vx, y: vy };
+      } else {
+        const midX = (lastDrawPt.x + vx) * 0.5;
+        const midY = (lastDrawPt.y + vy) * 0.5;
+        ctx.moveTo(lastMidPt.x, lastMidPt.y);
+        ctx.quadraticCurveTo(lastDrawPt.x, lastDrawPt.y, midX, midY);
+        lastDrawPt = { x: vx, y: vy };
+        lastMidPt = { x: midX, y: midY };
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const beginDrawingAt = (paper, cfg, startX, startY) => {
+      gestureMode = 'draw';
+      const pt = { x: (startX - sPaperLeft) * sInvScale, y: (startY - sPaperTop) * sInvScale };
+      const anc = findPaperInkAnchorAtClientY(paper, startY, sScale);
+      let wPts = null;
+      if (anc?.id === 'w_input') {
+        const wiEl = paper.querySelector('.cet-write-input');
+        const wr = wiEl ? wiEl.getBoundingClientRect() : null;
+        if (wr && wr.width > 20) {
+          wPts = [{
+            nx: Math.max(0.002, Math.min(0.998, (startX - wr.left) / wr.width)),
+            row: (startY - (wr.top + 6)) / 36,
+          }];
+        }
+      }
+      activeStroke = {
+        ...cfg,
+        pts: [pt],
+        ...(wPts ? { wPts } : {}),
+        anchorId: anc ? anc.id : null,
+        anchorBaseTop: anc ? anc.baseTop : null,
+      };
+      STUDIO.paperStrokes.push(activeStroke);
+      syncLinedPaperPlaceholders(paper);
+      lastDrawPt = null;
+      lastMidPt = null;
+
+      const vx = startX - sVpLeft;
+      const vy = startY - sVpTop;
+      const committed = document.getElementById('rsPaperInkCanvas');
+      if (cfg.tool === 'eraser' && committed) {
+        const cCtx = committed.getContext('2d');
+        cCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+        drawIncrementalBezier(cCtx, vx, vy, cfg);
+      } else if (cfg.tool === 'hl') {
+        const lCtx = liveCanvas.getContext('2d');
+        lCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+        lCtx.clearRect(0, 0, sVpW, sVpH);
+        drawSmoothStroke(lCtx, activeStroke, sScale, sOx, sOy, 0);
+      } else {
+        const lCtx = liveCanvas.getContext('2d');
+        lCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+        drawIncrementalBezier(lCtx, vx, vy, cfg);
+      }
+    };
+
+    const abortCurrentGesture = () => {
+      clearTimeout(holdTimer);
+      holdTimer = 0;
+      hideHoldRing();
+      document.body.classList.remove('rs-phrase-dragging');
+      clearDragWordHighlights();
+      if (activeStroke && STUDIO.paperStrokes.length && STUDIO.paperStrokes[STUDIO.paperStrokes.length - 1] === activeStroke) {
+        STUDIO.paperStrokes.pop();
+      }
+      STUDIO.activeInkPointers.delete(activePointerId);
+      gestureMode = null;
+      activeStroke = null;
+      activePointerId = null;
+      activePointerType = '';
+      pendingCfg = null;
+      downPaperEl = null;
+      lastDrawPt = null;
+      lastMidPt = null;
+      const lCtx = liveCanvas.getContext('2d');
+      lCtx.setTransform(1, 0, 0, 1, 0, 0);
+      lCtx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+    };
+
+    liveCanvas.addEventListener('contextmenu', (e) => {
+      if (STUDIO.tool !== 'select') e.preventDefault();
+    });
+
+    liveCanvas.addEventListener('touchstart', (e) => {
+      if (STUDIO.tool === 'select') return;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    liveCanvas.addEventListener('wheel', (e) => {
+      const sc = document.querySelector('.stage-scroll');
+      const target = (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
+      if (!target) return;
+      target.scrollTop += e.deltaY;
+      if (e.deltaX) target.scrollLeft += e.deltaX;
+    }, { passive: true });
+
+    liveCanvas.addEventListener('pointerdown', (e) => {
+      const isRightClick = e.pointerType === 'mouse' && e.button === 2;
+      if (e.pointerType === 'mouse' && e.button !== 0 && !isRightClick) return;
+      if (STUDIO.tool === 'select') return;
+      const cfg = getPaperToolConfig(STUDIO.tool);
       if (!cfg) return;
+
+      const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
+      const sc = document.querySelector('.stage-scroll');
+      if (!paper || !sc) return;
+
+      if (e.pointerType === 'touch') {
+        scrollTouches.set(e.pointerId, e.clientY);
+        if (scrollTouches.size >= 2 && activePointerType !== 'pen') {
+          abortCurrentGesture();
+          const ys = [...scrollTouches.values()];
+          twoFingerScrollY = (ys[0] + ys[1]) * 0.5;
+          return;
+        }
+      }
+
+      if (activePointerId !== null) {
+        if (e.pointerType === 'pen' && activePointerType !== 'pen') {
+          abortCurrentGesture();
+        } else {
+          return;
+        }
+      }
+
       e.preventDefault();
       e.stopPropagation();
       closeReadingPopover();
       closeToolSubPopover();
-      if (kind === 'paper' && !STUDIO.paperBaseW) STUDIO.paperBaseW = canvas.parentElement.clientWidth || 700;
-      if (kind === 'draft' && !STUDIO.draftBaseW) STUDIO.draftBaseW = canvas.parentElement.clientWidth || 360;
+
+      const vp = syncPaperViewportCanvases(paper);
+      if (!vp) return;
+      const pr = paper.getBoundingClientRect();
+      sVpLeft = vp.vr.left; sVpTop = vp.vr.top; sVpW = vp.w; sVpH = vp.h; sDpr = vp.dpr;
+      sPaperLeft = pr.left; sPaperTop = pr.top;
+      if (!STUDIO.paperBaseW) STUDIO.paperBaseW = Math.max(1, pr.width);
+      sScale = STUDIO.paperBaseW > 0 ? (pr.width / STUDIO.paperBaseW) : 1;
+      sInvScale = sScale > 0 ? (1 / sScale) : 1;
+      sOx = sPaperLeft - sVpLeft;
+      sOy = sPaperTop - sVpTop;
 
       downClientX = e.clientX;
       downClientY = e.clientY;
       downAt = Date.now();
       maxMovePx = 0;
       downInteractiveEl = null;
+      downPaperEl = paper;
+      pendingCfg = cfg;
 
-      if (kind === 'paper') {
-        const under = hitPaperUnder(e.clientX, e.clientY);
-        downInteractiveEl = under?.closest?.('.cet-blank, .cet-bank-item, .cet-opt, .cet-match-btn, .cet-trans-input, .cet-write-input, .cet-paper button') || null;
-        // Seamless blank focus: touching/writing on a blank highlights it immediately without clearing or blocking ink!
-        const blankEl = under?.closest?.('.cet-blank');
-        if (blankEl && typeof activeReadingPaper !== 'undefined' && activeReadingPaper && !activeReadingPaper.submitted) {
-          const qn = Number(blankEl.dataset.qnum);
-          const idx = (activeReadingPaper.secAItems || []).findIndex(b => b.qnum === qn);
-          if (idx >= 0 && typeof activeBlankIdx !== 'undefined' && activeBlankIdx !== idx) {
-            activeBlankIdx = idx;
-            canvas.parentElement?.querySelectorAll('.cet-blank.active').forEach(b => b.classList.remove('active'));
-            blankEl.classList.add('active');
-          }
+      const under = hitPaperUnder(e.clientX, e.clientY);
+      downInteractiveEl = under?.closest?.('.cet-blank, .cet-bank-item, .cet-opt, .cet-match-btn, textarea.cet-trans-input, textarea.cet-write-input, .cet-paper button') || null;
+      const blankEl = under?.closest?.('.cet-blank');
+      if (blankEl && typeof activeReadingPaper !== 'undefined' && activeReadingPaper && !activeReadingPaper.submitted) {
+        const qn = Number(blankEl.dataset.qnum);
+        const idx = (activeReadingPaper.secAItems || []).findIndex(b => b.qnum === qn);
+        if (idx >= 0 && typeof activeBlankIdx !== 'undefined' && activeBlankIdx !== idx) {
+          activeBlankIdx = idx;
+          paper.querySelectorAll('.cet-blank.active').forEach(b => b.classList.remove('active'));
+          blankEl.classList.add('active');
         }
       }
 
       activePointerId = e.pointerId;
-      try { canvas.setPointerCapture(e.pointerId); } catch {}
-      const pt = getPt(e);
-      activeStroke = { ...cfg, pts: [pt] };
-      if (kind === 'paper') STUDIO.paperStrokes.push(activeStroke);
-      else STUDIO.draftStrokes.push(activeStroke);
-      if (kind === 'paper') redrawPaperCanvas(); else redrawDraftCanvas();
+      activePointerType = e.pointerType || '';
+      STUDIO.activeInkPointers.add(e.pointerId);
+      if (e.pointerType === 'pen') STUDIO.lastPenAt = Date.now();
+      if (STUDIO.xrayPalmHold) clearTimeout(STUDIO.xrayPalmTimer);
+      try { liveCanvas.setPointerCapture(e.pointerId); } catch {}
+
+      // Scheme D (Hybrid A + B): Check if pointer landed on a readable English word in passage/directions/stem
+      const canSmartLookup = !downInteractiveEl && cfg.tool !== 'eraser' && Boolean(under?.closest?.(LOOKUP_SCOPE_SEL));
+      const directWord = canSmartLookup ? findWordUnderLive(paper, e.clientX, e.clientY) : null;
+
+      if (directWord) {
+        lkToks = [...paper.querySelectorAll('.rs-w')];
+        lkStartIdx = lkToks.indexOf(directWord);
+        lkCurIdx = lkStartIdx;
+
+        // 1) Finger on passage text OR Mouse right-click -> immediate zero-delay word/phrase lookup!
+        if (lkStartIdx >= 0 && (e.pointerType === 'touch' || isRightClick)) {
+          gestureMode = 'lookup';
+          document.body.classList.add('rs-phrase-dragging');
+          applyLkRange(lkStartIdx, lkStartIdx);
+          return;
+        }
+
+        // 2) Stylus or Mouse left-click on a word -> instant draw on >=5.5px move; tap=word gloss; 280ms hold=blue ring phrase lookup!
+        if (lkStartIdx >= 0 && !isRightClick) {
+          gestureMode = 'pending';
+          clearTimeout(holdTimer);
+          holdTimer = setTimeout(() => {
+            if (gestureMode !== 'pending' || activePointerId !== e.pointerId) return;
+            gestureMode = 'lookup';
+            document.body.classList.add('rs-phrase-dragging');
+            showHoldRing(downClientX, downClientY);
+            applyLkRange(lkStartIdx, lkStartIdx);
+            if (typeof haptic === 'function') haptic('tap', 'touch');
+          }, 280);
+          return;
+        }
+      }
+
+      if (isRightClick) {
+        activePointerId = null;
+        activePointerType = '';
+        STUDIO.activeInkPointers.delete(e.pointerId);
+        return;
+      }
+
+      // 3) Anywhere else (writing paper, translation sheet, blanks, options, margins, eraser) -> 0ms instant drawing!
+      beginDrawingAt(paper, cfg, e.clientX, e.clientY);
     });
 
-    canvas.addEventListener('pointermove', (e) => {
-      if (!activeStroke || e.pointerId !== activePointerId) return;
+    liveCanvas.addEventListener('pointermove', (e) => {
+      if (scrollTouches.has(e.pointerId)) {
+        scrollTouches.set(e.pointerId, e.clientY);
+        if (twoFingerScrollY !== null && scrollTouches.size >= 2) {
+          e.preventDefault();
+          const ys = [...scrollTouches.values()];
+          const curMid = (ys[0] + ys[1]) * 0.5;
+          const sc = document.querySelector('.stage-scroll');
+          const target = (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
+          if (target) target.scrollTop -= (curMid - twoFingerScrollY);
+          twoFingerScrollY = curMid;
+          return;
+        }
+      }
+      if (e.pointerId !== activePointerId || !gestureMode) return;
       e.preventDefault();
-      maxMovePx = Math.max(maxMovePx, Math.hypot(e.clientX - downClientX, e.clientY - downClientY));
-      const pt = getPt(e);
-      const last = activeStroke.pts[activeStroke.pts.length - 1];
-      if (Math.hypot(pt.x - last.x, pt.y - last.y) < 1.2) return;
-      activeStroke.pts.push(pt);
-      if (kind === 'paper') redrawPaperCanvas(); else redrawDraftCanvas();
-    });
+      if (e.pointerType === 'pen') STUDIO.lastPenAt = Date.now();
 
-    const finish = (e) => {
-      if (!activeStroke || (e && e.pointerId !== activePointerId)) return;
-      const isTap = kind === 'paper' && e && e.type === 'pointerup' && downInteractiveEl && maxMovePx < 7 && (Date.now() - downAt) < 350;
-      const targetEl = downInteractiveEl;
-      activeStroke = null;
-      activePointerId = null;
-      downInteractiveEl = null;
+      const distFromDown = Math.hypot(e.clientX - downClientX, e.clientY - downClientY);
+      maxMovePx = Math.max(maxMovePx, distFromDown);
 
-      if (isTap) {
-        // Undo the tiny accidental 1px tap dot and forward the clean click directly to the quiz control!
-        if (STUDIO.paperStrokes.length) STUDIO.paperStrokes.pop();
-        redrawPaperCanvas();
-        if (targetEl.matches('textarea, input')) {
-          targetEl.focus();
+      // Scheme D pending -> if nib moves >= 5.5px before 280ms hold, promote seamlessly to instant drawing from exact down point!
+      if (gestureMode === 'pending') {
+        if (distFromDown >= 5.5 && downPaperEl && pendingCfg) {
+          clearTimeout(holdTimer);
+          holdTimer = 0;
+          hideHoldRing();
+          beginDrawingAt(downPaperEl, pendingCfg, downClientX, downClientY);
+          // Fall through immediately to record current move point(s)
         } else {
-          targetEl.click();
+          return;
+        }
+      }
+
+      if (gestureMode === 'lookup') {
+        if (distFromDown >= 8) hideHoldRing();
+        if (downPaperEl && lkStartIdx >= 0) {
+          const curTok = findWordUnderLive(downPaperEl, e.clientX, e.clientY);
+          if (curTok) {
+            const idx = lkToks.indexOf(curTok);
+            if (idx >= 0 && idx !== lkCurIdx) {
+              lkCurIdx = idx;
+              applyLkRange(Math.min(lkStartIdx, lkCurIdx), Math.max(lkStartIdx, lkCurIdx));
+            }
+          }
         }
         return;
       }
-      scheduleSaveInk(kind);
+
+      if (!activeStroke) return;
+      const _ce = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      const evs = (_ce && _ce.length > 0) ? _ce : [e];
+      const committed = document.getElementById('rsPaperInkCanvas');
+      const targetCtx = activeStroke.tool === 'eraser'
+        ? (committed ? committed.getContext('2d') : null)
+        : liveCanvas.getContext('2d');
+      if (!targetCtx) return;
+      targetCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+
+      let wr = null;
+      if (activeStroke.wPts && downPaperEl) {
+        const wiEl = downPaperEl.querySelector('.cet-write-input');
+        wr = wiEl ? wiEl.getBoundingClientRect() : null;
+      }
+
+      let added = false;
+      for (let i = 0; i < evs.length; i++) {
+        const ev = evs[i];
+        maxMovePx = Math.max(maxMovePx, Math.hypot(ev.clientX - downClientX, ev.clientY - downClientY));
+        const px = (ev.clientX - sPaperLeft) * sInvScale;
+        const py = (ev.clientY - sPaperTop) * sInvScale;
+        const last = activeStroke.pts[activeStroke.pts.length - 1];
+        if (Math.hypot(px - last.x, py - last.y) < 0.7) continue;
+        activeStroke.pts.push({ x: px, y: py });
+        if (activeStroke.wPts && wr && wr.width > 20) {
+          activeStroke.wPts.push({
+            nx: Math.max(0.002, Math.min(0.998, (ev.clientX - wr.left) / wr.width)),
+            row: (ev.clientY - (wr.top + 6)) / 36,
+          });
+        }
+        added = true;
+        if (activeStroke.tool !== 'hl') {
+          drawIncrementalBezier(targetCtx, ev.clientX - sVpLeft, ev.clientY - sVpTop, activeStroke);
+        }
+      }
+      if (added && activeStroke.tool === 'hl') {
+        targetCtx.clearRect(0, 0, sVpW, sVpH);
+        drawSmoothStroke(targetCtx, activeStroke, sScale, sOx, sOy, 0);
+      }
+    });
+
+    const finish = (e) => {
+      if (e && e.pointerId !== undefined) {
+        STUDIO.activeInkPointers.delete(e.pointerId);
+        if (scrollTouches.delete(e.pointerId) && scrollTouches.size < 2) {
+          twoFingerScrollY = null;
+        }
+      }
+      if (!gestureMode || (e && e.pointerId !== activePointerId)) return;
+      clearTimeout(holdTimer);
+      holdTimer = 0;
+      hideHoldRing();
+      document.body.classList.remove('rs-phrase-dragging');
+
+      const mode = gestureMode;
+      const sIdx = lkStartIdx, cIdx = lkCurIdx;
+      const finishedStroke = activeStroke;
+      const isTextInput = Boolean(downInteractiveEl && downInteractiveEl.matches && downInteractiveEl.matches('textarea, input'));
+      const tapLimit = isTextInput ? (e?.pointerType === 'pen' ? 0 : 2.5) : 7;
+      const isTap = e && e.type === 'pointerup' && downInteractiveEl && maxMovePx < tapLimit && (Date.now() - downAt) < 350;
+      const targetEl = downInteractiveEl;
+
+      gestureMode = null;
+      activeStroke = null;
+      activePointerId = null;
+      activePointerType = '';
+      downInteractiveEl = null;
+      downPaperEl = null;
+      pendingCfg = null;
+      lastDrawPt = null;
+      lastMidPt = null;
+
+      if (STUDIO.xrayPalmHold) scheduleXrayPalmRelease();
+
+      // Scheme D: short tap on word (before 280ms, < 5.5px move) -> instant word gloss!
+      if (mode === 'pending') {
+        if (e && e.type === 'pointerup' && sIdx >= 0) {
+          openLkPopover(sIdx, sIdx);
+        } else {
+          clearDragWordHighlights();
+        }
+        return;
+      }
+
+      // Scheme D: finger or 280ms-hold-pen or right-click lookup -> instant word/sentence translation!
+      if (mode === 'lookup') {
+        if (sIdx >= 0 && (e?.type === 'pointerup' || sIdx !== cIdx)) {
+          openLkPopover(Math.min(sIdx, cIdx), Math.max(sIdx, cIdx));
+        } else {
+          clearDragWordHighlights();
+        }
+        return;
+      }
+
+      if (!finishedStroke) return;
+      // Clear tiny live layer
+      const lCtx = liveCanvas.getContext('2d');
+      lCtx.setTransform(1, 0, 0, 1, 0, 0);
+      lCtx.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+
+      if (isTap) {
+        if (STUDIO.paperStrokes.length && STUDIO.paperStrokes[STUDIO.paperStrokes.length - 1] === finishedStroke) {
+          STUDIO.paperStrokes.pop();
+        }
+        if (finishedStroke.tool === 'eraser') redrawPaperCanvas();
+        if (targetEl.matches('textarea, input')) targetEl.focus();
+        else targetEl.click();
+        return;
+      }
+
+      // Stamp the single finished smooth Bezier stroke once onto committed layer (zero full redraw!)
+      if (finishedStroke.tool !== 'eraser') {
+        const committed = document.getElementById('rsPaperInkCanvas');
+        if (committed) {
+          const cCtx = committed.getContext('2d');
+          cCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+          drawSmoothStroke(cCtx, finishedStroke, sScale, sOx, sOy, 0);
+        }
+      }
+      scheduleSaveInk('paper');
     };
-    canvas.addEventListener('pointerup', finish);
-    canvas.addEventListener('pointercancel', finish);
+    liveCanvas.addEventListener('pointerup', finish);
+    liveCanvas.addEventListener('pointercancel', finish);
+  }
+
+  function findWordTokenAtPoint(paperEl, x, y) {
+    if (!paperEl) return null;
+    const direct = document.elementFromPoint(x, y)?.closest?.('.rs-w');
+    if (direct && paperEl.contains(direct)) return direct;
+    const toks = paperEl.querySelectorAll('.rs-w');
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < toks.length; i++) {
+      const r = toks[i].getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (y < r.top - 16 || y > r.bottom + 16) continue;
+      const dx = x < r.left ? (r.left - x) : (x > r.right ? (x - r.right) : 0);
+      const dy = y < r.top ? (r.top - y) : (y > r.bottom ? (y - r.bottom) : 0);
+      const d = dx + dy * 2.5;
+      if (d < bestDist) { bestDist = d; best = toks[i]; }
+    }
+    return bestDist <= 42 ? best : null;
+  }
+
+  function bindSelectModeWordDrag(paperEl) {
+    if (!paperEl || paperEl.dataset.rsDragLookup === '1') return;
+    paperEl.dataset.rsDragLookup = '1';
+
+    const SELECTABLE_SEL = '.cet-passage, .cet-dir, .cet-q-stem';
+    const IGNORE_SEL = 'button, .cet-blank, .cet-opt, .cet-bank-item, .rs-popover, .rs-lined-sheet, textarea, input';
+
+    const getOrderedTokens = () => [...paperEl.querySelectorAll('.rs-w')];
+
+    const applyRangeHighlight = (allToks, idxA, idxB) => {
+      const lo = Math.min(idxA, idxB);
+      const hi = Math.max(idxA, idxB);
+      for (let i = 0; i < allToks.length; i++) {
+        allToks[i].classList.toggle('rs-w-drag', i >= lo && i <= hi);
+      }
+      return { lo, hi };
+    };
+
+    const openDraggedRangePopover = (allToks, lo, hi) => {
+      if (lo < 0 || hi < 0 || lo >= allToks.length || hi >= allToks.length) return;
+      STUDIO.suppressClickUntil = Date.now() + 340;
+      if (lo === hi) {
+        const tok = allToks[lo];
+        clearDragWordHighlights();
+        if (tok?.dataset?.w) showWordPopover(tok, tok.dataset.w);
+        return;
+      }
+      const range = document.createRange();
+      range.setStartBefore(allToks[lo]);
+      range.setEndAfter(allToks[hi]);
+      const txt = range.toString().replace(/\s+/g, ' ').trim();
+      const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      if (txt.length >= 2 && rects.length) {
+        showSelectionTranslationPopover(txt, rects).then(() => {
+          if (STUDIO.popoverEl && !STUDIO.popoverEl.hidden) {
+            for (let i = lo; i <= hi; i++) allToks[i]?.classList.add('rs-w-drag');
+          }
+        });
+      } else {
+        clearDragWordHighlights();
+      }
+    };
+
+    paperEl.addEventListener('contextmenu', (e) => {
+      if (STUDIO.tool !== 'select') return;
+      const t = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+      if (t?.closest?.('textarea, input')) return;
+      if (t?.closest?.(SELECTABLE_SEL)) e.preventDefault();
+    });
+
+    // 1) STYLUS (pointerType === 'pen') in 查词/划译 mode:
+    //    Uses window listeners WITHOUT setPointerCapture so HarmonyOS/M-Pencil NEVER freezes clicks on ✕ or other words!
+    let penPid = null, penToks = [], penStartIdx = -1, penCurIdx = -1, penStartX = 0, penStartY = 0, penMoved = false;
+
+    const detachPenWin = () => {
+      window.removeEventListener('pointermove', onPenWinMove);
+      window.removeEventListener('pointerup', onPenWinUp);
+      window.removeEventListener('pointercancel', onPenWinCancel);
+    };
+
+    const onPenWinMove = (e) => {
+      if (penPid === null || e.pointerId !== penPid) return;
+      if (e.cancelable) e.preventDefault();
+      if (!penMoved && Math.hypot(e.clientX - penStartX, e.clientY - penStartY) >= 6) {
+        penMoved = true;
+      }
+      if (!penMoved) return;
+      const curTok = findWordTokenAtPoint(paperEl, e.clientX, e.clientY);
+      if (curTok) {
+        const idx = penToks.indexOf(curTok);
+        if (idx >= 0 && idx !== penCurIdx) {
+          penCurIdx = idx;
+          applyRangeHighlight(penToks, penStartIdx, penCurIdx);
+        }
+      }
+    };
+
+    const finishPenDrag = (e, cancelled) => {
+      if (penPid === null || (e && e.pointerId !== penPid)) return;
+      const wasMoved = penMoved;
+      const sIdx = penStartIdx;
+      const cIdx = penCurIdx;
+      const toks = penToks;
+      penPid = null;
+      penMoved = false;
+      detachPenWin();
+      document.body.classList.remove('rs-phrase-dragging');
+      if (cancelled) {
+        // Even if OS fired pointercancel at end of rapid pen flick, still show translation if user dragged multiple words!
+        if (wasMoved && sIdx !== cIdx) {
+          openDraggedRangePopover(toks, Math.min(sIdx, cIdx), Math.max(sIdx, cIdx));
+        } else {
+          clearDragWordHighlights();
+        }
+        return;
+      }
+      if (!wasMoved) {
+        const tok = toks[sIdx];
+        if (tok?.dataset?.w) {
+          STUDIO.suppressClickUntil = Date.now() + 340;
+          showWordPopover(tok, tok.dataset.w);
+        }
+        return;
+      }
+      openDraggedRangePopover(toks, Math.min(sIdx, cIdx), Math.max(sIdx, cIdx));
+    };
+    const onPenWinUp = (e) => finishPenDrag(e, false);
+    const onPenWinCancel = (e) => finishPenDrag(e, true);
+
+    paperEl.addEventListener('pointerdown', (e) => {
+      if (STUDIO.tool !== 'select' || e.pointerType !== 'pen') return;
+      const t = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+      if (!t || t.closest(IGNORE_SEL) || !t.closest(SELECTABLE_SEL)) return;
+      const startTok = findWordTokenAtPoint(paperEl, e.clientX, e.clientY);
+      if (!startTok) return;
+      if (penPid !== null) { detachPenWin(); penPid = null; }
+      e.preventDefault();
+      try { window.getSelection()?.removeAllRanges(); } catch {}
+      clearDragWordHighlights();
+      penToks = getOrderedTokens();
+      penStartIdx = penToks.indexOf(startTok);
+      if (penStartIdx < 0) return;
+      penPid = e.pointerId;
+      penCurIdx = penStartIdx;
+      penStartX = e.clientX;
+      penStartY = e.clientY;
+      penMoved = false;
+      document.body.classList.add('rs-phrase-dragging');
+      window.addEventListener('pointermove', onPenWinMove, { passive: false });
+      window.addEventListener('pointerup', onPenWinUp);
+      window.addEventListener('pointercancel', onPenWinCancel);
+    });
+
+    // 2) FINGER (touch) in 查词/划译 mode:
+    //    Tap -> word gloss; Vertical swipe -> silky scroll;
+    //    Horizontal swipe across sentence OR 220ms long-press -> instant phrase highlight + zero-lag translation!
+    let tId = null, tTimer = 0, tActive = false, tToks = [], tStartIdx = -1, tCurIdx = -1, tStartX = 0, tStartY = 0;
+
+    const resetTouchDrag = (keepHighlight = false) => {
+      clearTimeout(tTimer);
+      tTimer = 0;
+      tId = null;
+      tActive = false;
+      document.body.classList.remove('rs-phrase-dragging');
+      if (!keepHighlight) clearDragWordHighlights();
+    };
+
+    paperEl.addEventListener('touchstart', (e) => {
+      if (STUDIO.tool !== 'select' || e.touches.length !== 1) {
+        if (tId !== null) resetTouchDrag(false);
+        return;
+      }
+      const touch = e.touches[0];
+      const t = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+      if (!t || t.closest(IGNORE_SEL) || !t.closest(SELECTABLE_SEL)) return;
+      const startTok = findWordTokenAtPoint(paperEl, touch.clientX, touch.clientY);
+      if (!startTok) return;
+      const allToks = getOrderedTokens();
+      const sIdx = allToks.indexOf(startTok);
+      if (sIdx < 0) return;
+
+      tId = touch.identifier;
+      tToks = allToks;
+      tStartIdx = sIdx;
+      tCurIdx = sIdx;
+      tStartX = touch.clientX;
+      tStartY = touch.clientY;
+      tActive = false;
+      clearTimeout(tTimer);
+      tTimer = setTimeout(() => {
+        if (tId === null || STUDIO.tool !== 'select') return;
+        tActive = true;
+        document.body.classList.add('rs-phrase-dragging');
+        try { window.getSelection()?.removeAllRanges(); } catch {}
+        applyRangeHighlight(tToks, tStartIdx, tStartIdx);
+        if (typeof haptic === 'function') haptic('tap', 'touch');
+      }, 220);
+    }, { passive: true });
+
+    paperEl.addEventListener('touchmove', (e) => {
+      if (tId === null) return;
+      const touch = [...e.touches].find(x => x.identifier === tId);
+      if (!touch) return;
+      if (!tActive) {
+        const dx = Math.abs(touch.clientX - tStartX);
+        const dy = Math.abs(touch.clientY - tStartY);
+        if (dx >= 14 && dx > dy * 1.65) {
+          // Crisp horizontal finger swipe across sentence -> engage instant phrase highlight!
+          clearTimeout(tTimer);
+          tTimer = 0;
+          tActive = true;
+          document.body.classList.add('rs-phrase-dragging');
+          try { window.getSelection()?.removeAllRanges(); } catch {}
+        } else if (dy > 11 || Math.hypot(dx, dy) > 14) {
+          // Vertical scroll gesture -> cancel cleanly
+          resetTouchDrag(false);
+          return;
+        } else {
+          return;
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      try { window.getSelection()?.removeAllRanges(); } catch {}
+      const curTok = findWordTokenAtPoint(paperEl, touch.clientX, touch.clientY);
+      if (curTok) {
+        const idx = tToks.indexOf(curTok);
+        if (idx >= 0 && idx !== tCurIdx) {
+          tCurIdx = idx;
+          applyRangeHighlight(tToks, tStartIdx, tCurIdx);
+        }
+      }
+    }, { passive: false });
+
+    paperEl.addEventListener('touchend', (e) => {
+      if (tId === null) return;
+      const ended = [...e.changedTouches].find(x => x.identifier === tId);
+      if (!ended) return;
+      const wasActive = tActive;
+      const sIdx = tStartIdx, cIdx = tCurIdx, toks = tToks;
+      resetTouchDrag(wasActive);
+      if (wasActive) {
+        openDraggedRangePopover(toks, Math.min(sIdx, cIdx), Math.max(sIdx, cIdx));
+      } else {
+        setTimeout(handleReadingSelectionCheck, 60);
+      }
+    });
+
+    paperEl.addEventListener('touchcancel', () => {
+      if (tId === null) return;
+      const wasActive = tActive;
+      const sIdx = tStartIdx, cIdx = tCurIdx, toks = tToks;
+      resetTouchDrag(wasActive);
+      if (wasActive && sIdx !== cIdx) {
+        openDraggedRangePopover(toks, Math.min(sIdx, cIdx), Math.max(sIdx, cIdx));
+      } else {
+        setTimeout(handleReadingSelectionCheck, 80);
+      }
+    });
   }
 
   function mountPaperInkLayer(paperEl) {
     if (!paperEl) return;
-    let canvas = paperEl.querySelector('#rsPaperInkCanvas');
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.id = 'rsPaperInkCanvas';
-      canvas.className = 'rs-paper-ink-canvas';
-      paperEl.appendChild(canvas);
-    }
-    canvas.classList.toggle('drawing', STUDIO.tool !== 'select');
-    bindCanvasDrawing(canvas, 'paper');
-
-    // Smart Stylus Auto-Pen: on tablets, stylus touches draw directly even while in select/lookup mode!
-    if (paperEl.dataset.rsPenHook !== '1') {
-      paperEl.dataset.rsPenHook = '1';
-      paperEl.addEventListener('pointerdown', (e) => {
-        if (e.pointerType !== 'pen' || STUDIO.tool !== 'select') return;
-        if (e.target.closest('button, .cet-blank, .cet-opt, .cet-bank-item, .rs-popover')) return;
-        // Temporarily switch to drawing tool so stylus writes seamlessly
-        setReadingStudioTool(STUDIO.lastDrawTool || 'answer-pen', true);
-      }, true);
-    }
+    assignPaperInkAnchors(paperEl);
+    const { live } = ensurePaperInkCanvases();
+    bindPaperViewportInk(live);
+    bindPaperViewportScrollSync();
+    bindSelectModeWordDrag(paperEl);
 
     if (STUDIO.resizeObs) STUDIO.resizeObs.disconnect();
     if (typeof ResizeObserver !== 'undefined') {
@@ -1567,6 +2673,14 @@
     { c: '#DB2777', n: '玫红' },
     { c: '#1D4ED8', n: '经典蓝' },
     { c: '#7C3AED', n: '紫罗兰' },
+  ];
+  const HIGHLIGHT_PALETTE = [
+    { c: '#FACC15', n: '暖黄' },
+    { c: '#4ADE80', n: '薄荷绿' },
+    { c: '#38BDF8', n: '晴空蓝' },
+    { c: '#FB7185', n: '珊瑚粉' },
+    { c: '#C084FC', n: '薰衣紫' },
+    { c: '#FB923C', n: '蜜桃橙' },
   ];
 
   function ensureToolSubPopover() {
@@ -1913,26 +3027,30 @@
 
   function openPenPalettePopover(penKind, anchorBtn) {
     const isGrade = penKind === 'grade-pen';
+    const isHl = penKind === 'highlighter';
     openSharedColorWheelPopover({
       anchorBtn,
       kindKey: penKind,
-      title: isGrade ? '🖍️ 批改笔色盘' : '✏️ 答题笔色盘',
+      title: isHl ? '🖍️ 荧光笔色盘' : (isGrade ? '🖍️ 批改笔色盘' : '✏️ 答题笔色盘'),
       badge: isGrade ? '已自动展开对答案' : '',
-      sub: '切回即收起答案',
-      currentColor: (isGrade ? STUDIO.gradePenColor : STUDIO.answerPenColor) || '#1D4ED8',
-      slotKey: isGrade ? 'grade_pen' : 'answer_pen',
-      defaults: isGrade ? GRADE_PALETTE : ANSWER_PALETTE,
+      sub: isHl ? '半透明高亮标记' : '切回即收起答案',
+      currentColor: isHl
+        ? (STUDIO.highlighterColor || '#FACC15')
+        : ((isGrade ? STUDIO.gradePenColor : STUDIO.answerPenColor) || '#1D4ED8'),
+      slotKey: isHl ? 'highlighter' : (isGrade ? 'grade_pen' : 'answer_pen'),
+      defaults: isHl ? HIGHLIGHT_PALETTE : (isGrade ? GRADE_PALETTE : ANSWER_PALETTE),
       showSwatches: true,
-      showNib: true,
+      showNib: !isHl,
       currentWidth: isGrade ? STUDIO.gradePenWidth : STUDIO.answerPenWidth,
       onLive(hex) {
-        if (isGrade) STUDIO.gradePenColor = hex;
+        if (isHl) STUDIO.highlighterColor = hex;
+        else if (isGrade) STUDIO.gradePenColor = hex;
         else STUDIO.answerPenColor = hex;
         updatePenSwatchDots();
       },
       onWidthChange(w) {
         if (isGrade) STUDIO.gradePenWidth = w;
-        else STUDIO.answerPenWidth = w;
+        else if (!isHl) STUDIO.answerPenWidth = w;
       },
     });
   }
@@ -1968,8 +3086,14 @@
   function updatePenSwatchDots() {
     const aDot = document.getElementById('rsAnswerPenDot');
     const gDot = document.getElementById('rsGradePenDot');
+    const hDot = document.getElementById('rsHighlighterDot');
+    const dDot = document.getElementById('rsDraftPenDot');
+    const wzDot = document.getElementById('rsWzPenDot');
     if (aDot) aDot.style.background = STUDIO.answerPenColor;
     if (gDot) gDot.style.background = STUDIO.gradePenColor;
+    if (hDot) hDot.style.background = STUDIO.highlighterColor || '#FACC15';
+    if (dDot) dDot.style.background = (STUDIO.tool === 'grade-pen' ? STUDIO.gradePenColor : STUDIO.answerPenColor);
+    if (wzDot) wzDot.style.background = STUDIO.answerPenColor;
   }
 
   function ensureStudioChrome() {
@@ -1979,24 +3103,9 @@
       bar.className = 'rs-toolbar';
       bar.hidden = true;
       bar.innerHTML = `
-        <div class="rs-tb-group rs-tb-tools">
-          <button type="button" class="rs-tb-btn" data-rstool="select" title="单击任意单词弹释义 · 拖选任意长句翻译">🔍 查词/划译</button>
-          <button type="button" class="rs-tb-btn" data-rstool="answer-pen" title="卷面答题笔（书写与点选选项/空位零冲突，点击可调色盘）">
-            <span class="rs-pen-dot" id="rsAnswerPenDot"></span><span>答题笔</span><span class="rs-caret">▾</span>
-          </button>
-          <button type="button" class="rs-tb-btn" data-rstool="grade-pen" title="卷面批改笔（选中后自动滑出答案面板并支持调色盘）">
-            <span class="rs-pen-dot" id="rsGradePenDot"></span><span>批改笔</span><span class="rs-caret">▾</span>
-          </button>
-          <button type="button" class="rs-tb-btn" data-rstool="highlighter" title="卷面荧光笔高亮">🖍️ 荧光笔</button>
-          <button type="button" class="rs-tb-btn" data-rstool="eraser" title="擦除卷面笔迹">🧹 橡皮</button>
-          <button type="button" class="rs-tb-btn" id="rsPaperUndo" title="撤销上一笔">↶ 撤销</button>
-          <button type="button" class="rs-tb-btn" id="rsPaperClear" title="清空当前卷面笔迹（需二次确认）">清空卷面</button>
-        </div>
         <div class="rs-tb-group rs-tb-layout">
-          <button type="button" class="rs-tb-btn rs-tb-ai-grade" id="rsAiRecognizeBtn" title="使用 AI 视觉识别你在卷面手写的字母/勾选并自动改卷">✨ AI 识手写改卷</button>
           <button type="button" class="rs-tb-btn" id="rsDraftToggle" title="展开/收起草稿栏">📝 草稿纸</button>
           <button type="button" class="rs-tb-btn" id="rsAnswerToggle" title="滑出草稿纸，滑入本卷答案与精析">📋 对答案</button>
-          <button type="button" class="rs-tb-btn" id="rsSwapSideBtn" title="切换左草稿右试卷 / 左试卷右草稿">⇄ 换边</button>
           <button type="button" class="rs-tb-btn rs-tb-exit" id="rsExitFsBtn" title="退出全屏，还原左右侧栏">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="4 14 10 14 10 20"></polyline>
@@ -2006,6 +3115,22 @@
             </svg>
             <span>还原</span>
           </button>
+        </div>
+        <div class="rs-tb-group rs-tb-tools">
+          <button type="button" class="rs-tb-btn" id="rsSwapSideBtn" title="切换滑动区与草稿纸所在侧（左右手换边）">⇄ 换边</button>
+          <button type="button" class="rs-tb-btn" id="rsPaperClear" title="清空当前卷面笔迹（需二次确认）">清空卷面</button>
+          <button type="button" class="rs-tb-btn" id="rsPaperUndo" title="撤销上一笔">↶ 撤销</button>
+          <button type="button" class="rs-tb-btn" data-rstool="select" title="纯阅读防误画模式：锁定笔迹只查词划译（答题笔下也可手指直查、笔尖轻点或停顿 0.28s 划译）">📖 纯阅读</button>
+          <button type="button" class="rs-tb-btn" data-rstool="eraser" title="擦除卷面笔迹">🧹 橡皮</button>
+          <button type="button" class="rs-tb-btn" data-rstool="highlighter" title="卷面荧光笔高亮（点击可调色盘）">
+            <span class="rs-pen-dot" id="rsHighlighterDot"></span><span>荧光笔</span><span class="rs-caret">▾</span>
+          </button>
+          <button type="button" class="rs-tb-btn" data-rstool="grade-pen" title="卷面批改笔（选中后自动滑出答案面板并支持调色盘）">
+            <span class="rs-pen-dot" id="rsGradePenDot"></span><span>批改笔</span><span class="rs-caret">▾</span>
+          </button>
+          <button type="button" class="rs-tb-btn" data-rstool="answer-pen" title="卷面与草稿纸统一答题笔（书写与点选选项/空位零冲突，点击可调色盘）">
+            <span class="rs-pen-dot" id="rsAnswerPenDot"></span><span>答题笔</span><span class="rs-caret">▾</span>
+          </button>
         </div>`;
       document.body.appendChild(bar);
       updatePenSwatchDots();
@@ -2013,7 +3138,7 @@
       bar.querySelectorAll('[data-rstool]').forEach(btn => {
         btn.onclick = () => {
           const t = btn.dataset.rstool;
-          if (t === 'answer-pen' || t === 'grade-pen') {
+          if (t === 'answer-pen' || t === 'grade-pen' || t === 'highlighter') {
             const pop = ensureToolSubPopover();
             const alreadySamePop = !pop.hidden && pop.dataset.kind === t;
             const wasActive = STUDIO.tool === t;
@@ -2042,14 +3167,19 @@
       bar.querySelector('#rsPaperClear').onclick = (e) => {
         openClearPaperConfirm(e.currentTarget);
       };
-      bar.querySelector('#rsAiRecognizeBtn').onclick = () => recognizeReadingHandwrittenAnswers(true);
       bar.querySelector('#rsDraftToggle').onclick = () => {
         if (STUDIO.draftOpen && STUDIO.sideView === 'answers') {
           switchReadingSideToDraft();
         } else {
+          const closingNow = STUDIO.draftOpen;
           animateStudioFlip(() => {
             STUDIO.sideView = 'draft';
             STUDIO.draftOpen = !STUDIO.draftOpen;
+            if (closingNow && !isPortraitDrawerMode()) {
+              // When closing a Right-side draft, park the scroll rail on the Right where the draft tucked in
+              // so one tap on 「⇄ 换边」 cleanly sends BOTH rail & hidden draft to the Left!
+              if (STUDIO.paperSide === 'left') STUDIO.railSide = 'right';
+            }
             applyStudioLayoutState(true);
           });
         }
@@ -2062,19 +3192,48 @@
         }
       };
       bar.querySelector('#rsSwapSideBtn').onclick = () => {
-        animateStudioFlip(() => {
-          STUDIO.paperSide = STUDIO.paperSide === 'right' ? 'left' : 'right';
+        const draftOpenLandscape = STUDIO.draftOpen && !isPortraitDrawerMode();
+        if (draftOpenLandscape) {
+          animateStudioFlip(() => {
+            STUDIO.paperSide = STUDIO.paperSide === 'right' ? 'left' : 'right';
+            STUDIO.railSide = STUDIO.paperSide;
+            if (typeof state !== 'undefined') {
+              state.readingPaperSide = STUDIO.paperSide;
+              state.readingRailSide = STUDIO.railSide;
+              if (typeof saveState === 'function') saveState();
+            }
+            applyStudioLayoutState(true, true);
+          });
+          if (typeof showKeyToast === 'function') {
+            showKeyToast(STUDIO.paperSide === 'right' ? '已切换：左草稿 · 右试卷（右侧滑动）' : '已切换：左试卷 · 右草稿（左侧滑动）', '');
+          }
+        } else {
+          // Draft closed (or portrait drawer): swap scroll-rail edge with graceful unhurried aurora + 3-dot choreography,
+          // and silently move the hidden draft pane to the SAME new side so expanding Draft opens from there!
+          STUDIO.railSide = STUDIO.railSide === 'right' ? 'left' : 'right';
+          STUDIO.paperSide = (STUDIO.railSide === 'left') ? 'right' : 'left';
           if (typeof state !== 'undefined') {
+            state.readingRailSide = STUDIO.railSide;
             state.readingPaperSide = STUDIO.paperSide;
             if (typeof saveState === 'function') saveState();
           }
-          applyStudioLayoutState(true);
-        });
-        if (typeof showKeyToast === 'function') {
-          showKeyToast(STUDIO.paperSide === 'right' ? '已切换：左草稿 · 右试卷' : '已切换：左试卷 · 右草稿', '');
+          syncPaperScrollRails(true);
+          if (typeof showKeyToast === 'function') {
+            showKeyToast(STUDIO.railSide === 'left' ? '滑动区与草稿纸已换至左侧' : '滑动区与草稿纸已换至右侧', '');
+          }
         }
       };
       bar.querySelector('#rsExitFsBtn').onclick = () => exitReadingStudio(true);
+      const tbTools = bar.querySelector('.rs-tb-tools');
+      if (tbTools) {
+        tbTools.addEventListener('wheel', (e) => {
+          if (tbTools.scrollWidth <= tbTools.clientWidth + 1) return;
+          const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+          if (!delta) return;
+          e.preventDefault();
+          tbTools.scrollLeft += delta;
+        }, { passive: false });
+      }
     }
 
     if (!document.getElementById('rsDraftPane')) {
@@ -2086,8 +3245,7 @@
         <div class="rs-draft-head">
           <span class="rs-draft-title">📝 无界草稿</span>
           <div class="rs-draft-acts">
-            <div class="dd-color-strip" id="rsDraftColorStrip"></div>
-            <button type="button" class="dd-wheel-trigger" id="rsDraftWheelBtn" title="自由调色盘（调出新色自动顶入常用色）" aria-label="草稿纸调色盘"></button>
+            <button type="button" class="rs-mini-btn active" id="rsDraftPen" title="草稿书写（笔色同步顶部「答题笔」）"><span class="rs-pen-dot" id="rsDraftPenDot" style="width:9px;height:9px;margin-right:3px;vertical-align:-1px"></span>书写</button>
             <button type="button" class="rs-mini-btn" id="rsDraftMove" title="拖动平移无界画布（也支持鼠标右键拖动/滚轮缩放）">移动</button>
             <button type="button" class="rs-mini-btn" id="rsDraftEraser">橡皮</button>
             <button type="button" class="rs-mini-btn" id="rsDraftUndo" title="撤销上一笔">↶</button>
@@ -2100,72 +3258,35 @@
           <canvas id="rsDraftCanvas" class="rs-draft-canvas" aria-label="阅读卷无界草稿纸"></canvas>
           <div id="rsDraftHint" class="rs-draft-hint">
             <b>无界自由草稿区</b>
-            <span>支持无限延伸书写 · 鼠标右键或双指自由拖拽平移 · Ctrl+滚轮缩放</span>
+            <span>笔色同步顶部「答题笔」 · 鼠标右键或双指自由拖拽平移 · Ctrl+滚轮缩放</span>
           </div>
         </div>`;
       document.body.appendChild(pane);
 
       const syncDraftToolBtns = () => {
+        const penBtn = pane.querySelector('#rsDraftPen');
         const moveBtn = pane.querySelector('#rsDraftMove');
         const erBtn = pane.querySelector('#rsDraftEraser');
         const cvs = pane.querySelector('#rsDraftCanvas');
+        if (penBtn) penBtn.classList.toggle('active', STUDIO.draftTool === 'pen');
         if (moveBtn) moveBtn.classList.toggle('active', STUDIO.draftTool === 'move');
         if (erBtn) erBtn.classList.toggle('active', STUDIO.draftTool === 'eraser');
         if (cvs) cvs.style.cursor = STUDIO.draftTool === 'move' ? 'grab' : 'crosshair';
       };
 
-      const renderDraftColorStrip = () => {
-        const strip = pane.querySelector('#rsDraftColorStrip');
-        if (!strip) return;
-        const list = getFifoColors('board', DEFAULT_BOARD_COLORS);
-        if (!STUDIO.draftColor) STUDIO.draftColor = list[0];
-        strip.innerHTML = list.map(c => `
-          <button type="button" class="dd-qcol ${STUDIO.draftTool === 'pen' && STUDIO.draftColor.toUpperCase() === c ? 'active' : ''}" data-dcol="${c}" title="${c}" style="--sw:${c}"><span></span></button>
-        `).join('');
-        strip.querySelectorAll('[data-dcol]').forEach(btn => {
-          btn.onclick = () => {
-            STUDIO.draftTool = 'pen';
-            STUDIO.draftColor = btn.dataset.dcol;
-            renderDraftColorStrip();
-            syncDraftToolBtns();
-          };
-        });
-      };
+      updatePenSwatchDots();
+      syncDraftToolBtns();
 
-      renderDraftColorStrip();
-      fifoListeners.add((sk) => { if (sk === 'board') renderDraftColorStrip(); });
-
-      pane.querySelector('#rsDraftWheelBtn').onclick = (e) => {
+      pane.querySelector('#rsDraftPen').onclick = () => {
         STUDIO.draftTool = 'pen';
         syncDraftToolBtns();
-        openSharedColorWheelPopover({
-          anchorBtn: e.currentTarget,
-          kindKey: 'draft-wheel',
-          title: '🎨 草稿纸调色盘',
-          sub: '新色自动顶入常用色',
-          currentColor: STUDIO.draftColor,
-          slotKey: 'board',
-          defaults: DEFAULT_BOARD_COLORS,
-          showSwatches: false,
-          toggleIfOpen: true,
-          onLive(hex) {
-            STUDIO.draftColor = hex;
-            renderDraftColorStrip();
-          },
-          onCommit(hex) {
-            STUDIO.draftColor = hex;
-            renderDraftColorStrip();
-          },
-        });
       };
       pane.querySelector('#rsDraftMove').onclick = () => {
         STUDIO.draftTool = STUDIO.draftTool === 'move' ? 'pen' : 'move';
-        renderDraftColorStrip();
         syncDraftToolBtns();
       };
       pane.querySelector('#rsDraftEraser').onclick = () => {
         STUDIO.draftTool = STUDIO.draftTool === 'eraser' ? 'pen' : 'eraser';
-        renderDraftColorStrip();
         syncDraftToolBtns();
       };
       pane.querySelector('#rsDraftUndo').onclick = () => {
@@ -2206,7 +3327,158 @@
         <div class="rs-ans-body" id="rsAnsBody"></div>`;
       document.body.appendChild(ansPane);
       ansPane.querySelector('#rsBackToDraftBtn').onclick = () => switchReadingSideToDraft();
+      const ansTabs = ansPane.querySelector('#rsAnsTabs');
+      if (ansTabs) {
+        ansTabs.addEventListener('wheel', (e) => {
+          if (ansTabs.scrollWidth <= ansTabs.clientWidth + 1) return;
+          const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+          if (!delta) return;
+          e.preventDefault();
+          ansTabs.scrollLeft += delta;
+        }, { passive: false });
+      }
     }
+
+    if (!document.getElementById('rsPaperRailLeft')) {
+      const makeRail = (id, side) => {
+        const el = document.createElement('div');
+        el.id = id;
+        el.className = `rs-paper-scroll-rail side-${side} inactive`;
+        el.hidden = true;
+        el.setAttribute('aria-label', side === 'right' ? '右侧试卷滑动区' : '左侧试卷滑动区');
+        el.title = '上下滑动此处可丝滑滚卷（点顶部「⇄ 换边」可切换至另一侧）';
+        el.innerHTML = '<span class="rsg-aurora" aria-hidden="true"></span><span class="rsg-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+        document.body.appendChild(el);
+
+        let rPid = null, rStartY = 0, rStartTop = 0, glowTm = 0;
+        const getScrollTarget = () => {
+          const sc = document.querySelector('.stage-scroll');
+          return (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
+        };
+        const endRail = (e) => {
+          if (rPid === null || (e && e.pointerId !== rPid)) return;
+          rPid = null;
+          el.classList.remove('dragging');
+          clearTimeout(glowTm);
+          glowTm = setTimeout(() => el.classList.remove('glowing'), 360);
+        };
+        el.addEventListener('pointerdown', (e) => {
+          if (!el.classList.contains('active-side')) return;
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          e.preventDefault();
+          e.stopPropagation();
+          const target = getScrollTarget();
+          if (!target) return;
+          rPid = e.pointerId;
+          rStartY = e.clientY;
+          rStartTop = target.scrollTop;
+          try { el.setPointerCapture(e.pointerId); } catch {}
+          clearTimeout(glowTm);
+          el.classList.add('glowing', 'dragging');
+        });
+        el.addEventListener('pointermove', (e) => {
+          if (rPid === null || e.pointerId !== rPid) return;
+          e.preventDefault();
+          const target = getScrollTarget();
+          if (!target) return;
+          const dy = e.clientY - rStartY;
+          target.scrollTop = Math.max(0, Math.min(target.scrollHeight - target.clientHeight, rStartTop - dy * 1.4));
+          schedulePaperScrollRedraw();
+        });
+        el.addEventListener('pointerup', endRail);
+        el.addEventListener('pointercancel', endRail);
+        el.addEventListener('wheel', (e) => {
+          if (!el.classList.contains('active-side')) return;
+          const target = getScrollTarget();
+          if (!target) return;
+          target.scrollTop += e.deltaY;
+          el.classList.add('glowing');
+          clearTimeout(glowTm);
+          glowTm = setTimeout(() => el.classList.remove('glowing'), 460);
+        }, { passive: true });
+        return el;
+      };
+      STUDIO.railLeftEl = makeRail('rsPaperRailLeft', 'left');
+      STUDIO.railRightEl = makeRail('rsPaperRailRight', 'right');
+    }
+  }
+
+  function clearRailAnimTimers() {
+    while (STUDIO.railAnimTimers.length) clearTimeout(STUDIO.railAnimTimers.pop());
+  }
+
+  function getTargetPaperRailSide() {
+    // When draft/answer pane is open side-by-side (non-portrait), keep the scroll rail on the paper's outer free edge;
+    // when draft is closed (or portrait drawer), follow STUDIO.railSide!
+    if (STUDIO.draftOpen && !isPortraitDrawerMode()) {
+      return STUDIO.paperSide === 'left' ? 'left' : 'right';
+    }
+    return STUDIO.railSide === 'left' ? 'left' : 'right';
+  }
+
+  function syncPaperScrollRails(animateSwap = false) {
+    const leftEl = STUDIO.railLeftEl || document.getElementById('rsPaperRailLeft');
+    const rightEl = STUDIO.railRightEl || document.getElementById('rsPaperRailRight');
+    if (!leftEl || !rightEl) return;
+    const wzOpen = Boolean(document.getElementById('rsWriteZoomOverlay') && !document.getElementById('rsWriteZoomOverlay').hidden);
+    const shouldShow = Boolean(STUDIO.fs && document.querySelector('#stage .cet-paper:not(.pe-paper)') && !wzOpen);
+    clearRailAnimTimers();
+    if (!shouldShow) {
+      [leftEl, rightEl].forEach(el => {
+        el.hidden = true;
+        el.classList.remove('active-side', 'dots-in', 'glowing', 'dragging');
+        el.classList.add('inactive');
+      });
+      return;
+    }
+
+    const targetSide = getTargetPaperRailSide();
+    const outEl = targetSide === 'right' ? leftEl : rightEl;
+    const inEl = targetSide === 'right' ? rightEl : leftEl;
+    leftEl.hidden = false;
+    rightEl.hidden = false;
+
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animateSwap || reduce) {
+      outEl.classList.remove('active-side', 'dots-in', 'glowing', 'dragging');
+      outEl.classList.add('inactive');
+      inEl.classList.remove('inactive', 'glowing', 'dragging');
+      inEl.classList.add('active-side', 'dots-in');
+      return;
+    }
+
+    // Unhurried, silky choreographed swap:
+    // 1) Departing edge softly blooms blue aurora (0ms)
+    // 2) 3 dots stagger-glide outward gracefully one by one (120ms / 230ms / 340ms)
+    // 3) Departing aurora softly exhales (540ms)
+    // 4) Opposite edge softly blooms blue aurora (660ms)
+    // 5) 3 dots stagger-glide inward gracefully one by one (760ms / 875ms / 990ms)
+    // 6) Arrival aurora softly settles (1360ms)
+    outEl.classList.remove('active-side', 'dragging');
+    outEl.classList.add('inactive', 'glowing');
+    inEl.classList.remove('active-side', 'dots-in', 'glowing', 'dragging');
+    inEl.classList.add('inactive');
+
+    STUDIO.railAnimTimers.push(setTimeout(() => {
+      outEl.classList.remove('dots-in');
+    }, 120));
+
+    STUDIO.railAnimTimers.push(setTimeout(() => {
+      outEl.classList.remove('glowing');
+    }, 540));
+
+    STUDIO.railAnimTimers.push(setTimeout(() => {
+      inEl.classList.remove('inactive');
+      inEl.classList.add('active-side', 'glowing');
+    }, 660));
+
+    STUDIO.railAnimTimers.push(setTimeout(() => {
+      inEl.classList.add('dots-in');
+    }, 760));
+
+    STUDIO.railAnimTimers.push(setTimeout(() => {
+      inEl.classList.remove('glowing');
+    }, 1360));
   }
 
   function setReadingStudioTool(tool, silent = false) {
@@ -2218,8 +3490,21 @@
     if (bar) {
       bar.querySelectorAll('[data-rstool]').forEach(b => b.classList.toggle('active', b.dataset.rstool === tool));
     }
-    const canvas = document.getElementById('rsPaperInkCanvas');
-    if (canvas) canvas.classList.toggle('drawing', tool !== 'select');
+    const liveCanvas = document.getElementById('rsPaperLiveCanvas');
+    if (liveCanvas) liveCanvas.classList.toggle('drawing', tool !== 'select');
+    if (tool === 'answer-pen' || tool === 'grade-pen') {
+      STUDIO.draftTool = 'pen';
+      const pane = document.getElementById('rsDraftPane');
+      if (pane) {
+        pane.querySelector('#rsDraftPen')?.classList.add('active');
+        pane.querySelector('#rsDraftMove')?.classList.remove('active');
+        pane.querySelector('#rsDraftEraser')?.classList.remove('active');
+        const dc = pane.querySelector('#rsDraftCanvas');
+        if (dc) dc.style.cursor = 'crosshair';
+      }
+    }
+    updatePenSwatchDots();
+    syncAndroidReadingSelectGuard();
     if (!silent && typeof playSfx === 'function') playSfx('flip');
   }
 
@@ -2230,9 +3515,18 @@
   function cancelStudioFlip() {
     STUDIO.flipAnims.forEach(a => { try { a.cancel(); } catch {} });
     STUDIO.flipAnims = [];
+    if (STUDIO.closingPaneEl) {
+      STUDIO.closingPaneEl.hidden = true;
+      STUDIO.closingPaneEl.classList.remove('open', 'rs-flipping');
+      STUDIO.closingPaneEl.style.pointerEvents = '';
+      STUDIO.closingPaneEl = null;
+    }
     ['rsDraftPane', 'rsAnswerPane'].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.classList.remove('rs-flipping');
+      if (el) {
+        el.classList.remove('rs-flipping');
+        el.style.pointerEvents = '';
+      }
     });
     STUDIO.animatingLayout = false;
   }
@@ -2241,7 +3535,7 @@
     cancelStudioFlip();
     const paneBefore = getActiveSidePaneEl();
     const sc = document.querySelector('.stage-scroll');
-    const paper = document.querySelector('#stage .cet-paper');
+    const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const canAnim = !reduce && !document.body.classList.contains('no-zen-anim') && sc && typeof sc.animate === 'function';
     if (!canAnim) {
@@ -2253,6 +3547,7 @@
 
     const rPane0 = (paneBefore && !paneBefore.hidden && paneBefore.classList.contains('open')) ? paneBefore.getBoundingClientRect() : null;
     const rPaper0 = paper ? paper.getBoundingClientRect() : sc.getBoundingClientRect();
+    const portraitDrawer = isPortraitDrawerMode();
 
     STUDIO.animatingLayout = true;
     ['rsDraftPane', 'rsAnswerPane'].forEach(id => document.getElementById(id)?.classList.add('rs-flipping'));
@@ -2264,7 +3559,7 @@
 
     const anims = [];
     const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-    const duration = 380;
+    const duration = 360;
 
     if (rPaper0 && rPaper1) {
       const dx = rPaper0.left - rPaper1.left;
@@ -2279,22 +3574,44 @@
     }
 
     if (paneAfter && rPane1) {
-      let dx = 0, fromOpacity = 1;
+      let dx = 0, dy = 0, fromOpacity = 1;
       if (rPane0) {
         dx = rPane0.left - rPane1.left;
+        dy = rPane0.top - rPane1.top;
+      } else if (portraitDrawer) {
+        dy = rPane1.height || Math.round(window.innerHeight * 0.42);
+        fromOpacity = 0.25;
       } else {
         dx = paneAfter.classList.contains('on-right') ? rPane1.width : -rPane1.width;
         fromOpacity = 0;
       }
-      if (Math.abs(dx) > 1.5 || fromOpacity < 1) {
+      if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5 || fromOpacity < 1) {
         anims.push(paneAfter.animate(
           [
-            { transform: `translate3d(${dx}px, 0, 0)`, opacity: fromOpacity },
+            { transform: `translate3d(${dx}px, ${dy}px, 0)`, opacity: fromOpacity },
             { transform: 'translate3d(0, 0, 0)', opacity: 1 }
           ],
           { duration, easing, fill: 'both' }
         ));
       }
+    } else if (paneBefore && rPane0 && !rPane1) {
+      // Smooth slide-out animation when CLOSING Draft or Answer pane (portrait bottom-down OR landscape side-out!)
+      const outTransform = portraitDrawer
+        ? `translate3d(0, ${Math.ceil(rPane0.height || window.innerHeight * 0.42)}px, 0)`
+        : (paneBefore.classList.contains('on-right')
+            ? `translate3d(${Math.ceil(rPane0.width || 360)}px, 0, 0)`
+            : `translate3d(-${Math.ceil(rPane0.width || 360)}px, 0, 0)`);
+      paneBefore.hidden = false;
+      paneBefore.classList.add('open', 'rs-flipping');
+      paneBefore.style.pointerEvents = 'none';
+      STUDIO.closingPaneEl = paneBefore;
+      anims.push(paneBefore.animate(
+        [
+          { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+          { transform: outTransform, opacity: 0 }
+        ],
+        { duration: 290, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'both' }
+      ));
     }
 
     if (!anims.length) {
@@ -2310,7 +3627,19 @@
     const onDone = () => {
       if (--remaining > 0) return;
       STUDIO.flipAnims = [];
-      ['rsDraftPane', 'rsAnswerPane'].forEach(id => document.getElementById(id)?.classList.remove('rs-flipping'));
+      if (STUDIO.closingPaneEl) {
+        STUDIO.closingPaneEl.hidden = true;
+        STUDIO.closingPaneEl.classList.remove('open', 'rs-flipping');
+        STUDIO.closingPaneEl.style.pointerEvents = '';
+        STUDIO.closingPaneEl = null;
+      }
+      ['rsDraftPane', 'rsAnswerPane'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.classList.remove('rs-flipping');
+          el.style.pointerEvents = '';
+        }
+      });
       STUDIO.animatingLayout = false;
       redrawPaperCanvas();
       if (STUDIO.fs && STUDIO.draftOpen && STUDIO.sideView === 'draft') redrawDraftCanvas();
@@ -2318,7 +3647,7 @@
     anims.forEach(a => { a.onfinish = onDone; a.oncancel = onDone; });
   }
 
-  function applyStudioLayoutState(skipDelayedRedraw = false) {
+  function applyStudioLayoutState(skipDelayedRedraw = false, animateRailSwap = false) {
     const bar = document.getElementById('rsToolbar');
     const draftPane = document.getElementById('rsDraftPane');
     const ansPane = document.getElementById('rsAnswerPane');
@@ -2350,10 +3679,13 @@
     if (toggleBtn) toggleBtn.classList.toggle('active', showDraft);
     if (ansBtn) ansBtn.classList.toggle('active', showAns);
     if (aiBtn) aiBtn.style.display = hasAi ? '' : 'none';
-    if (swapBtn) swapBtn.style.display = (STUDIO.draftOpen && window.innerWidth >= 720) ? '' : 'none';
+    // Always keep ⇄ 换边 visible in fullscreen studio so user can swap scroll rail & hidden draft side anytime!
+    if (swapBtn) swapBtn.style.display = STUDIO.fs ? '' : 'none';
     setReadingStudioTool(STUDIO.tool, true);
 
     if (showAns) renderAnswerPaneContent(STUDIO.answerSec);
+    syncXrayTabPosition();
+    syncPaperScrollRails(animateRailSwap);
     if (!skipDelayedRedraw) {
       requestAnimationFrame(() => {
         redrawPaperCanvas();
@@ -2366,7 +3698,7 @@
   function animateEdgeSlideSwap(outEl, inEl, onComplete) {
     cancelStudioFlip();
     const onRight = STUDIO.paperSide === 'left';
-    const isNarrow = window.innerWidth < 720;
+    const isNarrow = isPortraitDrawerMode();
     const edgeTransform = isNarrow
       ? 'translate3d(0, 100%, 0)'
       : (onRight ? 'translate3d(100%, 0, 0)' : 'translate3d(-100%, 0, 0)');
@@ -2431,6 +3763,10 @@
     tabsEl.querySelectorAll('[data-anssec]').forEach(btn => {
       btn.onclick = () => renderAnswerPaneContent(btn.dataset.anssec);
     });
+    const activeTabBtn = tabsEl.querySelector('.rs-ans-tab.active');
+    if (activeTabBtn && typeof activeTabBtn.scrollIntoView === 'function') {
+      activeTabBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    }
 
     const sub = Boolean(paper.submitted);
     let html = '';
@@ -2588,7 +3924,7 @@
   }
 
   function openReadingAnswerPane(sec = 'A') {
-    const paperEl = document.querySelector('#stage .cet-paper');
+    const paperEl = document.querySelector('#stage .cet-paper:not(.pe-paper)');
     if (!paperEl) return;
     closeReadingPopover();
     ensureStudioChrome();
@@ -2621,6 +3957,14 @@
       renderAnswerPaneContent(STUDIO.answerSec);
     }
     if (typeof playSfx === 'function') playSfx('flip');
+  }
+
+  function toggleReadingAnswerPane(sec = 'A') {
+    if (STUDIO.fs && STUDIO.draftOpen && STUDIO.sideView === 'answers') {
+      switchReadingSideToDraft();
+    } else {
+      openReadingAnswerPane(sec);
+    }
   }
 
   function switchReadingSideToDraft() {
@@ -2783,7 +4127,7 @@
   }
 
   function enterReadingStudio(openWithPen = false, initialSideView = 'draft') {
-    const paperEl = document.querySelector('#stage .cet-paper');
+    const paperEl = document.querySelector('#stage .cet-paper:not(.pe-paper)');
     if (!paperEl) return;
     if (typeof closeHandwriting === 'function') closeHandwriting(false);
     if (document.body.classList.contains('desk-zen')) {
@@ -2793,10 +4137,14 @@
     ensureStudioChrome();
 
     const savedSide = typeof state !== 'undefined' ? state.readingPaperSide : null;
+    const savedRail = typeof state !== 'undefined' ? state.readingRailSide : null;
     STUDIO.paperSide = (savedSide === 'left' || savedSide === 'right') ? savedSide : 'right';
+    STUDIO.railSide = (savedRail === 'left' || savedRail === 'right') ? savedRail : 'right';
     STUDIO.sideView = initialSideView === 'answers' ? 'answers' : 'draft';
-    STUDIO.draftOpen = initialSideView === 'answers' ? true : (window.innerWidth >= 720);
-    STUDIO.tool = openWithPen ? (STUDIO.lastDrawTool || 'answer-pen') : 'select';
+    // Draft pane stays closed by default on fullscreen expand; user clicks 「草稿纸」 whenever needed!
+    STUDIO.draftOpen = (initialSideView === 'answers');
+    // Scheme D: default directly into active Answer Pen so user can BOTH write AND lookup seamlessly with zero mode switch!
+    STUDIO.tool = STUDIO.lastDrawTool || 'answer-pen';
 
     if (!STUDIO.fs) {
       STUDIO.fs = true;
@@ -2863,13 +4211,15 @@
     const pr = paperEl.getBoundingClientRect();
     const scale = (STUDIO.paperBaseW > 0 && pr.width > 0) ? (pr.width / STUDIO.paperBaseW) : 1;
 
-    // Collect non-eraser strokes in current paper CSS px with bounding boxes
+    // Collect non-eraser strokes in current paper CSS px with live block-anchored Y offsets
+    const anchorTopMap = getPaperAnchorTopMap(paperEl);
     const strokeBoxes = [];
     for (const s of STUDIO.paperStrokes) {
       if (s.tool === 'eraser' || !s.pts?.length) continue;
+      const dy = getPaperStrokeDy(s, scale, anchorTopMap);
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       const pts = s.pts.map(p => {
-        const x = p.x * scale, y = p.y * scale;
+        const x = p.x * scale, y = p.y * scale + dy;
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
         return { x, y };
@@ -2879,27 +4229,54 @@
     if (!strokeBoxes.length) return null;
 
     const regions = [];
-    // Section A blanks
+    // Section A blanks — assign each nearby stroke STRICTLY to its closest blank to prevent cross-blank bleed!
     const blankEls = [...paperEl.querySelectorAll('.cet-blank')];
-    blankEls.forEach((el, idx) => {
+    const blankMeta = blankEls.map((el, idx) => {
       const b = paper.secAItems?.[idx];
-      if (!b) return;
+      if (!b) return null;
       const r = el.getBoundingClientRect();
       const bx = r.left - pr.left, by = r.top - pr.top, bw = r.width, bh = r.height;
-      const padX = 88, padY = 54;
-      const rx0 = Math.max(0, bx - padX), ry0 = Math.max(0, by - padY);
-      const rx1 = Math.min(pr.width, bx + bw + padX), ry1 = Math.min(paperEl.offsetHeight, by + bh + padY);
-      const hits = strokeBoxes.filter(sb => sb.maxX >= rx0 && sb.minX <= rx1 && sb.maxY >= ry0 && sb.minY <= ry1);
-      if (hits.length) {
-        regions.push({
-          kind: 'secA', qnum: b.qnum,
-          label: `Section A 第${b.qnum}空 (选词库字母 A-${paper.bankWords?.[paper.bankWords.length - 1]?.letter || 'L'})`,
-          rx0, ry0, rx1, ry1,
-          anchorBox: { x: bx - rx0, y: by - ry0, w: bw, h: bh, text: `___${b.qnum}___` },
-          hits,
-        });
+      const padX = 56, padY = 26;
+      return {
+        b, bx, by, bw, bh,
+        cx: bx + bw * 0.5, cy: by + bh * 0.5,
+        rx0: Math.max(0, bx - padX), ry0: Math.max(0, by - padY),
+        rx1: Math.min(pr.width, bx + bw + padX), ry1: Math.min(paperEl.offsetHeight, by + bh + padY),
+        hits: [],
+      };
+    }).filter(Boolean);
+
+    for (const sb of strokeBoxes) {
+      const scx = (sb.minX + sb.maxX) * 0.5;
+      const scy = (sb.minY + sb.maxY) * 0.5;
+      let bestBm = null, bestDist = Infinity;
+      for (const bm of blankMeta) {
+        if (sb.maxX < bm.rx0 || sb.minX > bm.rx1 || sb.maxY < bm.ry0 || sb.minY > bm.ry1) continue;
+        // Prefer vertical proximity strongly so strokes on adjacent lines never jump lines
+        const dist = Math.hypot((scx - bm.cx) * 0.65, (scy - bm.cy) * 1.45);
+        if (dist < bestDist) { bestDist = dist; bestBm = bm; }
       }
-    });
+      if (bestBm) bestBm.hits.push(sb);
+    }
+
+    for (const bm of blankMeta) {
+      if (!bm.hits.length) continue;
+      // Expand box gently just enough to frame all assigned hits cleanly
+      let rx0 = bm.rx0, ry0 = bm.ry0, rx1 = bm.rx1, ry1 = bm.ry1;
+      for (const h of bm.hits) {
+        rx0 = Math.min(rx0, Math.max(0, h.minX - 8));
+        ry0 = Math.min(ry0, Math.max(0, h.minY - 8));
+        rx1 = Math.max(rx1, Math.min(pr.width, h.maxX + 8));
+        ry1 = Math.max(ry1, Math.min(paperEl.offsetHeight, h.maxY + 8));
+      }
+      regions.push({
+        kind: 'secA', qnum: bm.b.qnum,
+        label: `Section A 第${bm.b.qnum}空 (选词库字母 A-${paper.bankWords?.[paper.bankWords.length - 1]?.letter || 'L'})`,
+        rx0, ry0, rx1, ry1,
+        anchorBox: { x: bm.bx - rx0, y: bm.by - ry0, w: bm.bw, h: bm.bh, text: `___${bm.b.qnum}___` },
+        hits: bm.hits,
+      });
+    }
 
     // Section B paragraph matching blocks
     const matchBlocks = [...paperEl.querySelectorAll('.cet-q-block[data-sec="B"]')];
@@ -2956,17 +4333,59 @@
       }
     });
 
+    // Section D: Translation cards (handwritten Chinese translation!)
+    const transCards = [...paperEl.querySelectorAll('.cet-trans-card')];
+    transCards.forEach((el) => {
+      const qn = Number(el.dataset.qnum);
+      const t = (paper.secDTrans || []).find(x => x.qnum === qn);
+      if (!t) return;
+      const r = el.getBoundingClientRect();
+      const rx0 = Math.max(0, r.left - pr.left - 16);
+      const ry0 = Math.max(0, r.top - pr.top - 12);
+      const rx1 = Math.min(pr.width, r.right - pr.left + 16);
+      const ry1 = Math.min(paperEl.offsetHeight, r.bottom - pr.top + 36);
+      const hits = strokeBoxes.filter(sb => sb.maxX >= rx0 && sb.minX <= rx1 && sb.maxY >= ry0 && sb.minY <= ry1);
+      if (hits.length) {
+        regions.push({
+          kind: 'secD', qnum: t.qnum,
+          label: `Section D 第${t.qnum}题 (手写中文译文)`,
+          rx0, ry0, rx1, ry1,
+          hits,
+        });
+      }
+    });
+
+    // Section E: Writing card (handwritten English essay!)
+    const writeCard = paperEl.querySelector('.cet-write-card');
+    if (writeCard && paper.secEWriting) {
+      const r = writeCard.getBoundingClientRect();
+      const rx0 = Math.max(0, r.left - pr.left - 16);
+      const ry0 = Math.max(0, r.top - pr.top - 12);
+      const rx1 = Math.min(pr.width, r.right - pr.left + 16);
+      const ry1 = Math.min(paperEl.offsetHeight, r.bottom - pr.top + 48);
+      const hits = strokeBoxes.filter(sb => sb.maxX >= rx0 && sb.minX <= rx1 && sb.maxY >= ry0 && sb.minY <= ry1);
+      if (hits.length) {
+        regions.push({
+          kind: 'secE', qnum: 99,
+          label: `Section E 实战写作 (手写英文作文)`,
+          rx0, ry0, rx1, ry1,
+          hits,
+        });
+      }
+    }
+
     if (!regions.length) return null;
 
-    // Render crisp white composite grid canvas
-    const cardW = 420;
+    // Render crisp white composite grid canvas (Section E writing gets wide high-res card so multi-line English handwriting stays sharp!)
     const pad = 16;
+    const hasWideWriting = regions.some(r => r.kind === 'secE' || r.kind === 'secD');
+    const cardW = hasWideWriting ? 520 : 420;
     const cols = regions.length >= 2 ? 2 : 1;
     const cardHeights = regions.map(reg => {
       const rw = Math.max(1, reg.rx1 - reg.rx0);
       const rh = Math.max(1, reg.ry1 - reg.ry0);
       const sc = Math.min(1, (cardW - 24) / rw);
-      return Math.max(118, Math.round(rh * sc) + 46);
+      return Math.max(reg.kind === 'secE' ? 220 : 118, Math.round(rh * sc) + 46);
     });
     const rows = Math.ceil(regions.length / cols);
     const rowY = [];
@@ -3049,6 +4468,8 @@
       secAQnums: regions.filter(r => r.kind === 'secA').map(r => r.qnum),
       secBQnums: regions.filter(r => r.kind === 'secB').map(r => r.qnum),
       secCQnums: regions.filter(r => r.kind === 'secC').map(r => r.qnum),
+      secDQnums: regions.filter(r => r.kind === 'secD').map(r => r.qnum),
+      hasSecE: regions.some(r => r.kind === 'secE'),
     };
   }
 
@@ -3062,7 +4483,7 @@
     const hasAi = typeof activeModel !== 'undefined' && !!activeModel && typeof personalModel === 'function';
     if (!hasAi) {
       if (typeof showKeyToast === 'function') {
-        showKeyToast('手写字母识别需连接个人 AI Key（离线可直接点选空格与选项后点「对答案」）', 'mid');
+        showKeyToast('手写答案判分需连接个人 AI Key（离线可点「填入答案判分」或「手动对全卷答案」）', 'mid');
       }
       if (typeof openAISetup === 'function') openAISetup();
       return;
@@ -3071,7 +4492,7 @@
       if (autoSubmit) {
         if (typeof submitReadingExam === 'function') submitReadingExam();
       } else if (typeof showKeyToast === 'function') {
-        showKeyToast('请先用顶部红笔/蓝笔在试卷空格或选项旁写上字母再识别', 'mid');
+        showKeyToast('请先用顶部答题笔在卷面写上字母、勾选或译文再判分', 'mid');
       }
       return;
     }
@@ -3082,25 +4503,36 @@
       if (autoSubmit && typeof submitReadingExam === 'function') {
         submitReadingExam();
       } else if (typeof showKeyToast === 'function') {
-        showKeyToast('未在空格或选项附近检测到手写笔迹', 'mid');
+        showKeyToast('未在题区检测到手写笔迹', 'mid');
       }
       return;
     }
 
     STUDIO.aiGradeBusy = true;
-    const tbBtn = document.getElementById('rsAiRecognizeBtn');
-    const oldTbTxt = tbBtn ? tbBtn.textContent : '';
-    if (tbBtn) { tbBtn.disabled = true; tbBtn.textContent = '⏳ 识别中…'; }
-    if (typeof showKeyToast === 'function') showKeyToast('✨ 正在请 AI 识别卷面手写答案…', '');
+    const hwBtns = [...document.querySelectorAll('.rs-hw-grade-btn')];
+    hwBtns.forEach(b => { b.disabled = true; b.dataset.oldTxt = b.textContent; b.textContent = '⏳ AI 正在识别手写并判分…'; });
+    if (typeof showKeyToast === 'function') showKeyToast('✨ 正在请 AI 视觉识别卷面手写答案与译文…', '');
 
     try {
       const bankLetters = (paper.bankWords || []).map(w => `${w.letter}:${w.word}`).join(', ');
-      const prompt = '图中每个方框对应英语阅读卷的一道题（Section A 选词填空会在空格附近手写字母如 A-L 或单词；Section B 段落匹配会写段落字母 A-D 或打勾；选择题会在选项 A/B/C/D 上打勾、画圈或手写字母）。请只识别用户明确手写/圈选的答案字母（看不清或只是普通下划线/划掉的不要猜测，直接省略）。返回严格 JSON：{"secA":{"26":"C"},"secB":{"36":"B"},"secC":{"46":"B"}}。';
+      const prompt = [
+        '你是专业英语阅卷视觉识别专家。图中每个带标题的方框对应英语阅读卷的一道题：',
+        '1) Section A 选词填空：用户在空格附近手写字母(A-L)或单词；Section B 段落匹配：手写段落字母(A-D)或打勾；Section C 选择题：在选项 A/B/C/D 上圈选、打勾或手写字母。',
+        '2) 【重要·兼容已红笔自主批改的卷面】：用户可能先用蓝色/黑色答题笔写了原始答案，核对答案后又用红色批改笔在自己写错的答案上画了红色斜线(/)或红叉(✕)并在旁边用红笔写上订正，或用红笔打勾(✓)表示做对。',
+        '   - 若某题原始答案被红斜线/红叉划掉（哪怕旁边红笔改成了正解），请在 selfGrade 中将该题标为 "bad"（并在对应 secA/B/C 中优先填用户原本写错的字母，绝不要把红笔订正误判为用户一次做对！）；',
+        '   - 若某题仅有打勾(✓)确认做对，请在 selfGrade 中标为 "ok"（同时尽可能填出其所选字母）。',
+        '3) Section D 翻译题：请完整准确地将方框内用户手写的中文译文转写到 secD 对象中（忽略无关涂鸦或红笔批注）。',
+        '4) Section E 写作题：请将方框内用户手写的英文作文转写到 secE 字符串中。',
+        '请只识别明确作答的题号（纯空白/普通阅读下划线省略），返回严格 JSON：',
+        '{"secA":{"26":"G"},"secB":{"36":"B"},"secC":{"46":"A"},"selfGrade":{"26":"ok","27":"bad"},"secD":{"51":"手写中文译文"},"secE":""}'
+      ].join('\n');
       const out = await personalModel(prompt, {
         secA_questions: snap.secAQnums,
         secA_word_bank: bankLetters,
         secB_questions: snap.secBQnums,
         secC_questions: snap.secCQnums,
+        secD_translation_questions: snap.secDQnums,
+        has_secE_writing: snap.hasSecE,
       }, activeModel, null, snap.imageData, { thinking: 'high' });
 
       let filledCount = 0;
@@ -3108,7 +4540,6 @@
       if (out?.secA && typeof out.secA === 'object') {
         for (const [k, v] of Object.entries(out.secA)) {
           const qn = Number(k);
-          // Clicked answer ALWAYS takes precedence over handwritten recognition!
           if (paper.answersA?.[qn]) continue;
           let letter = String(v || '').trim().toUpperCase();
           if (letter.length > 1) {
@@ -3137,7 +4568,6 @@
       if (out?.secC && typeof out.secC === 'object') {
         for (const [k, v] of Object.entries(out.secC)) {
           const qn = Number(k);
-          // Clicked answer ALWAYS takes precedence over handwritten recognition!
           if (paper.answersC?.[qn]) continue;
           const letter = String(v || '').trim().toUpperCase().slice(0, 1);
           if (!/^[A-D]$/.test(letter)) continue;
@@ -3155,6 +4585,32 @@
           }
         }
       }
+      if (out?.selfGrade && typeof out.selfGrade === 'object') {
+        if (!paper.selfGradeMap) paper.selfGradeMap = {};
+        for (const [k, v] of Object.entries(out.selfGrade)) {
+          const qn = Number(k);
+          const verdict = String(v || '').toLowerCase().trim();
+          if (Number.isFinite(qn) && (verdict === 'ok' || verdict === 'bad')) {
+            paper.selfGradeMap[qn] = verdict;
+            filledCount++;
+          }
+        }
+      }
+      if (out?.secD && typeof out.secD === 'object') {
+        if (!paper.answersTrans) paper.answersTrans = {};
+        for (const [k, v] of Object.entries(out.secD)) {
+          const qn = Number(k);
+          const txt = String(v || '').trim();
+          if (txt.length >= 2 && paper.secDTrans?.some(t => t.qnum === qn)) {
+            paper.answersTrans[qn] = txt;
+            filledCount++;
+          }
+        }
+      }
+      if (typeof out?.secE === 'string' && out.secE.trim().length >= 10 && paper.secEWriting) {
+        paper.writingAnswer = out.secE.trim();
+        filledCount++;
+      }
 
       if (filledCount > 0) {
         paper.started = true;
@@ -3162,14 +4618,14 @@
         if (typeof saveState === 'function') saveState();
         if (typeof renderCurrentSubject === 'function') renderCurrentSubject();
         if (typeof showKeyToast === 'function') {
-          showKeyToast(`✨ 已识别填入 ${filledCount} 处手写答案${autoSubmit ? '，正在自动判分…' : '！可核对后点底部「对答案」'}`, 'ok');
+          showKeyToast(`✨ 已识别 ${filledCount} 处手写答案/译文${autoSubmit ? '，正在自动判分并计入经验…' : ''}`, 'ok');
         }
         if (autoSubmit && typeof submitReadingExam === 'function') {
           setTimeout(() => submitReadingExam(), 260);
         }
       } else {
         if (typeof showKeyToast === 'function') {
-          showKeyToast(autoSubmit ? '未识别到明确手写字母，将按已点选答案直接判分' : '未识别到明确的字母或勾选标记，请把字母写大一些再试', 'mid');
+          showKeyToast(autoSubmit ? '未识别到明确手写答案，将按已点选内容直接判分' : '未识别到明确手写答案或译文，请写得清晰些再试', 'mid');
         }
         if (autoSubmit && typeof submitReadingExam === 'function') submitReadingExam();
       }
@@ -3179,8 +4635,355 @@
       }
     } finally {
       STUDIO.aiGradeBusy = false;
-      if (tbBtn) { tbBtn.disabled = false; tbBtn.textContent = oldTbTxt || '✨ 识手写'; }
+      hwBtns.forEach(b => { b.disabled = false; b.textContent = b.dataset.oldTxt || '✍️ 手写答案判分'; });
     }
+  }
+
+  function getXrayTabEdge() {
+    const manual = typeof state !== 'undefined' ? state.rsPeekEdge : null;
+    if (manual === 'left' || manual === 'right') return manual;
+    // Default LEFT edge in Fullscreen Reading Studio (right hand writes, left thumb presses 译)
+    // and on narrow screens; auto-mirrors to RIGHT if paper swapped left; non-FS desktop keeps RIGHT to avoid Day sidebar.
+    if (STUDIO.fs && window.innerWidth >= 720) {
+      return STUDIO.paperSide === 'left' ? 'right' : 'left';
+    }
+    if (window.innerWidth >= 960) return 'right';
+    return 'left';
+  }
+
+  function getXrayTabYPct() {
+    const saved = typeof state !== 'undefined' ? Number(state.rsPeekY) : NaN;
+    if (Number.isFinite(saved) && saved >= 12 && saved <= 93) return saved;
+    return 86; // Lower-edge ergonomic resting zone (red box position)
+  }
+
+  function ensureXrayEdgeGlow() {
+    if (STUDIO.xrayGlowEl && document.body.contains(STUDIO.xrayGlowEl)) return STUDIO.xrayGlowEl;
+    const g = document.createElement('div');
+    g.id = 'rsXrayEdgeGlow';
+    g.className = 'rs-xray-edge-glow';
+    g.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(g);
+    STUDIO.xrayGlowEl = g;
+    return g;
+  }
+
+  function setEdgeGlowState(edge, visible, yPct) {
+    const g = ensureXrayEdgeGlow();
+    g.style.setProperty('--glow-y', (Number.isFinite(yPct) ? yPct : getXrayTabYPct()) + '%');
+    g.classList.toggle('glow-left', edge === 'left');
+    g.classList.toggle('glow-right', edge === 'right');
+    g.classList.toggle('visible', Boolean(visible));
+  }
+
+  function findScrollStabilityAnchor() {
+    const sc = document.querySelector('.stage-scroll');
+    const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
+    if (!sc || !paper) return null;
+    const scRect = sc.getBoundingClientRect();
+    const nodes = paper.querySelectorAll(PAPER_INK_ANCHOR_SEL);
+    let anchor = null;
+    for (let i = 0; i < nodes.length; i++) {
+      const r = nodes[i].getBoundingClientRect();
+      if (r.height > 0 && r.bottom > scRect.top + 12) {
+        anchor = nodes[i];
+        break;
+      }
+    }
+    if (!anchor) return null;
+    return {
+      sc,
+      anchor,
+      scTop: scRect.top,
+      offset: anchor.getBoundingClientRect().top - scRect.top,
+    };
+  }
+
+  function runXrayLayoutSyncLoop(scrollLock) {
+    if (STUDIO.xraySyncRaf) cancelAnimationFrame(STUDIO.xraySyncRaf);
+    const startTs = performance.now();
+    const step = (now) => {
+      if (scrollLock && scrollLock.anchor && scrollLock.anchor.isConnected) {
+        const curOffset = scrollLock.anchor.getBoundingClientRect().top - scrollLock.scTop;
+        const diff = curOffset - scrollLock.offset;
+        if (Math.abs(diff) > 0.4) {
+          scrollLock.sc.scrollTop += diff;
+        }
+      }
+      if (STUDIO.paperStrokes.length) redrawPaperCanvas();
+      if (now - startTs < 290) {
+        STUDIO.xraySyncRaf = requestAnimationFrame(step);
+      } else {
+        STUDIO.xraySyncRaf = 0;
+        if (STUDIO.paperStrokes.length) redrawPaperCanvas();
+      }
+    };
+    STUDIO.xraySyncRaf = requestAnimationFrame(step);
+  }
+
+  function syncXrayVisualState() {
+    const active = Boolean(STUDIO.xrayPeeking || STUDIO.xrayPalmHold || STUDIO.xrayLocked || STUDIO.xraySpaceHold);
+    const wasActive = document.body.classList.contains('rs-xray-active');
+    const scrollLock = (wasActive !== active) ? findScrollStabilityAnchor() : null;
+
+    document.body.classList.toggle('rs-xray-active', active);
+    document.body.classList.toggle('rs-xray-locked', Boolean(STUDIO.xrayLocked));
+
+    const tab = STUDIO.xrayTabEl || document.getElementById('rsXrayTab');
+    const edge = getXrayTabEdge();
+    if (tab) {
+      tab.classList.toggle('active', active);
+      tab.classList.toggle('locked', Boolean(STUDIO.xrayLocked));
+      tab.setAttribute('aria-pressed', String(active));
+    }
+    const paperVisible = Boolean(tab && !tab.hidden);
+    setEdgeGlowState(edge, paperVisible && active, getXrayTabYPct());
+
+    if (wasActive !== active) {
+      runXrayLayoutSyncLoop(scrollLock);
+    }
+  }
+
+  function ensureXrayTab() {
+    if (STUDIO.xrayTabEl && document.body.contains(STUDIO.xrayTabEl)) return STUDIO.xrayTabEl;
+    ensureXrayEdgeGlow();
+    const btn = document.createElement('button');
+    btn.id = 'rsXrayTab';
+    btn.type = 'button';
+    btn.className = 'rs-xray-tab';
+    btn.hidden = true;
+    btn.textContent = '译';
+    btn.title = '按住透视全篇译文（防剧透 · 支持左手按住右手同时书写）· 轻点常驻 · 上下可拖调高度 · 向内拖离边框自动吸至对侧 · 桌面可按住空格';
+    btn.setAttribute('aria-label', '按住透视中文译文');
+
+    let downTime = 0;
+    let startX = 0;
+    let startY = 0;
+    let origEdge = 'left';
+    let origTopPx = 0;
+    let pointerId = null;
+    let wasLocked = false;
+    let moved = false;
+    let detached = false;
+    let curX = 0;
+    let curY = 0;
+    let snapTargetEdge = 'left';
+    let snapAnim = null;
+
+    const resetDragVisuals = () => {
+      btn.classList.remove('dragging', 'detached');
+      btn.style.transform = '';
+      btn.style.left = '';
+      btn.style.right = '';
+    };
+
+    const getSnapThreshold = () => Math.max(82, Math.min(230, window.innerWidth * 0.20));
+
+    // Prevent browser touch-gesture / multi-touch pinch interference while left thumb holds 译 and right hand writes!
+    btn.addEventListener('touchstart', (e) => {
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    const onWinMove = (e) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 10) {
+        moved = true;
+        STUDIO.xrayPeeking = false;
+        STUDIO.xrayPalmHold = false;
+        STUDIO.xrayLocked = wasLocked;
+        syncXrayVisualState();
+        btn.classList.add('dragging');
+        try { btn.setPointerCapture(pointerId); } catch {}
+      }
+      if (!moved) return;
+
+      const vh = window.innerHeight || 800;
+      const vw = window.innerWidth || 1200;
+      curY = Math.max(66, Math.min(vh - 34, origTopPx + dy));
+      const yPct = (curY / vh) * 100;
+      btn.style.top = yPct.toFixed(2) + '%';
+
+      const inward = origEdge === 'left' ? Math.max(0, e.clientX - 13) : Math.max(0, (vw - 13) - e.clientX);
+      const threshold = getSnapThreshold();
+
+      if (inward > 18) {
+        detached = true;
+        btn.classList.add('detached');
+        curX = Math.max(20, Math.min(vw - 20, e.clientX));
+        btn.style.left = curX + 'px';
+        btn.style.right = 'auto';
+        btn.style.transform = 'translate3d(-50%, -50%, 0)';
+      } else {
+        detached = false;
+        btn.classList.remove('detached');
+        btn.style.left = '';
+        btn.style.right = '';
+        btn.style.transform = '';
+      }
+
+      const nextTarget = inward >= threshold ? (origEdge === 'left' ? 'right' : 'left') : origEdge;
+      snapTargetEdge = nextTarget;
+      if (nextTarget !== origEdge) {
+        setEdgeGlowState(nextTarget, true, yPct);
+      } else {
+        setEdgeGlowState(origEdge, Boolean(wasLocked), yPct);
+      }
+    };
+
+    const detachWinListeners = () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinCancel);
+    };
+
+    const finishPointer = (e, cancelled) => {
+      if (pointerId === null) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+      const pid = pointerId;
+      pointerId = null;
+      detachWinListeners();
+      try { if (btn.hasPointerCapture && btn.hasPointerCapture(pid)) btn.releasePointerCapture(pid); } catch {}
+
+      const releaseRect = moved ? btn.getBoundingClientRect() : null;
+      const wasDetached = detached;
+      const didMove = moved;
+      const finalEdge = cancelled ? origEdge : snapTargetEdge;
+      resetDragVisuals();
+
+      if (cancelled) {
+        STUDIO.xrayPeeking = false;
+        // Android stylus palm-rejection fires pointercancel on left thumb the moment right-hand pen approaches/touches!
+        // Keep X-Ray smoothly open via xrayPalmHold while right hand is writing!
+        if (!didMove && (STUDIO.activeInkPointers.size > 0 || (Date.now() - STUDIO.lastPenAt) < 550)) {
+          STUDIO.xrayPalmHold = true;
+          syncXrayVisualState();
+          scheduleXrayPalmRelease();
+          return;
+        }
+        STUDIO.xrayLocked = wasLocked;
+        syncXrayTabPosition();
+        return;
+      }
+
+      if (didMove) {
+        const vh = window.innerHeight || 800;
+        const yPct = Math.round(Math.max(12, Math.min(93, (curY / vh) * 100)) * 10) / 10;
+        if (typeof state !== 'undefined') {
+          state.rsPeekY = yPct;
+          if (finalEdge !== origEdge) state.rsPeekEdge = finalEdge;
+          if (typeof saveState === 'function') saveState();
+        }
+        STUDIO.xrayPeeking = false;
+        STUDIO.xrayPalmHold = false;
+        STUDIO.xrayLocked = wasLocked;
+        syncXrayTabPosition();
+
+        if (wasDetached && releaseRect && typeof btn.animate === 'function') {
+          const targetRect = btn.getBoundingClientRect();
+          const gx = releaseRect.left - targetRect.left;
+          const gy = releaseRect.top - targetRect.top;
+          if (Math.abs(gx) > 2 || Math.abs(gy) > 2) {
+            snapAnim = btn.animate(
+              [
+                { transform: `translate3d(${gx}px, calc(-50% + ${gy}px), 0)` },
+                { transform: 'translate3d(0, -50%, 0)' }
+              ],
+              { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            );
+            snapAnim.onfinish = () => { snapAnim = null; resetDragVisuals(); };
+            snapAnim.oncancel = () => { snapAnim = null; resetDragVisuals(); };
+          }
+        }
+        if (finalEdge !== origEdge && typeof showKeyToast === 'function') {
+          showKeyToast(finalEdge === 'left' ? '「译」已吸附至左边框' : '「译」已吸附至右边框', '');
+        }
+        return;
+      }
+
+      const heldMs = Date.now() - downTime;
+      STUDIO.xrayPeeking = false;
+      STUDIO.xrayPalmHold = false;
+      clearTimeout(STUDIO.xrayPalmTimer);
+      if (heldMs >= 210) {
+        STUDIO.xrayLocked = false;
+      } else {
+        STUDIO.xrayLocked = !wasLocked;
+      }
+      syncXrayVisualState();
+      if (typeof playSfx === 'function') playSfx('flip');
+    };
+
+    const onWinUp = (e) => finishPointer(e, false);
+    const onWinCancel = (e) => finishPointer(e, true);
+
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (snapAnim) { try { snapAnim.cancel(); } catch {} snapAnim = null; }
+      resetDragVisuals();
+      clearTimeout(STUDIO.xrayPalmTimer);
+      STUDIO.xrayPalmHold = false;
+
+      pointerId = e.pointerId;
+      downTime = Date.now();
+      startX = e.clientX;
+      startY = e.clientY;
+      origEdge = getXrayTabEdge();
+      snapTargetEdge = origEdge;
+      const r = btn.getBoundingClientRect();
+      origTopPx = r.top + r.height / 2;
+      curX = r.left + r.width / 2;
+      curY = origTopPx;
+      wasLocked = STUDIO.xrayLocked;
+      moved = false;
+      detached = false;
+      // Do NOT call setPointerCapture on stationary hold so concurrent right-hand writing works seamlessly!
+      window.addEventListener('pointermove', onWinMove);
+      window.addEventListener('pointerup', onWinUp);
+      window.addEventListener('pointercancel', onWinCancel);
+      STUDIO.xrayPeeking = true;
+      syncXrayVisualState();
+      if (typeof haptic === 'function') haptic('tap', 'touch');
+    });
+
+    btn.addEventListener('lostpointercapture', () => {
+      if (pointerId !== null && moved) finishPointer(null, false);
+    });
+
+    document.body.appendChild(btn);
+    STUDIO.xrayTabEl = btn;
+    return btn;
+  }
+
+  function syncXrayTabPosition() {
+    const paperEl = document.querySelector('#stage .cet-paper');
+    const hasXrayLines = Boolean(paperEl && paperEl.querySelector('.rs-xray-cn, .rs-xray-opt-cn'));
+    const tab = hasXrayLines ? ensureXrayTab() : (STUDIO.xrayTabEl || document.getElementById('rsXrayTab'));
+    if (!tab) return;
+    // Always clear any stray drag inline styles so tab is guaranteed flush against the border
+    tab.classList.remove('dragging', 'detached');
+    tab.style.transform = '';
+    tab.style.left = '';
+    tab.style.right = '';
+    if (!hasXrayLines) {
+      tab.hidden = true;
+      STUDIO.xrayPeeking = false;
+      STUDIO.xrayLocked = false;
+      STUDIO.xraySpaceHold = false;
+      setEdgeGlowState('left', false, 86);
+      syncXrayVisualState();
+      return;
+    }
+    const edge = getXrayTabEdge();
+    const yPct = getXrayTabYPct();
+    tab.style.top = yPct + '%';
+    tab.classList.toggle('on-left', edge === 'left');
+    tab.classList.toggle('on-right', edge === 'right');
+    tab.hidden = false;
+    syncXrayVisualState();
   }
 
   function toggleReadingStudio() {
@@ -3193,22 +4996,33 @@
       typeof isVocabSubject === 'function' && isVocabSubject() &&
       state.vocabUI?.[state.subject]?.mode === 'reading' &&
       typeof activeReadingPaper !== 'undefined' && activeReadingPaper &&
-      document.querySelector('#stage .cet-paper')
+      document.querySelector('#stage .cet-paper:not(.pe-paper)')
     );
 
     if (!isReadingPaper) {
       closeReadingPopover();
+      closeWritingZoomStudio(false);
+      hidePaperInkLayers();
+      STUDIO.xrayPeeking = false;
+      STUDIO.xrayPalmHold = false;
+      clearTimeout(STUDIO.xrayPalmTimer);
+      STUDIO.xrayLocked = false;
+      STUDIO.xraySpaceHold = false;
+      syncXrayTabPosition();
+      syncPaperScrollRails(false);
+      syncAndroidReadingSelectGuard();
       if (STUDIO.fs) exitReadingStudio(false);
       return;
     }
 
-    const paperEl = document.querySelector('#stage .cet-paper');
+    const paperEl = document.querySelector('#stage .cet-paper:not(.pe-paper)');
     tokenizeReadingWords(paperEl);
     mountPaperInkLayer(paperEl);
 
     const pid = `${state.subject}:${activeReadingPaper.id || 'cur'}`;
     if (STUDIO.paperId !== pid) {
       STUDIO.sideView = 'draft';
+      STUDIO.xrayLocked = false;
       loadInkForPaper(pid).then(() => updateSectionCheckButtons());
     } else {
       redrawPaperCanvas();
@@ -3219,13 +5033,28 @@
       ensureStudioChrome();
       applyStudioLayoutState();
     }
+    syncXrayTabPosition();
+    syncAndroidReadingSelectGuard();
   }
+
+  // Track pen hover/approach globally so hardware palm-rejection cancelling left thumb on 译 never snaps X-Ray shut!
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'pen') STUDIO.lastPenAt = Date.now();
+  }, { passive: true, capture: true });
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'pen') STUDIO.lastPenAt = Date.now();
+  }, { passive: true, capture: true });
+  document.addEventListener('focusin', syncAndroidReadingSelectGuard, true);
+  document.addEventListener('focusout', () => setTimeout(syncAndroidReadingSelectGuard, 30), true);
 
   /* -------------------- 9. GLOBAL EVENT DELEGATION (CLICK WORD / DRAG SENTENCE / ESC) -------------------- */
   document.addEventListener('click', (e) => {
     const elTarget = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
-    if (!elTarget?.closest?.('#rsToolSubPop, #rsToolbar, .dd-wheel-trigger')) closeToolSubPopover();
-    if (elTarget?.closest?.('#rsPopover, #rsToolSubPop, .dd-wheel-trigger')) return;
+    if (!elTarget?.closest?.('.rs-hw-tip-wrap')) {
+      document.querySelectorAll('.rs-hw-tip-wrap.tip-open').forEach(w => w.classList.remove('tip-open'));
+    }
+    if (!elTarget?.closest?.('#rsToolSubPop, #rsToolbar, #rsWzPen, .dd-wheel-trigger')) closeToolSubPopover();
+    if (elTarget?.closest?.('#rsPopover, #rsToolSubPop, #rsWzPen, .dd-wheel-trigger')) return;
 
     const paperEl = document.querySelector('#stage .cet-paper');
     if (!paperEl || !elTarget || !paperEl.contains(elTarget)) {
@@ -3263,21 +5092,48 @@
 
   document.addEventListener('selectionchange', () => {
     if (STUDIO.tool !== 'select') return;
+    if (document.body.classList.contains('rs-phrase-dragging')) return;
     const paperEl = document.querySelector('#stage .cet-paper');
     if (!paperEl) return;
     clearTimeout(STUDIO.selTimer);
-    // Primarily helps touch/tablet selection handle drags settle cleanly
     if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-      STUDIO.selTimer = setTimeout(handleReadingSelectionCheck, 360);
+      STUDIO.selTimer = setTimeout(handleReadingSelectionCheck, 220);
     }
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const paperEl = document.querySelector('#stage .cet-paper');
+      const modalOpen = document.querySelector('.modal-bg.open');
+      const tag = (e.target?.tagName || '').toUpperCase();
+      const editable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
+      if (paperEl && paperEl.querySelector('.rs-xray-cn, .rs-xray-opt-cn') && !modalOpen && !editable) {
+        // Prevent browser page-down scroll on BOTH initial press AND auto-repeat while holding Space!
+        e.preventDefault();
+        e.stopPropagation();
+        if (!STUDIO.xraySpaceHold) {
+          STUDIO.xraySpaceHold = true;
+          syncXrayVisualState();
+        }
+        return;
+      }
+    }
     if (e.key !== 'Escape') return;
+    if (STUDIO.xrayLocked) {
+      STUDIO.xrayLocked = false;
+      syncXrayVisualState();
+      return;
+    }
     const subPop = document.getElementById('rsToolSubPop');
     if (subPop && !subPop.hidden) {
       e.stopPropagation();
       closeToolSubPopover();
+      return;
+    }
+    const wzOv = document.getElementById('rsWriteZoomOverlay');
+    if (wzOv && !wzOv.hidden) {
+      e.stopPropagation();
+      closeWritingZoomStudio(true);
       return;
     }
     if (STUDIO.popoverEl && !STUDIO.popoverEl.hidden) {
@@ -3291,12 +5147,32 @@
     }
   }, true);
 
+  document.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && STUDIO.xraySpaceHold) {
+      STUDIO.xraySpaceHold = false;
+      syncXrayVisualState();
+    }
+  }, true);
+
+  window.addEventListener('blur', () => {
+    if (STUDIO.xraySpaceHold || STUDIO.xrayPeeking) {
+      STUDIO.xraySpaceHold = false;
+      STUDIO.xrayPeeking = false;
+      syncXrayVisualState();
+    }
+  });
+
   window.addEventListener('resize', () => {
     closeReadingPopover();
-    if (document.querySelector('#stage .cet-paper')) {
+    if (document.querySelector('#stage .cet-paper:not(.pe-paper)')) {
       redrawPaperCanvas();
       if (STUDIO.fs && STUDIO.draftOpen) redrawDraftCanvas();
       applyStudioLayoutState();
+      syncXrayTabPosition();
+    }
+    if (WZ.open) {
+      updateWritingZoomMetrics();
+      redrawWritingZoomCanvas();
     }
   });
 
@@ -3308,6 +5184,673 @@
     }
   }, true);
 
+  /* -------------------- 10. FULLSCREEN WRITING ZOOM STUDIO (PAGE-FILLING CENTERED PAPER + 120Hz BEZIER INK) -------------------- */
+  const WZ = {
+    open: false,
+    tool: 'pen', // 'pen' | 'eraser'
+    promptOpen: false,
+    baseBox: null, // { left, top, width } in paper base coords for w_input
+    lineH: 56,
+    scrollRaf: 0,
+  };
+
+  function computeZoomLineHeight(ov) {
+    const sc = ov?.querySelector('#rsWzScroll');
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const scH = sc ? sc.clientHeight : Math.max(360, vh - 116);
+    const isNarrowPhone = vw <= 520;
+    const minLh = isNarrowPhone ? 42 : 48;
+    const maxLh = isNarrowPhone ? 54 : (scH > 950 ? 78 : 64);
+    const availFor10 = Math.max(320, scH - 36);
+    return Math.max(minLh, Math.min(maxLh, Math.floor(availFor10 / 10)));
+  }
+
+  function updateWritingZoomMetrics() {
+    const ov = document.getElementById('rsWriteZoomOverlay');
+    const paper = typeof activeReadingPaper !== 'undefined' ? activeReadingPaper : null;
+    if (!ov || ov.hidden || !paper?.secEWriting) return;
+    const writeRows = Number(paper._rows?.write) || 10;
+    const lh = computeZoomLineHeight(ov);
+    WZ.lineH = lh;
+    ov.style.setProperty('--wz-lh', lh + 'px');
+    const sheetH = writeRows * lh + 18;
+    const surf = ov.querySelector('#rsWzSurface');
+    const inner = surf?.querySelector('.rs-wz-paper, .rs-wz-ta');
+    if (inner) inner.style.minHeight = sheetH + 'px';
+    const ph = surf?.querySelector('.rs-lined-ph');
+    if (ph) ph.style.lineHeight = lh + 'px';
+    const ro = surf?.querySelector('.rs-lined-readonly-txt');
+    if (ro) ro.style.lineHeight = lh + 'px';
+
+    const sw = surf ? (surf.clientWidth || surf.getBoundingClientRect().width) : Math.min(1160, window.innerWidth - 96);
+    const { html, wordsPerRow } = buildWritingGutterHtml(writeRows, sw, lh, 'rs-wz-grow');
+    const gutter = ov.querySelector('.rs-wz-gutter');
+    if (gutter) gutter.innerHTML = html;
+
+    const infoEl = ov.querySelector('#rsWzDockInfo');
+    if (infoEl) {
+      const isKb = typeof getWritingPaperLineMode === 'function' && getWritingPaperLineMode() === 'keyboard';
+      const wc = isKb ? countEssayWords(paper.writingAnswer || '') : 0;
+      infoEl.textContent = isKb
+        ? `📝 放大作文纸 · ${writeRows} 行（约 ${wordsPerRow} 词/行 · 已写 ${wc} 词）`
+        : `📝 放大专注作文纸 · ${writeRows} 行（约 ${wordsPerRow} 词/行 · 笔迹 1:1 同步原卷）`;
+    }
+  }
+
+  function captureMainWritingBaseBox() {
+    const paperEl = document.querySelector('#stage .cet-paper');
+    const wiEl = paperEl?.querySelector('.cet-write-input');
+    if (!paperEl || !wiEl) return null;
+    const pr = paperEl.getBoundingClientRect();
+    const wr = wiEl.getBoundingClientRect();
+    if (!pr.width || !wr.width) return null;
+    if (!STUDIO.paperBaseW) STUDIO.paperBaseW = pr.width;
+    const sc = STUDIO.paperBaseW > 0 ? (pr.width / STUDIO.paperBaseW) : 1;
+    const inv = sc > 0 ? (1 / sc) : 1;
+    return {
+      left: (wr.left - pr.left) * inv,
+      top: (wr.top - pr.top) * inv,
+      width: Math.max(100, wr.width * inv),
+      rowH: 36 * inv,
+      padTop: 6 * inv,
+    };
+  }
+
+  function ensureWritingZoomCanvases() {
+    let committed = document.getElementById('rsWzCommittedCanvas');
+    if (!committed) {
+      committed = document.createElement('canvas');
+      committed.id = 'rsWzCommittedCanvas';
+      committed.className = 'rs-wz-canvas';
+      committed.hidden = true;
+      document.body.appendChild(committed);
+    }
+    let live = document.getElementById('rsWzLiveCanvas');
+    if (!live) {
+      live = document.createElement('canvas');
+      live.id = 'rsWzLiveCanvas';
+      live.className = 'rs-wz-canvas live';
+      live.hidden = true;
+      document.body.appendChild(live);
+    }
+    return { committed, live };
+  }
+
+  function hideWritingZoomCanvases() {
+    const c = document.getElementById('rsWzCommittedCanvas');
+    const l = document.getElementById('rsWzLiveCanvas');
+    if (c) c.hidden = true;
+    if (l) { l.hidden = true; l.classList.remove('drawing'); }
+  }
+
+  function getWritingZoomGeometry() {
+    const ov = document.getElementById('rsWriteZoomOverlay');
+    const scrollEl = ov?.querySelector('#rsWzScroll');
+    const surfaceEl = ov?.querySelector('#rsWzSurface');
+    if (!ov || ov.hidden || !scrollEl || !surfaceEl || !WZ.baseBox) return null;
+    const vr = scrollEl.getBoundingClientRect();
+    const sr = surfaceEl.getBoundingClientRect();
+    if (!vr.width || !vr.height || !sr.width) return null;
+    return { vr, sr, scrollEl, surfaceEl };
+  }
+
+  function syncWritingZoomCanvases() {
+    const geo = getWritingZoomGeometry();
+    if (!geo) { hideWritingZoomCanvases(); return null; }
+    const { committed, live } = ensureWritingZoomCanvases();
+    const isKb = typeof getWritingPaperLineMode === 'function' && getWritingPaperLineMode() === 'keyboard';
+    // Restrict canvas strictly to #rsWzSurface horizontally and #rsWzScroll vertically:
+    // 1) Physically prevents any stroke from drawing/extruding outside the lined writing sheet!
+    // 2) Lets left gutter & right edge scroll smoothly with 1 finger without accidental ink!
+    const cLeft = Math.max(Math.round(geo.vr.left), Math.round(geo.sr.left));
+    const cRight = Math.min(Math.round(geo.vr.right), Math.round(geo.sr.right));
+    const cTop = Math.round(geo.vr.top);
+    const cBottom = Math.round(geo.vr.bottom);
+    const w = Math.max(1, cRight - cLeft);
+    const h = Math.max(1, cBottom - cTop);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(w * dpr);
+    const ch = Math.round(h * dpr);
+    for (const cvs of [committed, live]) {
+      cvs.hidden = isKb;
+      cvs.style.left = cLeft + 'px';
+      cvs.style.top = cTop + 'px';
+      cvs.style.width = w + 'px';
+      cvs.style.height = h + 'px';
+      if (cvs.width !== cw || cvs.height !== ch) {
+        cvs.width = cw;
+        cvs.height = ch;
+      }
+    }
+    live.classList.toggle('drawing', !isKb);
+    const canvasBox = { left: cLeft, top: cTop, width: w, height: h };
+    return { committed, live, ...geo, canvasBox, w, h, dpr, isKb };
+  }
+
+  function isStrokeInsideWriting(s) {
+    if (!s || !s.pts?.length || !WZ.baseBox) return false;
+    if (s.anchorId === 'w_input') return true;
+    const p0 = s.pts[0];
+    return p0.x >= WZ.baseBox.left - 18 && p0.x <= WZ.baseBox.left + WZ.baseBox.width + 18 && p0.y >= WZ.baseBox.top - 16;
+  }
+
+  function mapPaperStrokeToZoom(s, sr, canvasBox) {
+    const b = WZ.baseBox;
+    const rowH = b.rowH || 36;
+    const padTop = b.padTop ?? 6;
+    const scaleX = sr.width / b.width;
+    const scaleY = (WZ.lineH || 56) / rowH;
+    const ox = sr.left - canvasBox.left;
+    const oy = sr.top - canvasBox.top;
+    const lh = WZ.lineH || 56;
+    if (s.wPts && s.wPts.length) {
+      return {
+        ...s,
+        width: (s.width || 2.2) * ((scaleX + (lh / 36)) * 0.5),
+        pts: s.wPts.map(p => ({
+          x: ox + p.nx * sr.width,
+          y: oy + 8 + p.row * lh,
+        })),
+      };
+    }
+    return {
+      ...s,
+      width: (s.width || 2.2) * ((scaleX + scaleY) * 0.5),
+      pts: s.pts.map(p => ({
+        x: ox + (p.x - b.left) * scaleX,
+        y: oy + 8 + ((p.y - b.top - padTop) / rowH) * lh,
+      })),
+    };
+  }
+
+  function redrawWritingZoomCanvas() {
+    if (!WZ.open) return;
+    syncLinedPaperPlaceholders();
+    const vp = syncWritingZoomCanvases();
+    if (!vp || vp.isKb) return;
+    const { committed, sr, canvasBox, w, h, dpr } = vp;
+    const ctx = committed.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    for (const s of STUDIO.paperStrokes) {
+      if (!isStrokeInsideWriting(s)) continue;
+      const mapped = mapPaperStrokeToZoom(s, sr, canvasBox);
+      drawSmoothStroke(ctx, mapped, 1, 0, 0, 0);
+    }
+  }
+
+  function bindWritingZoomInk(liveCanvas) {
+    if (!liveCanvas || liveCanvas.dataset.wzBound === '1') return;
+    liveCanvas.dataset.wzBound = '1';
+
+    let activeStroke = null;
+    let activePid = null;
+    let activeType = '';
+    let zVpLeft = 0, zVpTop = 0, zVpW = 0, zVpH = 0, zDpr = 1;
+    let zSrLeft = 0, zSrTop = 0, zSrW = 1;
+    let lastDrawPt = null, lastMidPt = null;
+    const touches = new Map();
+    let twoFingerY = null;
+
+    const toWriteNorm = (clientX, clientY) => {
+      const clampedX = Math.max(zSrLeft + 1, Math.min(zSrLeft + zSrW - 1, clientX));
+      return {
+        nx: Math.max(0.002, Math.min(0.998, (clampedX - zSrLeft) / zSrW)),
+        row: (clientY - zSrTop - 8) / (WZ.lineH || 56),
+      };
+    };
+
+    const toPaperPt = (clientX, clientY) => {
+      const b = WZ.baseBox;
+      const rowH = b.rowH || 36;
+      const padTop = b.padTop ?? 6;
+      const wn = toWriteNorm(clientX, clientY);
+      return {
+        x: b.left + wn.nx * b.width,
+        y: b.top + padTop + wn.row * rowH,
+      };
+    };
+
+    const strokeInc = (ctx, vx, vy, cfg, drawWidth) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (cfg.tool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+        ctx.lineWidth = drawWidth;
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = cfg.alpha ?? 0.95;
+        ctx.strokeStyle = cfg.color || STUDIO.answerPenColor;
+        ctx.lineWidth = drawWidth;
+      }
+      ctx.beginPath();
+      if (!lastDrawPt) {
+        ctx.moveTo(vx, vy);
+        ctx.lineTo(vx + 0.1, vy + 0.1);
+        lastDrawPt = { x: vx, y: vy };
+        lastMidPt = { x: vx, y: vy };
+      } else {
+        const mx = (lastDrawPt.x + vx) * 0.5;
+        const my = (lastDrawPt.y + vy) * 0.5;
+        ctx.moveTo(lastMidPt.x, lastMidPt.y);
+        ctx.quadraticCurveTo(lastDrawPt.x, lastDrawPt.y, mx, my);
+        lastDrawPt = { x: vx, y: vy };
+        lastMidPt = { x: mx, y: my };
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    liveCanvas.addEventListener('touchstart', (e) => {
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    liveCanvas.addEventListener('wheel', (e) => {
+      const sc = document.getElementById('rsWzScroll');
+      if (sc) sc.scrollTop += e.deltaY;
+    }, { passive: true });
+
+    liveCanvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (!WZ.open || !WZ.baseBox) return;
+      closeToolSubPopover();
+
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, e.clientY);
+        if (touches.size >= 2 && activeType !== 'pen') {
+          if (activeStroke && STUDIO.paperStrokes.length && STUDIO.paperStrokes[STUDIO.paperStrokes.length - 1] === activeStroke) {
+            STUDIO.paperStrokes.pop();
+          }
+          activeStroke = null; activePid = null; activeType = '';
+          const lc = liveCanvas.getContext('2d');
+          lc.setTransform(1, 0, 0, 1, 0, 0);
+          lc.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+          const ys = [...touches.values()];
+          twoFingerY = (ys[0] + ys[1]) * 0.5;
+          return;
+        }
+      }
+
+      if (activePid !== null) {
+        if (e.pointerType === 'pen' && activeType !== 'pen') {
+          if (activeStroke && STUDIO.paperStrokes.length && STUDIO.paperStrokes[STUDIO.paperStrokes.length - 1] === activeStroke) {
+            STUDIO.paperStrokes.pop();
+          }
+          activeStroke = null; activePid = null; activeType = '';
+          const lc = liveCanvas.getContext('2d');
+          lc.setTransform(1, 0, 0, 1, 0, 0);
+          lc.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+        } else {
+          return;
+        }
+      }
+
+      const vp = syncWritingZoomCanvases();
+      if (!vp || vp.isKb) return;
+      if (e.clientY < vp.sr.top - 2 || e.clientY > vp.sr.bottom + 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      zVpLeft = vp.canvasBox.left; zVpTop = vp.canvasBox.top; zVpW = vp.w; zVpH = vp.h; zDpr = vp.dpr;
+      zSrLeft = vp.sr.left; zSrTop = vp.sr.top; zSrW = Math.max(1, vp.sr.width);
+
+      const cfg = WZ.tool === 'eraser'
+        ? { tool: 'eraser', color: '#000', width: 20, alpha: 1 }
+        : { tool: 'pen', color: STUDIO.answerPenColor, width: STUDIO.answerPenWidth, alpha: 0.95 };
+
+      activePid = e.pointerId;
+      activeType = e.pointerType || '';
+      try { liveCanvas.setPointerCapture(e.pointerId); } catch {}
+      activeStroke = {
+        ...cfg,
+        pts: [toPaperPt(e.clientX, e.clientY)],
+        wPts: [toWriteNorm(e.clientX, e.clientY)],
+        anchorId: 'w_input',
+        anchorBaseTop: WZ.baseBox.top,
+      };
+      STUDIO.paperStrokes.push(activeStroke);
+      syncLinedPaperPlaceholders();
+      lastDrawPt = null; lastMidPt = null;
+
+      const avgScale = ((zSrW / WZ.baseBox.width) + ((WZ.lineH || 56) / (WZ.baseBox.rowH || 36))) * 0.5;
+      const drawW = (cfg.width || 2.2) * avgScale;
+      const ctx = cfg.tool === 'eraser' ? vp.committed.getContext('2d') : liveCanvas.getContext('2d');
+      ctx.setTransform(zDpr, 0, 0, zDpr, 0, 0);
+      const cx0 = Math.max(zSrLeft + 1, Math.min(zSrLeft + zSrW - 1, e.clientX));
+      strokeInc(ctx, cx0 - zVpLeft, e.clientY - zVpTop, cfg, drawW);
+    });
+
+    liveCanvas.addEventListener('pointermove', (e) => {
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, e.clientY);
+        if (twoFingerY !== null && touches.size >= 2) {
+          e.preventDefault();
+          const ys = [...touches.values()];
+          const mid = (ys[0] + ys[1]) * 0.5;
+          const sc = document.getElementById('rsWzScroll');
+          if (sc) sc.scrollTop -= (mid - twoFingerY);
+          twoFingerY = mid;
+          return;
+        }
+      }
+      if (!activeStroke || e.pointerId !== activePid) return;
+      e.preventDefault();
+      const _ce = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      const evs = (_ce && _ce.length > 0) ? _ce : [e];
+      const committed = document.getElementById('rsWzCommittedCanvas');
+      const ctx = activeStroke.tool === 'eraser' ? committed?.getContext('2d') : liveCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(zDpr, 0, 0, zDpr, 0, 0);
+      const avgScale = ((zSrW / WZ.baseBox.width) + ((WZ.lineH || 56) / (WZ.baseBox.rowH || 36))) * 0.5;
+      const drawW = (activeStroke.width || 2.2) * avgScale;
+      for (let i = 0; i < evs.length; i++) {
+        const ev = evs[i];
+        const cx = Math.max(zSrLeft + 1, Math.min(zSrLeft + zSrW - 1, ev.clientX));
+        const pt = toPaperPt(cx, ev.clientY);
+        const last = activeStroke.pts[activeStroke.pts.length - 1];
+        if (Math.hypot(pt.x - last.x, pt.y - last.y) < 0.6) continue;
+        activeStroke.pts.push(pt);
+        if (activeStroke.wPts) activeStroke.wPts.push(toWriteNorm(cx, ev.clientY));
+        strokeInc(ctx, cx - zVpLeft, ev.clientY - zVpTop, activeStroke, drawW);
+      }
+    });
+
+    const end = (e) => {
+      if (e && touches.delete(e.pointerId) && touches.size < 2) twoFingerY = null;
+      if (!activeStroke || (e && e.pointerId !== activePid)) return;
+      const doneStroke = activeStroke;
+      activeStroke = null; activePid = null; activeType = '';
+      lastDrawPt = null; lastMidPt = null;
+
+      const lc = liveCanvas.getContext('2d');
+      lc.setTransform(1, 0, 0, 1, 0, 0);
+      lc.clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+
+      if (doneStroke.tool !== 'eraser') {
+        const committed = document.getElementById('rsWzCommittedCanvas');
+        const vp = syncWritingZoomCanvases();
+        if (committed && vp) {
+          const ctx = committed.getContext('2d');
+          ctx.setTransform(zDpr, 0, 0, zDpr, 0, 0);
+          drawSmoothStroke(ctx, mapPaperStrokeToZoom(doneStroke, vp.sr, vp.canvasBox), 1, 0, 0, 0);
+        }
+      }
+      scheduleSaveInk('paper');
+    };
+    liveCanvas.addEventListener('pointerup', end);
+    liveCanvas.addEventListener('pointercancel', end);
+  }
+
+  function renderWritingZoomBody() {
+    const ov = document.getElementById('rsWriteZoomOverlay');
+    const paper = typeof activeReadingPaper !== 'undefined' ? activeReadingPaper : null;
+    if (!ov || !paper?.secEWriting) return;
+    const w = paper.secEWriting;
+    const lineMode = typeof getWritingPaperLineMode === 'function' ? getWritingPaperLineMode() : 'single';
+    const writeRows = Number(paper._rows?.write) || 10;
+    const isKb = lineMode === 'keyboard';
+    const val = paper.writingAnswer || '';
+    const initLh = computeZoomLineHeight(ov);
+    WZ.lineH = initLh;
+    ov.style.setProperty('--wz-lh', initLh + 'px');
+    const sheetH = writeRows * initLh + 18;
+    const estW = Math.min(1160, Math.max(260, (window.innerWidth || 1280) - 96));
+    const { html: gutterHtml, wordsPerRow } = buildWritingGutterHtml(writeRows, estW, initLh, 'rs-wz-grow');
+    const wc = isKb ? countEssayWords(val) : 0;
+
+    const surfaceInner = isKb
+      ? `<textarea class="rs-wz-ta mode-single" id="rsWzTextarea" rows="${writeRows}" style="min-height:${sheetH}px" placeholder="键盘输入英文作文（120–160 词）…">${esc(val)}</textarea>`
+      : `<div class="rs-wz-paper ${lineMode === 'four' ? 'mode-four' : 'mode-single'}" style="min-height:${sheetH}px" aria-label="全屏作文手写纸">${val ? `<div class="rs-lined-readonly-txt" style="line-height:${initLh}px">${esc(val)}</div>` : `<span class="rs-lined-ph" style="line-height:${initLh}px">大行距专注手写区（双指可上下滚动纸张 · 打字请切至「键盘输入」）</span>`}</div>`;
+
+    ov.innerHTML = `
+      <div class="rs-wz-bar">
+        <div class="rs-wz-bar-l">
+          <button type="button" class="rs-tb-btn rs-tb-exit" id="rsWzExitBtn">↙ 退出放大</button>
+          <span class="rs-wz-title">✍️ ${esc(w.title || '全屏专注写作')}</span>
+          <button type="button" class="rs-tb-btn ${WZ.promptOpen ? 'active' : ''}" id="rsWzPromptBtn">📋 题干与加分词</button>
+        </div>
+        <div class="rs-wz-bar-r">
+          <div class="rs-line-seg">
+            <button type="button" class="${lineMode === 'single' ? 'active' : ''}" data-wzmode="single">真题单横线</button>
+            <button type="button" class="${lineMode === 'four' ? 'active' : ''}" data-wzmode="four">英文四线三格</button>
+            <button type="button" class="${lineMode === 'keyboard' ? 'active' : ''}" data-wzmode="keyboard">键盘输入</button>
+          </div>
+          ${!isKb ? `
+            <button type="button" class="rs-tb-btn" id="rsWzUndo">↶ 撤销</button>
+            <button type="button" class="rs-tb-btn ${WZ.tool === 'eraser' ? 'active' : ''}" id="rsWzEraser">🧹 橡皮</button>
+            <button type="button" class="rs-tb-btn ${WZ.tool === 'pen' ? 'active' : ''}" id="rsWzPen">
+              <span class="rs-pen-dot" id="rsWzPenDot"></span><span>答题笔</span><span class="rs-caret">▾</span>
+            </button>
+            <button type="button" class="rs-tb-btn" id="rsWzClear">清空作文</button>` : ''}
+        </div>
+      </div>
+      <div class="rs-wz-prompt-drawer" id="rsWzPromptDrawer" ${WZ.promptOpen ? '' : 'hidden'}>
+        <div style="font-weight:700;margin-bottom:5px">${esc(w.prompt || '')}</div>
+        ${w.targetWords?.length ? `<div class="cet-write-targets" style="margin-bottom:4px"><b>建议加分词：</b>${w.targetWords.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+        ${w.outline?.length ? `<div class="cet-write-outline" style="margin-bottom:0"><b>审题提纲：</b>${w.outline.map((o, i) => `${i + 1}. ${esc(o)}`).join(' · ')}</div>` : ''}
+      </div>
+      <div class="rs-wz-scroll" id="rsWzScroll">
+        <div class="rs-wz-sheet">
+          <div class="rs-wz-body">
+            <div class="rs-wz-gutter" aria-hidden="true">${gutterHtml}</div>
+            <div class="rs-wz-surface-wrap" id="rsWzSurface">${surfaceInner}</div>
+          </div>
+        </div>
+      </div>
+      <div class="rs-wz-scroll-rail" id="rsWzScrollRail" title="上下滑动此处可丝滑滚动作文纸" aria-label="上下滑动区">
+        <span class="rsg-aurora" aria-hidden="true"></span>
+        <span class="rsg-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <div class="rs-wz-bottom-dock">
+        <div class="rs-wz-dock-inner">
+          <span class="rs-wz-dock-info" id="rsWzDockInfo">${isKb
+            ? `📝 放大作文纸 · ${writeRows} 行（约 ${wordsPerRow} 词/行 · 已写 ${wc} 词）`
+            : `📝 放大专注作文纸 · ${writeRows} 行（约 ${wordsPerRow} 词/行 · 笔迹 1:1 同步原卷）`}</span>
+          <div class="rs-wz-dock-acts">
+            ${writeRows > 10 ? '<button type="button" class="rs-wz-dock-btn ghost" id="rsWzResetRows">还原 10 行</button>' : ''}
+            <button type="button" class="rs-wz-dock-btn primary" id="rsWzAddRows">＋ 加 4 行</button>
+          </div>
+        </div>
+      </div>`;
+
+    updatePenSwatchDots();
+    ov.querySelector('#rsWzExitBtn').onclick = () => closeWritingZoomStudio(true);
+    ov.querySelector('#rsWzPromptBtn').onclick = () => {
+      WZ.promptOpen = !WZ.promptOpen;
+      ov.querySelector('#rsWzPromptBtn').classList.toggle('active', WZ.promptOpen);
+      ov.querySelector('#rsWzPromptDrawer').hidden = !WZ.promptOpen;
+      requestAnimationFrame(() => {
+        updateWritingZoomMetrics();
+        redrawWritingZoomCanvas();
+      });
+    };
+    ov.querySelectorAll('[data-wzmode]').forEach(btn => {
+      btn.onclick = () => {
+        const m = btn.dataset.wzmode;
+        if (typeof state !== 'undefined') {
+          state.writingPaperStyle = m;
+          if (typeof saveState === 'function') saveState();
+        }
+        renderWritingZoomBody();
+        if (m === 'keyboard') {
+          requestAnimationFrame(() => document.getElementById('rsWzTextarea')?.focus());
+        }
+      };
+    });
+    const ta = ov.querySelector('#rsWzTextarea');
+    if (ta) {
+      ta.addEventListener('input', () => {
+        if (typeof setReadingWritingAnswer === 'function') setReadingWritingAnswer(ta.value);
+        updateWritingZoomMetrics();
+      });
+    }
+    const undoBtn = ov.querySelector('#rsWzUndo');
+    if (undoBtn) {
+      undoBtn.onclick = () => {
+        for (let i = STUDIO.paperStrokes.length - 1; i >= 0; i--) {
+          if (isStrokeInsideWriting(STUDIO.paperStrokes[i])) {
+            STUDIO.paperStrokes.splice(i, 1);
+            redrawWritingZoomCanvas();
+            scheduleSaveInk('paper');
+            break;
+          }
+        }
+      };
+    }
+    const erBtn = ov.querySelector('#rsWzEraser');
+    if (erBtn) {
+      erBtn.onclick = () => {
+        WZ.tool = WZ.tool === 'eraser' ? 'pen' : 'eraser';
+        renderWritingZoomBody();
+      };
+    }
+    const penBtn = ov.querySelector('#rsWzPen');
+    if (penBtn) {
+      penBtn.onclick = (e) => {
+        const wasPen = WZ.tool === 'pen';
+        WZ.tool = 'pen';
+        ov.querySelector('#rsWzEraser')?.classList.remove('active');
+        penBtn.classList.add('active');
+        const pop = ensureToolSubPopover();
+        if (wasPen && !pop.hidden && pop.dataset.kind === 'answer-pen') closeToolSubPopover();
+        else openPenPalettePopover('answer-pen', e.currentTarget);
+      };
+    }
+    const clrBtn = ov.querySelector('#rsWzClear');
+    if (clrBtn) {
+      clrBtn.onclick = () => {
+        if (!STUDIO.paperStrokes.some(isStrokeInsideWriting)) return;
+        if (!confirm('确定清空当前作文手写笔迹吗？')) return;
+        STUDIO.paperStrokes = STUDIO.paperStrokes.filter(s => !isStrokeInsideWriting(s));
+        redrawWritingZoomCanvas();
+        scheduleSaveInk('paper');
+      };
+    }
+    ov.querySelector('#rsWzAddRows').onclick = () => {
+      if (!paper._rows) paper._rows = {};
+      paper._rows.write = Math.min(24, (Number(paper._rows.write) || 10) + 4);
+      if (typeof saveState === 'function') saveState();
+      renderWritingZoomBody();
+      const scEl = ov.querySelector('#rsWzScroll');
+      if (scEl) requestAnimationFrame(() => { scEl.scrollTop = scEl.scrollHeight; });
+    };
+    const rstBtn = ov.querySelector('#rsWzResetRows');
+    if (rstBtn) {
+      rstBtn.onclick = () => {
+        if (!paper._rows) paper._rows = {};
+        paper._rows.write = 10;
+        if (typeof saveState === 'function') saveState();
+        renderWritingZoomBody();
+      };
+    }
+
+    const sc = ov.querySelector('#rsWzScroll');
+    const rail = ov.querySelector('#rsWzScrollRail');
+    let railGlowTm = 0;
+    const pulseRailGlow = (ms = 650) => {
+      if (!rail) return;
+      rail.classList.add('active');
+      clearTimeout(railGlowTm);
+      railGlowTm = setTimeout(() => rail.classList.remove('active'), ms);
+    };
+    const syncRailVisibility = () => {
+      if (!rail || !sc) return;
+      const canScroll = sc.scrollHeight > sc.clientHeight + 6;
+      rail.classList.toggle('scrollable', canScroll);
+    };
+    sc.addEventListener('scroll', () => {
+      pulseRailGlow(520);
+      if (WZ.scrollRaf) return;
+      WZ.scrollRaf = requestAnimationFrame(() => {
+        WZ.scrollRaf = 0;
+        redrawWritingZoomCanvas();
+      });
+    }, { passive: true });
+
+    if (rail) {
+      let rPid = null, rStartY = 0, rStartTop = 0;
+      rail.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+        rPid = e.pointerId;
+        rStartY = e.clientY;
+        rStartTop = sc.scrollTop;
+        try { rail.setPointerCapture(e.pointerId); } catch {}
+        clearTimeout(railGlowTm);
+        rail.classList.add('active');
+      });
+      rail.addEventListener('pointermove', (e) => {
+        if (rPid === null || e.pointerId !== rPid) return;
+        e.preventDefault();
+        const dy = e.clientY - rStartY;
+        // Natural touch drag direction: drag up -> scroll down to lower lines (amplified 1.35x for effortless thumb/pen swipe)
+        sc.scrollTop = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, rStartTop - dy * 1.35));
+        redrawWritingZoomCanvas();
+      });
+      const endRail = (e) => {
+        if (rPid === null || (e && e.pointerId !== rPid)) return;
+        rPid = null;
+        pulseRailGlow(380);
+      };
+      rail.addEventListener('pointerup', endRail);
+      rail.addEventListener('pointercancel', endRail);
+      rail.addEventListener('wheel', (e) => {
+        sc.scrollTop += e.deltaY;
+        pulseRailGlow(420);
+      }, { passive: true });
+    }
+
+    const { live } = ensureWritingZoomCanvases();
+    bindWritingZoomInk(live);
+    requestAnimationFrame(() => {
+      updateWritingZoomMetrics();
+      syncRailVisibility();
+      redrawWritingZoomCanvas();
+    });
+  }
+
+  function openWritingZoomStudio() {
+    const paper = typeof activeReadingPaper !== 'undefined' ? activeReadingPaper : null;
+    if (!paper?.secEWriting) return;
+    closeReadingPopover();
+    closeToolSubPopover();
+    WZ.baseBox = captureMainWritingBaseBox() || { left: 60, top: 2400, width: 640 };
+    WZ.open = true;
+    WZ.tool = 'pen';
+    hidePaperInkLayers();
+    syncPaperScrollRails(false);
+
+    let ov = document.getElementById('rsWriteZoomOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'rsWriteZoomOverlay';
+      ov.className = 'rs-wz-overlay';
+      document.body.appendChild(ov);
+    }
+    ov.hidden = false;
+    renderWritingZoomBody();
+    if (typeof playSfx === 'function') playSfx('flip');
+  }
+
+  function closeWritingZoomStudio(rerender = true) {
+    if (!WZ.open) return;
+    WZ.open = false;
+    closeToolSubPopover();
+    hideWritingZoomCanvases();
+    const ov = document.getElementById('rsWriteZoomOverlay');
+    if (ov) ov.hidden = true;
+    if (rerender && typeof renderCurrentSubject === 'function') {
+      renderCurrentSubject();
+    }
+    syncPaperScrollRails(false);
+    requestAnimationFrame(() => redrawPaperCanvas());
+    if (rerender && typeof playSfx === 'function') playSfx('flip');
+  }
+
   // Expose public API
   window.enterReadingStudio = enterReadingStudio;
   window.exitReadingStudio = exitReadingStudio;
@@ -3317,10 +5860,23 @@
   window.isReadingStudioFullscreen = () => STUDIO.fs;
   window.recognizeReadingHandwrittenAnswers = recognizeReadingHandwrittenAnswers;
   window.openReadingAnswerPane = openReadingAnswerPane;
+  window.toggleReadingAnswerPane = toggleReadingAnswerPane;
   window.switchReadingSideToDraft = switchReadingSideToDraft;
   window.showGradedReadingPopover = showGradedReadingPopover;
   window.scrollReadingPaperTo = scrollReadingPaperTo;
+  window.openWritingZoomStudio = openWritingZoomStudio;
+  window.closeWritingZoomStudio = closeWritingZoomStudio;
+  window.syncMainWritingGutter = syncMainWritingGutter;
+  window.__rsMaskBlankCn = maskBlankSpoilerInCn;
+  window._rsSyncXrayTab = syncXrayTabPosition;
   window._rsLookupWordForTest = lookupEnglishWord;
   window._rsMatchSentForTest = matchPaperTranslations;
   window._rsBuildSnapForTest = buildHandwrittenRegionsSnapshot;
+
+  // Idle pre-warm built-in 58k MIT offline English-Chinese dictionary so first word tap is instant
+  setTimeout(() => {
+    if (typeof ensureOfflineEnglishDictLoaded === 'function') {
+      ensureOfflineEnglishDictLoaded().catch(() => {});
+    }
+  }, 1100);
 })();

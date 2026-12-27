@@ -235,13 +235,13 @@
     <!-- Mobile Sub-controls (< 960px) -->
     <div id="subToolbar" class="mobile-only-block"></div>
 
-    <!-- Progress Bar (Mobile & Medium widths) -->
-    <div class="progress-wrap" id="progWrap" role="button" tabindex="0" aria-label="查看学习战绩" onclick="openRecords()" onkeydown="if(event.key==='Enter')openRecords()">
+    <!-- Progress Bar (Mobile & Medium widths — Restrained Bottom-Edge Ambient Glow) -->
+    <div class="progress-wrap dd-glow-card dd-glow-zero" id="progWrap" role="button" tabindex="0" aria-label="查看学习战绩" onclick="openRecords()" onkeydown="if(event.key==='Enter')openRecords()">
       <div class="progress-meta">
         <span id="progLabel">加载中...</span>
         <span id="progNums"></span>
       </div>
-      <div class="bar"><div class="bar-fill" id="progBar"></div></div>
+      <div class="dd-glow-layer" aria-hidden="true"><div class="dd-glow-fill" id="progBar"></div></div>
     </div>
 
     <!-- Main Study Stage -->
@@ -339,6 +339,36 @@
           </select>
         </label>
         <div class="set-row"><span id="scheduleHint" class="set-sub"></span></div>
+      </div>
+
+      <div class="set-group-lbl">查词翻译与离线词典</div>
+      <div class="set-group">
+        <label class="set-row"><span class="set-meta"><span class="set-title">划词 / 划句翻译使用 AI</span>
+          <span class="set-sub" style="display:block">绑定 AI 后可随时关闭以节省额度；关闭后自动走免费在线接口或本地离线词典</span></span>
+          <input type="checkbox" id="chkUseAiTranslate" onchange="toggleUseAiTranslate(this.checked)">
+        </label>
+        <label class="set-row"><span class="set-meta"><span class="set-title">免 Key 免费在线查词与划译</span>
+          <span class="set-sub" style="display:block">无需 API Key 即可联网精准查译任意生词与短语；关闭则 100% 纯离线不发网络请求</span></span>
+          <input type="checkbox" id="chkFreeOnlineTranslate" onchange="toggleFreeOnlineTranslate(this.checked)">
+        </label>
+        <div class="set-row"><span id="translateRouteHint" class="set-sub">当前路线：免 Key 免费公开接口 → 断网回落内置 5.8 万词离线词典</span></div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">离线词典包管理（英汉内置 · 多语种按需下）</div>
+            <div class="set-sub">内置 5.8 万词英汉词典（4.55 MB）可在下载中心随时移除或下载日/法/德/韩/西/俄包</div>
+          </div>
+          <button class="set-pill-btn accent" onclick="closeSettings();openAllDecksModal('store')">管理词典</button>
+        </div>
+        <div class="set-row">
+          <div class="set-meta">
+            <div class="set-title">导出当前生词本 / 错题本</div>
+            <div class="set-sub">支持一键导出标准 Anki 卡片 (.tsv) 或 Markdown 复习讲义 (.md)</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="set-pill-btn accent" onclick="exportStudyNotebook('anki')">导出 Anki</button>
+            <button class="set-pill-btn" onclick="exportStudyNotebook('md')">导出 MD</button>
+          </div>
+        </div>
       </div>
 
       <div class="set-group-lbl">手写草稿与扫卷做卷</div>
@@ -747,6 +777,10 @@
     <div id="aiCustom" hidden>
       <label>完整接口地址<input id="modelURL" type="url" placeholder="https://…/v1/chat/completions" autocomplete="off"></label>
     </div>
+    <div id="aiLocalDetectRow" class="ai-local-detect-row" hidden>
+      <span style="font-size:12px;color:var(--primary);line-height:1.45"><b>零费用完全离线</b>：支持本机 Ollama (11434) 或 LM Studio (1234)，无需 API Key</span>
+      <button type="button" class="set-pill-btn accent" id="aiDetectLocalBtn" onclick="detectLocalOllamaModels()" style="flex-shrink:0">🔍 检测本机模型</button>
+    </div>
     <div class="ai-label"><label for="modelToken">2. API Key</label>
       <a id="aiKeyLink" target="_blank" rel="noopener noreferrer" onclick="return openKeyPage()">获取密钥 ↗</a>
     </div>
@@ -1042,6 +1076,7 @@ docker compose up -d --build</pre>
 <script src="sync.js"></script>
 <script src="store.js"></script>
 <script src="onboarding.js"></script>
+<script src="offline-dict.js"></script>
 <script src="reading-showcase.js"></script>
 <script src="reading.js"></script>
 <script src="reading-studio.js"></script>

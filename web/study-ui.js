@@ -9,21 +9,48 @@ function progressColor(m) {
   return m.ratio >= 1 ? '#10b981' : m.ratio >= .5 ? '#eab308' : '#ef4444';
 }
 
+function progressGlowRgb(ratio) {
+  const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+  if (r <= 0) return '148, 163, 184';
+  if (r < 0.35) {
+    const t = r / 0.35;
+    return `${Math.round(225 + 9 * t)}, ${Math.round(29 + 59 * t)}, ${Math.round(72 - 60 * t)}`;
+  }
+  if (r < 0.75) {
+    const t = (r - 0.35) / 0.40;
+    return `${Math.round(234 - 17 * t)}, ${Math.round(88 + 70 * t)}, ${Math.round(12 - 1 * t)}`;
+  }
+  const t = (r - 0.75) / 0.25;
+  return `${Math.round(16 + 5 * t)}, ${Math.round(185 - 57 * t)}, ${Math.round(129 - 68 * t)}`;
+}
+
+function applyBottomProgressGlow(cardEl, fillEl, pct, active = true) {
+  if (!cardEl) return;
+  const p = active ? Math.max(0, Math.min(100, Number(pct) || 0)) : 0;
+  cardEl.classList.add('dd-glow-card');
+  cardEl.style.setProperty('--pg-rgb', progressGlowRgb(p / 100));
+  cardEl.classList.toggle('dd-glow-zero', p <= 0);
+  if (fillEl) {
+    fillEl.style.background = '';
+    fillEl.style.width = p.toFixed(1) + '%';
+    fillEl.classList.toggle('full', p >= 99.5);
+  }
+}
+
 function showPlanProgress(tab, meta) {
+  const wrap = document.getElementById('progWrap');
   const bar = document.getElementById('progBar');
-  bar.style.background = '';
   if (!tab?.metrics) return;
   const m = tab.progress;
   if (tab.passive) {
     document.getElementById('progLabel').textContent='今日记录';
     document.getElementById('progNums').textContent='已学 '+m.totalDone+' 项 · 复习 '+m.revDone+' · 新学 '+m.newDone;
-    bar.style.width='0%';
+    applyBottomProgressGlow(wrap, bar, 0, false);
     return;
   }
   document.getElementById('progLabel').textContent = planTitle(tab, meta);
   document.getElementById('progNums').textContent = m.totalDone + ' / ' + m.totalTarget;
-  bar.style.width = Math.min(100, 100 * m.ratio) + '%';
-  bar.style.background = progressColor(m);
+  applyBottomProgressGlow(wrap, bar, Math.min(100, 100 * m.ratio), true);
 }
 
 function dayToggleClass(tab) {
@@ -302,12 +329,39 @@ function quickLeaveCurrentPlan() {
 
 // A running session crosses midnight into today's queue. Cold starts still
 // open yesterday's report. Drain a pending grade before changing its plan.
+// NEVER yank the user out of an active reading exam, practice exam, or handwriting canvas at 00:00!
 let rollingStudyDate = false;
+let midnightDeferNoticeDate = '';
+function isInActiveExamOrHandwriting() {
+  if (typeof isReadingStudioFullscreen === 'function' && isReadingStudioFullscreen()) return true;
+  if (document.body.classList.contains('reading-fs') ||
+      document.body.classList.contains('pe-fs') ||
+      document.body.classList.contains('pe-ink-mode') ||
+      document.body.classList.contains('ink-work')) return true;
+  const sid = state.subject, data = DATA_CACHE[sid];
+  const ui = data && studyUI(sid, data);
+  const hasPaper = Boolean(document.querySelector('#stage .cet-paper'));
+  if (hasPaper && ((typeof isVocabSubject === 'function' && isVocabSubject() && ui?.mode === 'reading') ||
+      (typeof isVocabSubject === 'function' && !isVocabSubject() && ui?.view === 'exam'))) {
+    return true;
+  }
+  return false;
+}
 function checkStudyDate() {
   if (rollingStudyDate) return false;
   const sid = state.subject, data = DATA_CACHE[sid];
   const ui = data && studyUI(sid, data);
-  if (!ui?.openDate || ui.openDate === getTodayDateStr()) return false;
+  const today = getTodayDateStr();
+  if (!ui?.openDate || ui.openDate === today) return false;
+  if (isInActiveExamOrHandwriting()) {
+    if (midnightDeferNoticeDate !== today) {
+      midnightDeferNoticeDate = today;
+      if (typeof showKeyToast === 'function') {
+        showKeyToast('🌙 已跨入新的一天，当前试卷不受打断（退出试卷后自动同步今日计划）', '');
+      }
+    }
+    return false;
+  }
   rollingStudyDate = true;
   try {
     flushPendingVocabCommit();

@@ -39,6 +39,9 @@ const aiProviders = {
   openrouter: { name:'OpenRouter', base:'https://openrouter.ai/api/v1', model:'openai/gpt-4o-mini',
     models:['openai/gpt-4o-mini','anthropic/claude-3.5-sonnet','google/gemini-2.5-flash'],
     keys:'https://openrouter.ai/settings/keys' },
+  ollama: { name:'本机免费离线模型（Ollama / LM Studio）', base:'http://127.0.0.1:11434/v1', model:'qwen3:4b',
+    models:['qwen3:4b','qwen3:8b','qwen2.5:7b','llama3.2:latest','gemma3:4b'],
+    keys:'https://ollama.com/', local:true },
   custom: { name:'自定义（兼容 OpenAI）', models:[] }
 };
 const fetchedModelsCache = {};
@@ -49,8 +52,10 @@ let pendingSetup = null;
 let setupFocus = null;
 let pasteGeneration = 0;
 const modelCalls = new Set();
+const IS_MOBILE_OR_ANDROID = Boolean(window.AndroidBridge) || /Android|iPhone|iPad|HarmonyOS|OpenHarmony/i.test(navigator.userAgent || '');
 const servicePicker = document.getElementById('aiProvider');
 for (const [id,provider] of Object.entries(aiProviders)) {
+  if (IS_MOBILE_OR_ANDROID && provider.local) continue;
   servicePicker.add(new Option(provider.name,id));
 }
 
@@ -69,6 +74,7 @@ function updateAIEntries() {
   for (const el of document.querySelectorAll('[data-ai-open]')) el.textContent=activeModel?'管理':'连接';
   if (typeof syncMaterialActionButtons === 'function') syncMaterialActionButtons();
   if (typeof refreshLearningPathView === 'function') refreshLearningPathView();
+  if (typeof syncTranslateSettingsUI === 'function') syncTranslateSettingsUI();
   // Live hot-refresh UI across open modals & current study stage (zero restart needed!)
   try {
     const recModal = document.getElementById('recordsModal');
@@ -85,6 +91,12 @@ function updateAIEntries() {
     }
     if (typeof ink !== 'undefined' && ink.key && typeof inkStatus === 'function') {
       inkStatus(activeModel ? '已连接 AI：选答后自动识别笔迹并评审完整运用' : '离线模式：白板书写选答即享 +1 XP（连接 AI 开启笔迹识别与高阶认证）');
+    }
+    // Live hot-refresh Practice Exam gate, Reading Paper gate/buttons, or Learning Path immediately on AI bind/unbind!
+    const st = document.getElementById('stage');
+    if (st && typeof renderCurrentSubject === 'function' &&
+        (st.querySelector('.lp-gate-card, .cet-paper, .reading-gate-wrap, .rs-submit-bar'))) {
+      renderCurrentSubject();
     }
   } catch {}
 }
@@ -156,19 +168,20 @@ function buildPendingAIConfig() {
   const token = typedToken || reuseToken;
   const pickerVal = matEl('modelPicker')?.value;
   const model = (pickerVal && pickerVal !== '__manual__' ? pickerVal : matEl('modelName').value.trim()) || preset.model || '';
-  if (id !== 'custom' && !token) throw new Error('请先粘贴 ' + preset.name + ' 的 API Key。');
+  if (id !== 'custom' && !preset?.local && !token) throw new Error('请先粘贴 ' + preset.name + ' 的 API Key。');
   if (typedToken && !/^[\x21-\x7e]+$/.test(typedToken)) throw new Error('请只粘贴完整密钥，不要包含空格或说明文字。');
   const config = { ...preset, id, model, token, verified: false, deepseek: id === 'deepseek' };
-  if (id === 'custom') {
+  if (id === 'custom' || preset?.local) {
+    const rawUrl = matEl('modelURL').value.trim() || (preset?.local ? (preset.base + '/chat/completions') : '');
     let url;
-    try { url = new URL(matEl('modelURL').value.trim()); }
+    try { url = new URL(rawUrl); }
     catch { throw new Error('请输入完整的服务地址。'); }
     const local = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Error('请使用 HTTPS 或本机 HTTP 地址。');
     if (url.username || url.password) throw new Error('请单独填写 API Key。');
     config.url = url;
     config.base = url.href.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
-    config.name = url.origin;
+    config.name = preset?.local ? preset.name : url.origin;
   } else {
     config.url = new URL(preset.base + (preset.protocol === 'messages' ? '/messages' : '/chat/completions'));
   }
@@ -177,21 +190,64 @@ function buildPendingAIConfig() {
 
 function chooseAIProvider() {
   pasteGeneration++;
-  const id = servicePicker.value, provider = aiProviders[id], custom = id === 'custom';
+  const id = servicePicker.value, provider = aiProviders[id], custom = id === 'custom', isLocal = !!provider?.local;
   const previous = activeModel?.id === id ? activeModel : null;
-  matEl('aiCustom').hidden = !custom;
+  matEl('aiCustom').hidden = !(custom || isLocal);
+  const localRow = matEl('aiLocalDetectRow');
+  if (localRow) localRow.hidden = !isLocal || IS_MOBILE_OR_ANDROID;
   matEl('aiKeyLink').hidden = custom;
+  matEl('aiKeyLink').textContent = isLocal ? '下载 Ollama ↗' : '获取密钥 ↗';
   matEl('aiKeyLink').href = provider.keys || '#';
   matEl('modelToken').value = '';
-  matEl('modelToken').placeholder = previous?.token ? '已保存密钥（留空沿用，或粘贴新密钥）' : (custom ? '本地模型可留空' : '粘贴所选服务的密钥');
-  matEl('modelURL').value = custom && previous ? previous.url.href : '';
+  matEl('modelToken').placeholder = isLocal ? '本机免费离线模型无需密钥（直接留空）' : (previous?.token ? '已保存密钥（留空沿用，或粘贴新密钥）' : (custom ? '本地模型可留空' : '粘贴所选服务的密钥'));
+  matEl('modelURL').value = (custom || isLocal) ? (previous?.url?.href || (isLocal ? provider.base + '/chat/completions' : '')) : '';
   matEl('modelURL').required = custom;
-  matEl('modelToken').required = !custom && !previous?.token;
+  matEl('modelToken').required = !custom && !isLocal && !previous?.token;
   populateModelPicker(id, fetchedModelsCache[id] || [], previous?.model || provider.model || '');
-  matEl('aiPrivacy').textContent = '密钥仅加密保存在本机，不随学习进度同步。断开可立即清除；使用模型可能产生少量费用。';
+  matEl('aiPrivacy').textContent = isLocal
+    ? '完全在你的本机运行，不上传任何学习资料、零 API 费用；建议安装 Qwen3 4B/8B 或 Gemma3 等轻量模型。'
+    : '密钥仅加密保存在本机，不随学习进度同步。断开可立即清除；使用模型可能产生少量费用。';
   setAIFeedback('');
   matEl('aiPaste').textContent = '粘贴';
   setupBusy(false);
+}
+
+async function detectLocalOllamaModels() {
+  const btn = matEl('aiDetectLocalBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
+  setAIFeedback('正在探测本机 Ollama (11434) 与 LM Studio (1234)…', false);
+  const probes = [
+    { name: 'Ollama', base: 'http://127.0.0.1:11434/v1', url: 'http://127.0.0.1:11434/v1/models' },
+    { name: 'LM Studio', base: 'http://127.0.0.1:1234/v1', url: 'http://127.0.0.1:1234/v1/models' },
+  ];
+  let found = null;
+  for (const p of probes) {
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 2800);
+      const r = await fetch(p.url, { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(tm);
+      if (r.ok) {
+        const d = await r.json();
+        const ids = (Array.isArray(d?.data) ? d.data : []).map(m => m?.id || m?.name || '').filter(Boolean);
+        found = { ...p, ids };
+        break;
+      }
+    } catch {}
+  }
+  if (btn) { btn.disabled = false; btn.textContent = '🔍 检测本机模型'; }
+  if (!found) {
+    setAIFeedback('未检测到运行中的 Ollama (11434) 或 LM Studio (1234)。请先启动本机模型服务（若跨域拦截可设置环境变量 OLLAMA_ORIGINS=*）后再试。', false);
+    return;
+  }
+  matEl('modelURL').value = found.base + '/chat/completions';
+  if (found.ids.length) {
+    fetchedModelsCache.ollama = found.ids;
+    populateModelPicker('ollama', found.ids, found.ids[0]);
+    setAIFeedback(`✓ 已发现本机 ${found.name}，共检测到 ${found.ids.length} 个本地模型！直接点「保存并连接」即可免费离线使用。`, true);
+  } else {
+    setAIFeedback(`✓ 已连接到本机 ${found.name}，但暂未拉取到模型；请在终端运行 ollama pull qwen3:4b 后重试。`, true);
+  }
 }
 
 async function fetchAIModels() {

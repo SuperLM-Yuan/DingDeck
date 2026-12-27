@@ -2,6 +2,8 @@
 // progress and the question bank. Only explicit recognition sends an image.
 const ink = {
   key:'', pending:0, stroke:null, lines:[], undo:[], erase:false, penOnly:false, color:'#0F172A',
+  penKind:'answer', answerColor:'#0F172A', gradeColor:'#DC2626', hlColor:'#FACC15',
+  answerOpen:false, answerTab:'ALL',
   view:{x:0,y:0,z:1}, move:false, auto:true, hand:'right', cooldown:false, ready:false, db:null, revision:0, busy:false
 };
 const inkEl=id=>document.getElementById(id);
@@ -192,7 +194,7 @@ async function persistInkRecognitionForKey(targetKey, recognition) {
   } catch {}
 }
 
-function strokeSegment(ctx,from,to,erase,color,forExport=false) {
+function strokeSegment(ctx,from,to,erase,color,forExport=false,hl=false) {
   ctx.save();
   if (erase) {
     if (forExport) {
@@ -203,13 +205,39 @@ function strokeSegment(ctx,from,to,erase,color,forExport=false) {
       ctx.strokeStyle='rgba(0,0,0,1)';
     }
     ctx.lineWidth=37;
+  } else if (hl) {
+    ctx.globalCompositeOperation='source-over';
+    ctx.globalAlpha=0.32;
+    ctx.strokeStyle=color||'#FACC15';
+    ctx.lineWidth=26;
   } else {
     ctx.globalCompositeOperation='source-over';
     ctx.strokeStyle=color||'#193c63';
     ctx.lineWidth=2.1+3.2*to[2];
   }
   ctx.lineCap='round';
+  ctx.lineJoin='round';
   ctx.beginPath();ctx.moveTo(from[0],from[1]);ctx.lineTo(to[0]+.001,to[1]);ctx.stroke();
+  ctx.restore();
+}
+
+function paintHighlighterStroke(ctx, points, color) {
+  if (!points || !points.length) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.34;
+  ctx.strokeStyle = color || '#FACC15';
+  ctx.lineWidth = 26;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  if (points.length === 1) {
+    ctx.lineTo(points[0][0] + 0.1, points[0][1] + 0.1);
+  } else {
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -234,8 +262,12 @@ function paintInk(canvas,view,active=false,customLines=null,forExport=false) {
   ctx.setTransform(z,0,0,z,-x*z,-y*z);
   const baseLines=customLines || ink.lines;
   const strokes=active && ink.stroke && !customLines ? [...baseLines,ink.stroke]:baseLines;
-  for (const {points,erase,color} of strokes) {
-    for(let i=0;i<points.length;i++)strokeSegment(ctx,points[i-1]||points[i],points[i],erase,color,forExport);
+  for (const {points,erase,color,hl} of strokes) {
+    if (hl && !erase) {
+      paintHighlighterStroke(ctx, points, color);
+      continue;
+    }
+    for(let i=0;i<points.length;i++)strokeSegment(ctx,points[i-1]||points[i],points[i],erase,color,forExport,false);
   }
 }
 
@@ -268,7 +300,7 @@ function replayInk() {
 function inkImage(lines = ink.lines) {
   const area=inkBounds(lines);
   if(!area)throw new Error('请先写下内容');
-  const z=Math.min(2,2400/Math.max(area.w,area.h));
+  const z=Math.min(2.2,2600/Math.max(area.w,area.h));
   const sheet=document.createElement('canvas');
   sheet.width=Math.ceil(area.w*z);sheet.height=Math.ceil(area.h*z);
   paintInk(sheet,{x:area.x,y:area.y,z},false,lines,true);
@@ -299,9 +331,14 @@ function attachInkHandlers(c) {
     const p=pixel(e),{x,y,z}=ink.view;
     const pt=[Math.round(x+p.x/z),Math.round(y+p.y/z),Math.round((e.pressure||.5)*20)/20];
     const stroke=ink.stroke;
-    ctx.setTransform(z,0,0,z,-x*z,-y*z);
-    strokeSegment(ctx,stroke.points.at(-1)||pt,pt,stroke.erase,stroke.color,false);
     stroke.points.push(pt);
+    if (stroke.hl && !stroke.erase) {
+      replayInk();
+      return;
+    }
+    ctx.setTransform(z,0,0,z,-x*z,-y*z);
+    const prev = stroke.points.length >= 2 ? stroke.points[stroke.points.length - 2] : pt;
+    strokeSegment(ctx,prev,pt,stroke.erase,stroke.color,false,false);
   }
   function touchTransform() {
     const [a,b]=[...touches.values()];
@@ -333,13 +370,14 @@ function attachInkHandlers(c) {
       penTool('refresh');
     }
     if (ink.stroke && !touch) return;
-    e.preventDefault();c.setPointerCapture(e.pointerId);
+    e.preventDefault();try { c.setPointerCapture(e.pointerId); } catch {}
     if(touch)touches.set(e.pointerId,pixel(e));
     if (ink.move || e.button===1 || e.button===2 || (touch && (touches.size>1 || ink.penOnly))) {
       if(ink.stroke?.touch)finishInk(true);
       anchor(touch ? touchTransform() : pixel(e));return;
     }
-    ink.stroke={id:e.pointerId,pen,touch,erase:ink.erase||e.button===5||!!(e.buttons&32),color:ink.color,points:[]};
+    const isHl = !ink.erase && ink.penKind === 'hl';
+    ink.stroke={id:e.pointerId,pen,touch,erase:ink.erase||e.button===5||!!(e.buttons&32),color:ink.color,hl:isHl,points:[]};
     mark(e);
   };
   c.onpointermove=e=>{
@@ -380,7 +418,7 @@ function finishInk(cancel=false) {
   if(!stroke)return;
   ink.stroke=null;
   if(cancel) { replayInk();return; }
-  ink.lines.push({points:stroke.points,erase:stroke.erase,color:stroke.color});
+  ink.lines.push({points:stroke.points,erase:stroke.erase,color:stroke.color,...(stroke.hl?{hl:true}:{})});
   ink.undo=[];
   persistInk();
 }
@@ -413,6 +451,7 @@ async function loadInk(key, fresh=false) {
     else if (window.scanInk?.active) titleEl.textContent=`第 ${window.scanInk.index + 1}/${window.scanInk.items.length} 题 · 草稿纸`;
     else titleEl.textContent='第 '+queue[0].qnum+' 题草稿';
   }
+  if (ink.answerOpen) renderInkAnswerDrawer();
   replayInk();
   if (fresh) {
     ink.ready=true;
@@ -439,10 +478,155 @@ async function loadInk(key, fresh=false) {
   }
 }
 
+function getInkPaletteSpec() {
+  const cw = window.DingColorWheel;
+  if (ink.penKind === 'grade') {
+    return {
+      slotKey: 'grade_pen',
+      defaults: ['#DC2626', '#15803D', '#EA580C', '#1D4ED8'],
+      title: '🎨 批改笔调色盘',
+    };
+  }
+  if (ink.penKind === 'hl') {
+    return {
+      slotKey: 'highlighter',
+      defaults: ['#FACC15', '#4ADE80', '#38BDF8', '#FB7185'],
+      title: '🎨 荧光笔调色盘',
+    };
+  }
+  return {
+    slotKey: 'board',
+    defaults: cw ? cw.DEFAULT_BOARD_COLORS : ['#0F172A', '#1D4ED8', '#DC2626', '#15803D'],
+    title: '🎨 答题笔调色盘',
+  };
+}
+
+function syncActiveInkColorFromKind() {
+  if (ink.penKind === 'grade') ink.color = ink.gradeColor || '#DC2626';
+  else if (ink.penKind === 'hl') ink.color = ink.hlColor || '#FACC15';
+  else ink.color = ink.answerColor || '#0F172A';
+}
+
+function setActiveInkKindColor(hex) {
+  if (ink.penKind === 'grade') ink.gradeColor = hex;
+  else if (ink.penKind === 'hl') ink.hlColor = hex;
+  else ink.answerColor = hex;
+  ink.color = hex;
+}
+
+function scrollPracticeExamToQ(qnum) {
+  const target = document.querySelector(`#stage .pe-q-card[data-pe-qnum="${CSS.escape(String(qnum))}"]`);
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.remove('rs-pulse-focus');
+  void target.offsetWidth;
+  target.classList.add('rs-pulse-focus');
+  setTimeout(() => target.classList.remove('rs-pulse-focus'), 900);
+}
+
+function renderInkAnswerDrawer(tab = ink.answerTab) {
+  const pane = inkEl('penPane');
+  if (pane) pane.scrollTop = 0;
+  const drawer = inkEl('inkAnswerDrawer');
+  const btn = inkEl('inkAnswerBtn');
+  if (btn) btn.setAttribute('aria-pressed', String(ink.answerOpen));
+  if (!drawer) return;
+  drawer.hidden = !ink.answerOpen;
+  if (!ink.answerOpen) {
+    requestAnimationFrame(() => replayInk());
+    return;
+  }
+
+  const md = typeof renderMd === 'function' ? renderMd : (s => esc(s));
+  const isPracticeExam = !isVocabSubject() && state.quizUI?.[state.subject]?.view === 'exam' && typeof activePracticeExam !== 'undefined' && activePracticeExam;
+
+  if (isPracticeExam) {
+    const exam = activePracticeExam;
+    const qs = Array.isArray(exam.questions) ? exam.questions : [];
+    const objQs = qs.filter(q => q.qtype === 'single' || q.qtype === 'multi');
+    const subjQs = qs.filter(q => q.qtype !== 'single' && q.qtype !== 'multi');
+    const avail = [{ id: 'ALL', label: `全部 (${qs.length}题)` }];
+    if (objQs.length) avail.push({ id: 'OBJ', label: `选择题 (${objQs.length}题)` });
+    if (subjQs.length) avail.push({ id: 'SUBJ', label: `填空/解答 (${subjQs.length}题)` });
+    if (!avail.some(x => x.id === tab)) tab = 'ALL';
+    ink.answerTab = tab;
+    const list = tab === 'OBJ' ? objQs : (tab === 'SUBJ' ? subjQs : qs);
+    drawer.innerHTML = `
+      <div class="ink-ans-hdr">
+        <div class="ink-ans-tabs">
+          ${avail.map(t => `<button type="button" class="rs-ans-tab ${t.id === tab ? 'active' : ''}" onclick="renderInkAnswerDrawer('${t.id}')">${esc(t.label)}</button>`).join('')}
+        </div>
+        <button type="button" class="rs-mini-btn" onclick="toggleInkAnswerDrawer(false)">收起答案</button>
+      </div>
+      <div class="ink-ans-body">
+        ${list.map(q => {
+          const isObj = q.qtype === 'single' || q.qtype === 'multi';
+          const picked = String(exam.answers?.[q.qnum] || '').trim();
+          let statusCls = 'self', statusTxt = '手动核对';
+          if (isObj && picked) {
+            const ok = picked.toUpperCase().split('').sort().join('') === String(q.answer || '').toUpperCase().split('').sort().join('');
+            statusCls = ok ? 'ok' : 'bad';
+            statusTxt = ok ? '✅ 正确' : `❌ 你选 ${picked}`;
+          }
+          return `
+            <div class="rs-ans-card ${statusCls}" onclick="scrollPracticeExamToQ('${esc(q.qnum)}')">
+              <div class="rs-ans-top">
+                <div class="rs-ans-q"><b>第 ${esc(q.qnum)} 题</b> · <span class="rs-ans-key">${esc(q.topic || '')}</span></div>
+                <span class="rs-ans-st ${statusCls}">${esc(statusTxt)}</span>
+              </div>
+              <div class="rs-ans-opt-txt"><b>标准答案：</b>${md(String(q.answer || ''))}</div>
+              ${q.explanation ? `<div class="rs-ans-cn"><b>详解：</b>${md(String(q.explanation))}</div>` : ''}
+              ${q.keyPoints?.length ? `<div class="rs-ans-mean"><b>踩分点：</b><span>${esc(q.keyPoints.join(' · '))}</span></div>` : ''}
+              <div class="rs-ans-acts" onclick="event.stopPropagation()">
+                <button type="button" class="rs-mini-btn" onclick="scrollPracticeExamToQ('${esc(q.qnum)}')">定位本题</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+  } else {
+    const q = queue?.[0];
+    if (!q) {
+      drawer.innerHTML = `<div class="ink-ans-hdr"><b>📋 参考答案</b><button type="button" class="rs-mini-btn" onclick="toggleInkAnswerDrawer(false)">收起</button></div><div class="ink-ans-body"><div style="color:var(--muted);font-size:12.5px">当前暂无可核对题目。</div></div>`;
+    } else {
+      const topics = typeof questionTopics === 'function' ? questionTopics(q) : [];
+      drawer.innerHTML = `
+        <div class="ink-ans-hdr">
+          <b>📋 ${esc(q.set || '')} 第 ${esc(q.qnum)} 题 · 答案与解析</b>
+          <button type="button" class="rs-mini-btn" onclick="toggleInkAnswerDrawer(false)">收起答案</button>
+        </div>
+        <div class="ink-ans-body">
+          <div class="rs-ans-card self" style="cursor:default">
+            <div class="rs-ans-opt-txt"><b>参考答案：</b>${md(String(q.answer || ''))}</div>
+            ${q.explanation ? `<div class="rs-ans-cn"><b>详解：</b>${md(String(q.explanation))}</div>` : ''}
+            ${topics.length ? `<div class="rs-ans-mean"><b>考点：</b><span>${esc(topics.join('、'))}</span></div>` : ''}
+          </div>
+        </div>`;
+    }
+  }
+  if (typeof renderKatexIn === 'function') renderKatexIn(drawer);
+  requestAnimationFrame(() => replayInk());
+}
+
+function toggleInkAnswerDrawer(forceState) {
+  ink.answerOpen = typeof forceState === 'boolean' ? forceState : !ink.answerOpen;
+  renderInkAnswerDrawer();
+}
+
 function penTool(mode) {
   const canvas=inkEl('inkCanvas');
   if(mode==='finger')ink.penOnly=!ink.penOnly;
-  else if (['move','pen','erase'].includes(mode)) {ink.move=mode==='move';ink.erase=mode==='erase';}
+  else if (mode==='answer' || mode==='pen') {
+    ink.move=false; ink.erase=false; ink.penKind='answer';
+    syncActiveInkColorFromKind();
+    if (ink.answerOpen) toggleInkAnswerDrawer(false);
+  } else if (mode==='grade') {
+    ink.move=false; ink.erase=false; ink.penKind='grade';
+    syncActiveInkColorFromKind();
+    if (!ink.answerOpen) toggleInkAnswerDrawer(true);
+  } else if (mode==='hl') {
+    ink.move=false; ink.erase=false; ink.penKind='hl';
+    syncActiveInkColorFromKind();
+  } else if (['move','erase'].includes(mode)) {ink.move=mode==='move';ink.erase=mode==='erase';}
   else if(mode!=='refresh' && ink.ready) {
     if(mode==='undo' && ink.lines.length)ink.undo.push(ink.lines.pop());
     else if(mode==='redo' && ink.undo.length)ink.lines.push(ink.undo.pop());
@@ -450,13 +634,20 @@ function penTool(mode) {
     else return;
     replayInk();persistInk();
   }
-  inkEl('inkPen').setAttribute('aria-pressed',String(!ink.erase&&!ink.move));
-  inkEl('inkMove').setAttribute('aria-pressed',String(ink.move));
-  canvas.style.cursor=ink.move?'grab':'crosshair';
-  inkEl('inkEraser').setAttribute('aria-pressed',String(ink.erase));
-  inkEl('inkFinger').textContent=ink.penOnly?'仅用笔':'笔或手指';
-  inkEl('inkFinger').setAttribute('aria-pressed',String(ink.penOnly));
-  canvas.style.touchAction='none';
+  const drawing = !ink.erase && !ink.move;
+  inkEl('inkPen')?.setAttribute('aria-pressed', String(drawing && ink.penKind === 'answer'));
+  inkEl('inkGradePen')?.setAttribute('aria-pressed', String(drawing && ink.penKind === 'grade'));
+  inkEl('inkHlPen')?.setAttribute('aria-pressed', String(drawing && ink.penKind === 'hl'));
+  inkEl('inkMove')?.setAttribute('aria-pressed', String(ink.move));
+  if (canvas) canvas.style.cursor=ink.move?'grab':'crosshair';
+  inkEl('inkEraser')?.setAttribute('aria-pressed', String(ink.erase));
+  const fBtn = inkEl('inkFinger');
+  if (fBtn) {
+    fBtn.textContent=ink.penOnly?'仅用笔':'笔或手指';
+    fBtn.setAttribute('aria-pressed',String(ink.penOnly));
+  }
+  if (canvas) canvas.style.touchAction='none';
+  renderInkColorStrip();
 }
 
 // The quiz and paper keep the same DOM, focus state and draft throughout.
@@ -559,18 +750,18 @@ function renderInkColorStrip() {
   const strip = inkEl('inkColorStrip');
   if (!strip) return;
   const cw = window.DingColorWheel;
-  const defs = cw ? cw.DEFAULT_BOARD_COLORS : ['#0F172A', '#1D4ED8', '#DC2626', '#15803D'];
-  const list = cw ? cw.getQuickColors('board', defs) : defs;
-  if (!ink.color) ink.color = list[0];
+  const spec = getInkPaletteSpec();
+  const list = cw ? cw.getQuickColors(spec.slotKey, spec.defaults).slice(0, 4) : spec.defaults.slice(0, 4);
+  if (!ink.color) syncActiveInkColorFromKind();
   const isPen = !ink.erase && !ink.move;
   strip.innerHTML = list.map(c => `
     <button type="button" class="dd-qcol ${isPen && ink.color.toUpperCase() === c ? 'active' : ''}" data-icol="${c}" title="${c}" style="--sw:${c}"><span></span></button>
   `).join('');
   strip.querySelectorAll('[data-icol]').forEach(btn => {
     btn.onclick = () => {
-      ink.color = btn.dataset.icol;
-      penTool('pen');
-      renderInkColorStrip();
+      setActiveInkKindColor(btn.dataset.icol);
+      ink.move = false; ink.erase = false;
+      penTool('refresh');
     };
   });
 }
@@ -578,30 +769,34 @@ function renderInkColorStrip() {
 function openInkColorWheel(anchorBtn) {
   const cw = window.DingColorWheel;
   if (!cw) return;
-  penTool('pen');
+  ink.move = false; ink.erase = false;
+  penTool('refresh');
+  const spec = getInkPaletteSpec();
   cw.openWheelPopover({
     anchorBtn,
-    kindKey: 'board-wheel',
-    title: '🎨 白板自由调色盘',
+    kindKey: 'board-wheel-' + ink.penKind,
+    title: spec.title,
     sub: '新色自动顶入常用色',
-    currentColor: ink.color || '#0F172A',
-    slotKey: 'board',
-    defaults: cw.DEFAULT_BOARD_COLORS,
+    currentColor: ink.color || spec.defaults[0],
+    slotKey: spec.slotKey,
+    defaults: spec.defaults,
     showSwatches: false,
     toggleIfOpen: true,
     onLive(hex) {
-      ink.color = hex;
+      setActiveInkKindColor(hex);
       renderInkColorStrip();
     },
     onCommit(hex) {
-      ink.color = hex;
+      setActiveInkKindColor(hex);
       renderInkColorStrip();
     },
   });
 }
 
 if (window.DingColorWheel?.onChange) {
-  window.DingColorWheel.onChange((sk) => { if (sk === 'board') renderInkColorStrip(); });
+  window.DingColorWheel.onChange((sk) => {
+    if (sk === 'board' || sk === 'grade_pen' || sk === 'highlighter') renderInkColorStrip();
+  });
 }
 
 function openHandwriting(fromPen=false, fresh=false) {
@@ -613,32 +808,38 @@ function openHandwriting(fromPen=false, fresh=false) {
   finishInkMotion();
   ink.penOnly=fromPen;
   ink.cooldown=false;
+  ink.penKind='answer';
+  ink.answerOpen=false;
   const cw = window.DingColorWheel;
-  if (!ink.color && cw) ink.color = cw.getQuickColors('board', cw.DEFAULT_BOARD_COLORS)[0];
+  if (!ink.answerColor && cw) ink.answerColor = cw.getQuickColors('board', cw.DEFAULT_BOARD_COLORS)[0];
+  syncActiveInkColorFromKind();
   const isPracticeExam = !isVocabSubject() && state.quizUI?.[state.subject]?.view === 'exam';
   document.body.classList.toggle('pe-ink-mode', isPracticeExam);
   const closeLbl = window.scanInk?.active ? '退出手写' : (isPracticeExam ? '还原侧栏' : '收起手写');
   pane.innerHTML=`<div class="ink-top"><b id="inkTitle">草稿纸</b><span id="inkStatus" role="status"></span>
+    <button id="inkAnswerBtn" class="pill-btn" type="button" onclick="toggleInkAnswerDrawer()" title="展开/收起参考答案与解析">📋 对答案</button>
     <button id="inkExpandToggle" class="pill-btn" type="button" onclick="toggleInkReviewPeek()">⤢ 展开草稿</button>
     <button class="pill-btn ink-hand-btn" type="button" onclick="toggleInkHandQuick()" title="切换左右手布局">⇄ 换手</button>
     <button class="pill-btn" type="button" onclick="closeHandwriting()">${closeLbl}</button></div>
     <div class="ink-tools">
-      <button id="inkPen" onclick="penTool('pen');renderInkColorStrip()">书写</button>
+      <button id="inkPen" onclick="penTool('answer')" title="答题笔（切回时自动收起答案）">答题笔</button>
+      <button id="inkGradePen" onclick="penTool('grade')" title="批改笔（自动展开对答案面板）">批改笔</button>
+      <button id="inkHlPen" onclick="penTool('hl')" title="荧光笔高亮标注">荧光笔</button>
       <div class="dd-color-strip" id="inkColorStrip"></div>
       <button type="button" class="dd-wheel-trigger" id="inkWheelBtn" onclick="openInkColorWheel(this)" title="自由调色盘（调出新色自动顶入常用色）" aria-label="白板调色盘"></button>
-      <button id="inkEraser" onclick="penTool('erase');renderInkColorStrip()">橡皮</button>
-      <button id="inkMove" onclick="penTool('move');renderInkColorStrip()">移动</button>
+      <button id="inkEraser" onclick="penTool('erase')">橡皮</button>
+      <button id="inkMove" onclick="penTool('move')">移动</button>
       <button onclick="penTool('undo')">撤销</button><button onclick="penTool('redo')">重做</button>
       <button id="inkFinger" onclick="penTool('finger')"></button><button onclick="penTool('clear')">清空</button>
       <button onclick="fitInk()">总览</button><button onclick="fitInk(true)">回原点</button><small id="inkZoom"></small>
       ${isPracticeExam ? '' : '<button id="inkAnalyze" onclick="recognizeHandwriting()">识别笔迹</button>'}
     </div>
+    <div id="inkAnswerDrawer" class="ink-ans-drawer" hidden></div>
     <div class="ink-paper"><canvas id="inkCanvas" width="1200" height="1560" aria-label="手写草稿纸"></canvas></div>
     <small class="ink-guide">仅用笔时单指拖动 · 双指平移缩放 · 鼠标可右键拖动</small>
     <div id="inkRecognition" hidden></div><small id="inkToast" role="status" hidden></small>`;
   setInkSplit(true,true,previous);
-  penTool('pen');
-  renderInkColorStrip();
+  penTool('answer');
   attachInkHandlers(inkEl('inkCanvas'));
   loadInk(key, fresh);
 }
@@ -691,14 +892,12 @@ function refreshHandwriting() {
 
 function detectActivePen(e) {
   if (e.pointerType!=='pen'||!ink.auto||ink.key||ink.cooldown||Math.min(innerWidth,innerHeight)<520)return;
+  if (document.body.classList.contains('reading-fs') || (typeof isReadingStudioFullscreen === 'function' && isReadingStudioFullscreen())) return;
+  if (document.querySelector('#stage .cet-paper')) return;
   if(document.querySelector('.modal-bg.open')||!e.target.closest('#stage')||
      e.target.closest('button,a,summary,input,select,textarea,[onclick],[role=button]'))return;
   if(currentInkKey()) {
-    if (document.querySelector('#stage .cet-paper') && typeof enterReadingStudio === 'function') {
-      enterReadingStudio(true);
-    } else {
-      openHandwriting(true);
-    }
+    openHandwriting(true);
   }
 }
 document.addEventListener('pointerover',detectActivePen,true);

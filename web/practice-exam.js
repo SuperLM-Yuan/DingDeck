@@ -579,25 +579,299 @@ function resolvePracticeQuestionTopics(q) {
   return fromStem.slice(0, 2);
 }
 
-function isPracticeFillCorrect(userText, refAnswer) {
-  const norm = (s) => String(s || '')
-    .replace(/\$+/g, '')
-    .replace(/\\pi/gi, 'π')
-    .replace(/\bpi\b/gi, 'π')
-    .replace(/\\left|\\right|\\,|\\;|\\quad|\\text\{([^}]*)\}/g, '$1')
-    .replace(/（/g, '(').replace(/）/g, ')').replace(/，/g, ',').replace(/＝/g, '=').replace(/＋/g, '+').replace(/－/g, '-').replace(/。/g, '')
-    .replace(/\s+/g, '')
-    .toLowerCase();
-  const u = norm(userText);
-  const a = norm(refAnswer);
-  if (!u || !a) return false;
-  if (u === a) return true;
-  if (typeof isFillAnswerMatch === 'function') return isFillAnswerMatch(userText, refAnswer);
-  return false;
+/* ==================== SMART LOCAL MATH & LONG-PROCESS ANSWER MATCHER ==================== */
+function expandLatexFracsAndRoots(raw) {
+  let s = String(raw || '');
+  // Convert \frac{a}{b} (handles nested braces cleanly)
+  for (let guard = 0; guard < 12 && /\\d?frac\s*\{/.test(s); guard++) {
+    s = s.replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))');
+  }
+  // Convert \sqrt{a}
+  for (let guard = 0; guard < 8 && /\\sqrt\s*\{/.test(s); guard++) {
+    s = s.replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)');
+  }
+  return s;
+}
+
+function canonicalizeMathExpr(raw) {
+  let s = expandLatexFracsAndRoots(raw);
+  s = s
+    .replace(/\$+/g, ' ')
+    .replace(/\\(?:displaystyle|left|right|quad|qquad|big|Big|bigg|Bigg)\b/g, ' ')
+    .replace(/\\[,;:!]/g, ' ')
+    .replace(/\\(?:text|mathrm|operatorname|mathbf)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\(arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log|exp|sqrt|abs)\b/gi, '$1')
+    .replace(/\\pi\b/gi, ' pi ')
+    .replace(/π/g, ' pi ')
+    .replace(/\\(?:cdot|times)\b/g, '*')
+    .replace(/[×·∙]/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/[−–—－]/g, '-')
+    .replace(/＋/g, '+')
+    .replace(/[＝≈]/g, '=')
+    .replace(/（/g, '(').replace(/）/g, ')')
+    .replace(/\[/g, '(').replace(/\]/g, ')')
+    .replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/⁻¹/g, '^(-1)')
+    .replace(/ω_?n/gi, 'wn').replace(/ζ/g, 'zeta')
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:rad\/s|dB\/dec|dB|m\/s|Hz|秒)\b/gi, '$1')
+    .replace(/\b(\d+(?:\.\d+)?)\s+s\b/g, '$1')
+    .replace(/[\u4e00-\u9fff]+[。，、；：！？]*$/g, '')
+    .replace(/[。，、；：！？.,;]+$/g, '')
+    .trim();
+  // Strip curly braces used for LaTeX grouping like e^{-x} or x^{2}
+  s = s.replace(/\{([^{}]+)\}/g, '($1)');
+  // Normalize compact trig/log notation: cosx -> cos(x), sin x -> sin(x)
+  s = s.replace(/\b(arcsin|arccos|arctan|sin|cos|tan|ln|log|exp|sqrt|abs)\s*\(/gi, (_, fn) => fn.toLowerCase() + '(');
+  s = s.replace(/\b(sin|cos|tan|ln|log|sqrt)\s+([a-zA-Z0-9]+)\b/gi, (_, fn, arg) => `${fn.toLowerCase()}(${arg})`);
+  s = s.replace(/\b(sin|cos|tan|ln|log)(x|t|s|y)\b/gi, (_, fn, arg) => `${fn.toLowerCase()}(${arg})`);
+  s = s.replace(/\bpi\b/gi, 'pi');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function stripLhsPrefix(expr) {
+  const s = String(expr || '').trim();
+  const idx = s.lastIndexOf('=');
+  if (idx < 0) return s;
+  const lhs = s.slice(0, idx).trim();
+  const rhs = s.slice(idx + 1).trim();
+  if (rhs && lhs.length <= 24 && /^[a-zA-Z0-9_'′\s()\u0370-\u03ff]+$/.test(lhs)) {
+    return rhs;
+  }
+  return s;
+}
+
+function buildSafeMathEvaluator(expr) {
+  let s = String(expr || '').trim().toLowerCase();
+  if (!s || s.length > 140) return null;
+  if (/[\u4e00-\u9fff]/.test(s)) return null;
+  // Tokenize known functions & constants first
+  const TOKENS = [
+    ['arcsin', 'Math.asin'], ['arccos', 'Math.acos'], ['arctan', 'Math.atan'],
+    ['asin', 'Math.asin'], ['acos', 'Math.acos'], ['atan', 'Math.atan'],
+    ['sqrt', 'Math.sqrt'], ['abs', 'Math.abs'], ['exp', 'Math.exp'],
+    ['sin', 'Math.sin'], ['cos', 'Math.cos'], ['tan', 'Math.tan'],
+    ['ln', 'Math.log'], ['log', 'Math.log10'], ['pi', 'Math.PI'],
+  ];
+  const map = [];
+  for (const [kw, js] of TOKENS) {
+    const re = new RegExp(`\\b${kw}\\b`, 'g');
+    s = s.replace(re, () => {
+      const id = map.length;
+      map.push({ kw, js, isConst: kw === 'pi' });
+      return `«${id}»`;
+    });
+  }
+  s = s.replace(/\s+/g, '');
+  if (!s) return null;
+  // Insert implicit multiplication cleanly (distinct «id» delimiters never collide with digits!)
+  s = s
+    .replace(/(\d)(?=[a-z(«])/g, '$1*')
+    .replace(/(\))(?=[0-9a-z(«])/g, '$1*')
+    .replace(/(«\d+»)(?=[0-9a-z(«])/g, (m, tok) => {
+      const idx = Number(tok.slice(1, -1));
+      return map[idx]?.isConst ? `${tok}*` : tok;
+    })
+    .replace(/([a-z])(?=[(«])/g, '$1*')
+    .replace(/([a-z])(?=[a-z])/g, '$1*');
+  // Restore function/constant tokens & standalone Euler e
+  s = s.replace(/\be\b/g, 'Math.E');
+  s = s.replace(/«(\d+)»/g, (_, idx) => map[Number(idx)].js);
+  s = s.replace(/\^/g, '**');
+  // Strict safety whitelist check
+  const stripped = s
+    .replace(/Math\.(?:asin|acos|atan|sqrt|abs|exp|sin|cos|tan|log10|log|PI|E)/g, '')
+    .replace(/\b[xtsykabcn]\b/g, '');
+  if (!/^[0-9.+\-*/()]+$/.test(stripped)) return null;
+  try {
+    return new Function('x', 't', 's', 'y', 'k', 'a', 'b', 'c', 'n', `"use strict"; return (${s});`);
+  } catch {
+    return null;
+  }
+}
+
+function areMathExprsEquivalent(rawA, rawB) {
+  const cA = stripLhsPrefix(canonicalizeMathExpr(rawA));
+  const cB = stripLhsPrefix(canonicalizeMathExpr(rawB));
+  if (!cA || !cB) return false;
+  if (cA.replace(/\s+/g, '').toLowerCase() === cB.replace(/\s+/g, '').toLowerCase()) return true;
+  const fnA = buildSafeMathEvaluator(cA);
+  const fnB = buildSafeMathEvaluator(cB);
+  if (!fnA || !fnB) return false;
+  const probes = [0.73, 1.37, 2.19, 3.05, 4.11];
+  let validPairs = 0;
+  for (const p of probes) {
+    try {
+      const va = fnA(p, p, p, 1.9, 1.4, 1.13, 1.71, 2.33, 2.5);
+      const vb = fnB(p, p, p, 1.9, 1.4, 1.13, 1.71, 2.33, 2.5);
+      if (typeof va !== 'number' || typeof vb !== 'number' || !Number.isFinite(va) || !Number.isFinite(vb)) continue;
+      validPairs++;
+      const tol = 1e-3 * Math.max(1, Math.abs(vb));
+      if (Math.abs(va - vb) > tol) return false;
+    } catch {
+      return false;
+    }
+  }
+  return validPairs >= 3;
+}
+
+function extractAnswerCandidatesFromProcess(userText) {
+  const text = String(userText || '').trim();
+  if (!text) return [];
+  const out = [];
+  const push = (v) => {
+    const t = String(v || '').trim().replace(/^[：:=是为\s]+/, '').replace(/[。；;，,！!]+$/, '').trim();
+    if (t && !out.includes(t)) out.push(t);
+  };
+  push(text);
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length) {
+    push(lines[lines.length - 1]);
+    if (lines.length >= 2) push(lines[lines.length - 2]);
+  }
+  // Extract conclusion fragments after Chinese/math conclusion markers
+  const markerRe = /(?:最终答案|标准答案|答案为|答案|特解为|特解|结果为|结果|解得|求得|故|所以|因此|即|得|∴|=>|⇒)\s*[：:为是]?\s*([^\n。；;]+)/gi;
+  let m;
+  while ((m = markerRe.exec(text)) !== null) {
+    push(m[1]);
+  }
+  // Extract RHS after each '=' (especially last '=' on every line!)
+  for (const line of lines) {
+    const eqParts = line.split(/[=＝≈]/);
+    if (eqParts.length >= 2) {
+      push(eqParts[eqParts.length - 1]);
+      push(eqParts.slice(-2).join('='));
+    }
+  }
+  // Also extract standalone $...$ LaTeX segments
+  const latexSegs = text.match(/\$[^$]+\$/g) || [];
+  latexSegs.forEach(push);
+  return out;
+}
+
+function smartLocalAnswerMatch(userText, refAnswer, qtype = 'fill', keyPoints = []) {
+  const uRaw = String(userText || '').trim();
+  const rRaw = String(refAnswer || '').trim();
+  if (!uRaw || !rRaw) return { ok: false, mode: 'empty', detail: '' };
+
+  const isLongProcess = uRaw.length > Math.max(24, rRaw.length * 1.6) || uRaw.includes('\n');
+  const candidates = extractAnswerCandidatesFromProcess(uRaw);
+  const refParts = [rRaw];
+  const refLatex = rRaw.match(/\$[^$]+\$/g) || [];
+  refLatex.forEach(s => { if (!refParts.includes(s)) refParts.push(s); });
+
+  // 1) Direct or symbolic/numerical mathematical equivalence against any extracted conclusion candidate
+  for (const cand of candidates) {
+    for (const ref of refParts) {
+      if (areMathExprsEquivalent(cand, ref)) {
+        return {
+          ok: true,
+          mode: isLongProcess ? 'process_math' : 'math',
+          detail: isLongProcess ? '长过程最终结论数学等价' : '数学等价命中',
+        };
+      }
+    }
+  }
+
+  // 2) Multi-part quantitative answer (e.g., "ωn = 4 rad/s, ζ = 0.5, ts = 2 s")
+  const subParts = rRaw.split(/[,，;；]+/).map(x => x.trim()).filter(Boolean);
+  if (subParts.length >= 2 && subParts.length <= 5 && subParts.every(sp => /[=＝≈]/.test(sp))) {
+    const neededVals = subParts.map(sp => stripLhsPrefix(canonicalizeMathExpr(sp))).filter(Boolean);
+    if (neededVals.length === subParts.length) {
+      const userSubCands = [];
+      uRaw.split(/[,，;；\n]+/).forEach(seg => {
+        const rhs = stripLhsPrefix(canonicalizeMathExpr(seg));
+        if (rhs) userSubCands.push(rhs);
+      });
+      const numMatches = uRaw.match(/-?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?/g) || [];
+      numMatches.forEach(n => userSubCands.push(n));
+      const allMatched = neededVals.every(nv => userSubCands.some(uc => areMathExprsEquivalent(uc, nv)));
+      if (allMatched) {
+        return {
+          ok: true,
+          mode: isLongProcess ? 'process_multi' : 'multi_val',
+          detail: `全部 ${neededVals.length} 项核心数值结果匹配`,
+        };
+      }
+    }
+  }
+
+  // 3) Short Chinese fill-in-the-blank (e.g. "大" / "小" / "收敛" / "发散")
+  const cleanRefZh = rRaw.replace(/[\s。，、；：！？,.()（）]/g, '');
+  if (/^[\u4e00-\u9fff]{1,6}$/.test(cleanRefZh)) {
+    const cleanUser = uRaw.replace(/[\s。，、；：！？,.()（）]/g, '');
+    if (cleanUser === cleanRefZh) {
+      return { ok: true, mode: 'exact_zh', detail: '精确命中' };
+    }
+    const negRe = new RegExp(`(?:不|非|无|并非|不是)${cleanRefZh}`);
+    if (cleanUser.includes(cleanRefZh) && !negRe.test(cleanUser)) {
+      // Guard opposite single-char antonyms like "大" vs "由大变小"
+      const lastLine = (uRaw.split(/\r?\n/).filter(Boolean).pop() || uRaw).trim();
+      if (lastLine.includes(cleanRefZh) && !negRe.test(lastLine)) {
+        return { ok: true, mode: 'process_zh', detail: '结论关键词命中' };
+      }
+    }
+  }
+
+  // 4) Humanities / Material Analysis open-ended key-point coverage check
+  const hasPureChineseRef = /[\u4e00-\u9fff]{6,}/.test(rRaw);
+  if (qtype === 'calc' && hasPureChineseRef) {
+    const stopWords = new Set(['不是', '而是', '必须', '可以', '应该', '具有', '进行', '以及', '通过', '结合', '因为', '所以', '因此', '从而', '但是', '同时', '方面', '问题', '作用', '关系']);
+    const poolText = [rRaw, ...(Array.isArray(keyPoints) ? keyPoints : [])].join(' ');
+    const kwSet = new Set();
+    const rawSegs = poolText.match(/[\u4e00-\u9fff]{2,6}/g) || [];
+    for (const seg of rawSegs) {
+      if (seg.length >= 2 && seg.length <= 5 && !stopWords.has(seg)) kwSet.add(seg);
+      else if (seg.length > 5) {
+        const sub = seg.slice(0, 4);
+        if (!stopWords.has(sub)) kwSet.add(sub);
+      }
+    }
+    const kws = [...kwSet].slice(0, 10);
+    if (kws.length >= 2 && uRaw.length >= 12) {
+      const hitCnt = kws.filter(k => uRaw.includes(k)).length;
+      if (hitCnt >= Math.max(2, Math.ceil(kws.length * 0.35))) {
+        return { ok: true, mode: 'keywords', detail: `命中 ${hitCnt}/${kws.length} 项核心踩分要点` };
+      }
+    }
+    return { ok: false, mode: 'humanities_self', detail: '文科材料分析题建议对照下方踩分点自评（接入 AI 可深度阅卷）' };
+  }
+
+  return { ok: false, mode: 'mismatch', detail: '' };
+}
+window.smartLocalAnswerMatch = smartLocalAnswerMatch;
+
+function isPracticeFillCorrect(userText, refAnswer, qtype = 'fill', keyPoints = []) {
+  return smartLocalAnswerMatch(userText, refAnswer, qtype, keyPoints).ok;
 }
 
 function exitPracticeExamFullscreen() {
   document.body.classList.remove('pe-fs', 'pe-ink-mode');
+}
+
+function openPracticeExamWhiteboard() {
+  if (document.body.classList.contains('desk-zen')) {
+    document.body.classList.remove('desk-zen', 'desk-zen-pre', 'desk-zen-animating', 'desk-zen-exiting', 'desk-zen-exiting-start');
+    if (typeof clearZenStageInline === 'function') clearZenStageInline();
+  }
+  if (document.body.classList.contains('ink-work')) {
+    if (typeof closeHandwriting === 'function') closeHandwriting(true);
+    return;
+  }
+  if (typeof openHandwriting === 'function') {
+    document.body.classList.add('pe-ink-mode');
+    openHandwriting(false);
+  }
+}
+
+function openPracticeExamManualAnswer() {
+  if (!document.body.classList.contains('ink-work')) {
+    openPracticeExamWhiteboard();
+    setTimeout(() => {
+      if (typeof toggleInkAnswerDrawer === 'function') toggleInkAnswerDrawer(true);
+    }, 60);
+  } else if (typeof toggleInkAnswerDrawer === 'function') {
+    toggleInkAnswerDrawer();
+  }
 }
 
 function togglePracticeExamFullscreen() {
@@ -611,17 +885,9 @@ function togglePracticeExamFullscreen() {
     if (typeof playSfx === 'function') playSfx('flip');
     return;
   }
-  if (document.body.classList.contains('desk-zen')) {
-    document.body.classList.remove('desk-zen', 'desk-zen-pre', 'desk-zen-animating', 'desk-zen-exiting', 'desk-zen-exiting-start');
-    if (typeof clearZenStageInline === 'function') clearZenStageInline();
-  }
-  if (window.innerWidth >= 720 && typeof openHandwriting === 'function') {
-    document.body.classList.add('pe-ink-mode');
-    openHandwriting(false);
-  } else {
-    document.body.classList.add('pe-fs');
-    if (typeof playSfx === 'function') playSfx('flip');
-  }
+  // Clicking the expand button on Practice Exam defaults to opening the split-screen infinite whiteboard!
+  openPracticeExamWhiteboard();
+  if (typeof playSfx === 'function') playSfx('flip');
 }
 
 function summarizePracticeExamXp(sid, exam) {
@@ -654,46 +920,73 @@ function summarizePracticeExamXp(sid, exam) {
   return exam.xpSummary;
 }
 
-async function submitPracticeExam() {
+let peAiGradeBusy = false;
+
+async function submitPracticeExam(mode = 'typed') {
   if (!activePracticeExam || activePracticeExam.submitted) return;
   const exam = activePracticeExam;
   const sid = exam.subjectId || state.subject;
   const prog = state.quizProg?.[sid];
+  const hasAi = typeof activeModel !== 'undefined' && !!activeModel && typeof personalModel === 'function';
+  const inkLines = await loadPracticeExamInkLines(sid, exam.id);
+  const hasBoardInk = inkLines.some(s => !s.erase);
+
+  // Dedicated Handwriting Grading Mode: requires AI + whiteboard strokes (or typed/picked answers)
+  if (mode === 'handwriting') {
+    if (!hasAi) {
+      if (typeof showKeyToast === 'function') showKeyToast('手写答案判分需先绑定个人 AI Key（离线可点「填入答案判分」）', 'mid');
+      if (typeof openAISetup === 'function') openAISetup();
+      return;
+    }
+    const hasPaperAnswers = Object.values(exam.answers || {}).some(v => String(v || '').trim().length > 0);
+    if (!hasBoardInk && !hasPaperAnswers) {
+      if (typeof showKeyToast === 'function') showKeyToast('请先在右侧无界草稿纸上写下解题过程或答案，再点「手写答案判分」', 'mid');
+      return;
+    }
+    if (peAiGradeBusy) return;
+    await gradePracticeExamHandwritingAi(sid, exam, inkLines);
+    return;
+  }
+
   exam.submitted = true;
   exam.started = true;
+  exam.gradeMode = 'typed';
   exam.updatedAt = Date.now();
+  exam.localEval = {};
 
+  let totalRight = 0, totalCount = 0;
   let objRight = 0, objTotal = 0;
   const objResults = {};
   for (const q of (exam.questions || [])) {
-    if (q.qtype === 'single' || q.qtype === 'multi') {
+    totalCount++;
+    const isObj = q.qtype === 'single' || q.qtype === 'multi';
+    if (isObj) {
       objTotal++;
       const picked = String(exam.answers?.[q.qnum] || '').toUpperCase().split('').sort().join('');
       const ans = String(q.answer || '').toUpperCase().split('').sort().join('');
       const ok = Boolean(picked && picked === ans);
       objResults[q.qnum] = { picked, ok };
-      if (ok) objRight++;
+      if (ok) { objRight++; totalRight++; }
+    } else {
+      const rawAns = String(exam.answers?.[q.qnum] || '').trim();
+      const matchRes = rawAns ? smartLocalAnswerMatch(rawAns, q.answer, q.qtype, q.keyPoints) : { ok: false, mode: 'empty', detail: '' };
+      exam.localEval[q.qnum] = { answered: rawAns.length >= 1, ...matchRes };
+      if (matchRes.ok) totalRight++;
     }
   }
   exam.score = {
-    right: objRight,
-    total: objTotal,
-    pct: objTotal ? Math.round(objRight * 100 / objTotal) : 0,
+    right: totalRight,
+    total: totalCount,
+    objRight,
+    objTotal,
+    pct: totalCount ? Math.round(totalRight * 100 / totalCount) : 0,
   };
 
-  // Load any whiteboard ink strokes (whether panel is currently open or saved to IndexedDB)
-  const inkLines = await loadPracticeExamInkLines(sid, exam.id);
-  const hasBoardInk = inkLines.some(s => !s.erase);
-  const hasAi = typeof activeModel !== 'undefined' && !!activeModel && typeof personalModel === 'function';
   const today = typeof getTodayDateStr === 'function' ? getTodayDateStr() : new Date().toISOString().slice(0, 10);
 
   // Unified XP & Knowledge-Point Credit (exact same rule as 刷题模式 / 扫卷手写模式!)
-  // Strict fairness rules:
-  //   - Unanswered objective questions: 0 XP.
-  //   - Unanswered subjective questions (empty textarea): 0 XP offline! (A shared whiteboard scribble NEVER
-  //     credits blank questions or grants blanket +1 offlineWork to every question on the exam.)
-  //   - When AI is bound and whiteboard has ink, AI vision selectively credits ONLY the specific questions
-  //     whose handwritten derivations are actually found on the whiteboard.
+  // - Blank / unanswered questions: 0 XP!
+  // - Offline typed long-process / fill / choice answers: accurately graded via smartLocalAnswerMatch!
   if (prog) {
     if (!prog.concepts || typeof prog.concepts !== 'object') prog.concepts = {};
     exam.conceptKeys = {};
@@ -703,7 +996,7 @@ async function submitPracticeExam() {
       const rawAns = String(exam.answers?.[q.qnum] || '').trim();
       const answered = isObj
         ? Boolean(objResults[q.qnum]?.picked)
-        : (isFill ? rawAns.length >= 1 : rawAns.length >= 4);
+        : (isFill ? rawAns.length >= 1 : rawAns.length >= 3);
       if (!answered) continue;
 
       const topics = resolvePracticeQuestionTopics(q);
@@ -712,7 +1005,7 @@ async function submitPracticeExam() {
       exam.conceptKeys[q.qnum] = cKey;
       const isOk = isObj
         ? Boolean(objResults[q.qnum]?.ok)
-        : (isFill ? isPracticeFillCorrect(rawAns, q.answer) : false);
+        : Boolean(exam.localEval?.[q.qnum]?.ok);
       const typedWork = !isObj && rawAns.length >= 8;
       const localUsed = (!isObj && rawAns.length >= 2 && typeof solutionTopics === 'function')
         ? solutionTopics(rawAns, topics)
@@ -739,13 +1032,13 @@ async function submitPracticeExam() {
     summarizePracticeExamXp(sid, exam);
   }
 
-  if (typeof playSfx === 'function') playSfx(exam.score.pct >= 70 ? 'ok' : 'mid');
+  if (typeof playSfx === 'function') playSfx(exam.score.pct >= 60 ? 'ok' : 'mid');
   saveState();
   renderCurrentSubject();
   const sc = document.querySelector('.stage-scroll');
   if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' });
 
-  // When AI is bound: automatically analyze whiteboard ink + typed steps for knowledge-point XP & completeUsed + subjective grading!
+  // When AI is bound: also run background deep review on typed steps or whiteboard ink
   if (hasAi) {
     const subjItems = (exam.questions || [])
       .filter(q => q.qtype === 'fill' || q.qtype === 'calc')
@@ -756,6 +1049,180 @@ async function submitPracticeExam() {
       renderCurrentSubject();
       gradeAndAnalyzePracticeExamAi(sid, exam, subjItems, inkLines);
     }
+  }
+}
+
+async function gradePracticeExamHandwritingAi(sid, exam, inkLines) {
+  peAiGradeBusy = true;
+  const hwBtns = [...document.querySelectorAll('.pe-paper .rs-hw-grade-btn')];
+  hwBtns.forEach(b => { b.disabled = true; b.dataset.oldTxt = b.textContent; b.textContent = '⏳ AI 正在识别草稿纸并逐题判分…'; });
+  if (typeof showKeyToast === 'function') showKeyToast('✨ 正在调用 AI 视觉识别草稿纸手写题号、解题过程与结论…', '');
+
+  try {
+    const hasBoardInk = Array.isArray(inkLines) && inkLines.some(s => !s.erase);
+    let imgData = null;
+    if (hasBoardInk && typeof inkImage === 'function') {
+      try { imgData = inkImage(inkLines); } catch {}
+    }
+    const questionsPayload = (exam.questions || []).map(q => ({
+      qnum: q.qnum,
+      qtype: q.qtype,
+      topic: q.topic,
+      topics: resolvePracticeQuestionTopics(q),
+      stem: q.stem,
+      options: (q.options || []).map(o => `${o.letter}) ${o.text}`),
+      standard_answer: q.answer,
+      key_points: q.keyPoints || [],
+      paper_selected_or_typed: String(exam.answers?.[q.qnum] || '').trim(),
+    }));
+
+    const prompt = [
+      `你是《${exam.subjectName}》资深阅卷与视觉识图专家。用户左侧看卷、右侧在无界草稿纸上手写作答（也可能在左侧点选或输入了部分答案）。请你结合题干、标准答案与草稿纸手写图片，严格逐题判分：`,
+      '1) 【支持带题号 + 忘记写题号智能语义匹配】：',
+      '   - 若草稿纸写了题号（如 1. / 第2题 / (4) / Q6），按题号直接归属；',
+      '   - 若用户忘记写题号，请根据手写区块中的公式结构、积分/微分/矩阵符号、中间算式和最终数值，与 questions 列表中各题题干精准语义匹配，并将 matchedBy 标为 "semantic"！',
+      '2) 【严格漏题判错 · 零幻觉红线】：',
+      '   - 若某道题在草稿纸上既没有题号也没有任何对应的推导/答案，且 paper_selected_or_typed 也为空，必须严格返回 answered: false, correct: false, score: 0, used: [], completeUsed: []，绝对不能瞎猜用户做了！',
+      '3) 【严谨判对错与兼容红笔自改】：',
+      '   - 若 paper_selected_or_typed 已有作答，以 paper_selected_or_typed 优先，同时结合草稿纸过程评判知识点；',
+      '   - 填空/解答题：只要过程合理且最终结论与 standard_answer 数学等价（哪怕写法/化简形式不同，或写了较长推导过程），就判 correct: true 并给满分或高分；',
+      '   - 若用户已用红笔在自己原答案上画斜线/红叉表示做错（哪怕旁边红笔订正了正解），必须判 correct: false。',
+      '4) 【知识点与高阶运用评审】：',
+      '   - 仅对 answered: true 的题目列出实际用过的知识点 used（算错也保留实际用过的方法），以及写出完整公式/核心推导的 completeUsed（优先用候选 topics 名称）。',
+      '严格返回 JSON（不要 markdown 代码块），results 数组必须覆盖卷面每一道题：',
+      '{"inkTranscript":"按题号归纳的草稿纸手写要点","results":[{"qnum":1,"answered":true,"matchedBy":"number|semantic|paper|none","recognizedAnswer":"识别到的选项字母或最终答案","correct":true,"score":10,"max":10,"used":["知识点"],"completeUsed":["完整运用知识点"],"comment":"40字以内精炼点评"}]}'
+    ].join('\n');
+
+    const res = await personalModel(prompt, {
+      subject: exam.subjectName,
+      questions: questionsPayload,
+    }, activeModel, null, imgData, { thinking: 'high' });
+
+    if (!res || !Array.isArray(res.results)) {
+      throw new Error('AI 未返回逐题判分结果，请重试');
+    }
+
+    const prog = state.quizProg?.[sid];
+    const today = typeof getTodayDateStr === 'function' ? getTodayDateStr() : new Date().toISOString().slice(0, 10);
+    exam.submitted = true;
+    exam.started = true;
+    exam.gradeMode = 'handwriting';
+    exam.updatedAt = Date.now();
+    exam.handwritingResults = {};
+    exam.aiFeedback = [];
+    if (prog && (!prog.concepts || typeof prog.concepts !== 'object')) prog.concepts = {};
+    exam.conceptKeys = {};
+
+    let totalRight = 0, totalCount = 0, objRight = 0, objTotal = 0, answeredCount = 0, semanticCount = 0;
+
+    for (const q of (exam.questions || [])) {
+      totalCount++;
+      const isObj = q.qtype === 'single' || q.qtype === 'multi';
+      if (isObj) objTotal++;
+      const r = res.results.find(x => Number(x.qnum) === q.qnum) || {};
+      const paperAns = String(exam.answers?.[q.qnum] || '').trim();
+      const recAns = String(r.recognizedAnswer || '').trim();
+      const answered = Boolean(paperAns) || Boolean(r.answered);
+      if (answered) answeredCount++;
+      const matchedBy = paperAns ? 'paper' : (r.matchedBy === 'semantic' ? 'semantic' : (answered ? 'number' : 'none'));
+      if (matchedBy === 'semantic') semanticCount++;
+
+      let isOk = false;
+      if (isObj) {
+        // Left-side clicked option takes precedence; otherwise fill recognized letter from whiteboard
+        let picked = paperAns.toUpperCase().replace(/[^A-F]/g, '').split('').sort().join('');
+        if (!picked && answered && recAns) {
+          picked = recAns.toUpperCase().replace(/[^A-F]/g, '').split('').sort().join('');
+          if (picked) exam.answers[q.qnum] = picked;
+        }
+        const std = String(q.answer || '').toUpperCase().replace(/[^A-F]/g, '').split('').sort().join('');
+        if (picked && std) {
+          // Respect red-pen self-correction override if AI explicitly flagged wrong despite correction
+          isOk = (r.correct === false && !paperAns) ? false : (picked === std);
+        } else {
+          isOk = Boolean(answered && r.correct === true);
+        }
+        if (isOk) { objRight++; totalRight++; }
+      } else {
+        isOk = Boolean(answered && r.correct === true);
+        if (isOk) totalRight++;
+      }
+
+      const maxPts = Number(r.max) || (q.qtype === 'calc' ? 10 : 5);
+      const pts = answered ? (typeof r.score === 'number' ? r.score : (isOk ? maxPts : 0)) : 0;
+      const comment = String(r.comment || (answered ? '' : '草稿纸与卷面均未检测到本题作答')).trim();
+
+      exam.handwritingResults[q.qnum] = {
+        answered,
+        matchedBy,
+        recognizedAnswer: recAns || paperAns,
+        correct: isOk,
+        score: pts,
+        max: maxPts,
+        comment,
+      };
+      if (!isObj) {
+        exam.aiFeedback.push({ qnum: q.qnum, score: pts, max: maxPts, correct: isOk, comment });
+      }
+
+      // Strictly credit XP ONLY when answered === true! Skipped questions get 0 XP!
+      if (prog && answered) {
+        const topics = resolvePracticeQuestionTopics(q);
+        const aiUsed = typeof topicNames === 'function' ? topicNames(r.used || []) : (r.used || []);
+        const aiComp = (typeof topicNames === 'function' ? topicNames(r.completeUsed || []) : (r.completeUsed || []))
+          .filter(t => aiUsed.includes(t));
+        const cKey = `${today}/pe_${exam.id}_q${q.qnum}`;
+        exam.conceptKeys[q.qnum] = cKey;
+        prog.concepts[cKey] = {
+          date: today,
+          uid: `pe_${exam.id}_q${q.qnum}`,
+          practiceExam: true,
+          examTitle: exam.title || '',
+          qnum: q.qnum,
+          topics: topics.length ? topics : aiUsed,
+          used: aiUsed,
+          typedUsed: paperAns ? aiUsed : [],
+          inkUsed: hasBoardInk ? aiUsed : [],
+          completeUsed: aiComp,
+          correct: isOk,
+          directCorrect: isOk && aiUsed.length === 0,
+          offlineMode: false,
+          offlineWork: false,
+          updatedAt: Date.now(),
+        };
+      }
+    }
+
+    exam.score = {
+      right: totalRight,
+      total: totalCount,
+      objRight,
+      objTotal,
+      answeredCount,
+      semanticCount,
+      pct: totalCount ? Math.round(totalRight * 100 / totalCount) : 0,
+    };
+    exam.xpSummary = {
+      ...(summarizePracticeExamXp(sid, exam)),
+      aiVerified: true,
+      aiPending: false,
+      inkTranscript: String(res.inkTranscript || '').trim(),
+    };
+    saveState();
+    if (typeof playSfx === 'function') playSfx(exam.score.pct >= 60 ? 'ok' : 'mid');
+    if (typeof showKeyToast === 'function') {
+      const xpTxt = exam.xpSummary.totalXp > 0 ? ` · +${exam.xpSummary.totalXp} 经验` : '';
+      const semTxt = semanticCount ? `（含 ${semanticCount} 题无题号语义匹配）` : '';
+      showKeyToast(`✅ 草稿纸手写判分完成：答对 ${totalRight}/${totalCount} 题${semTxt}${xpTxt}`, 'ok');
+    }
+    renderCurrentSubject();
+    const sc = document.querySelector('.stage-scroll');
+    if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (e) {
+    if (typeof showKeyToast === 'function') showKeyToast('手写答案判分失败：' + (e?.message || '请稍后重试'), 'no');
+  } finally {
+    peAiGradeBusy = false;
+    hwBtns.forEach(b => { b.disabled = false; if (b.dataset.oldTxt) b.textContent = b.dataset.oldTxt; });
   }
 }
 
@@ -962,10 +1429,10 @@ function renderPracticeExamHtml(sid, data, prog) {
 
   const scoreHtml = sub ? `
     <div class="cet-score-banner">
-      <div class="cet-score-big">客观题 ${exam.score.right} / ${exam.score.total}（${exam.score.pct}%）</div>
+      <div class="cet-score-big">${exam.gradeMode === 'handwriting' ? '全卷手写判分' : '全卷答对'} ${exam.score.right} / ${exam.score.total}（${exam.score.pct}%）${typeof exam.score.objTotal === 'number' ? `<span style="font-size:13px;font-weight:700;color:var(--muted);margin-left:8px">客观题 ${exam.score.objRight}/${exam.score.objTotal}</span>` : ''}</div>
       ${xpBannerHtml}
       <div style="font-size:12.5px;color:var(--muted);margin:6px 0 10px">
-        ${isShowcase ? '体验卷成绩不会改动你的错题本；' : ''}下方已展开全部标准答案与分步解析，填空/解答题可对照踩分要点自评！
+        ${isShowcase ? '体验卷成绩不会改动你的错题本；' : ''}下方已展开全部标准答案与分步解析，填空/解答题可对照踩分要点核对！
       </div>
       ${isShowcase
         ? `<button class="primary-btn" onclick="${hasAi ? "generateAiPracticeExam({mode:'weak'})" : 'openAISetup()'}">${hasAi ? '✨ AI 现出一套专属练习卷' : '🔑 绑定 AI 解锁原创练习卷及自动批改'}</button>
@@ -979,9 +1446,19 @@ function renderPracticeExamHtml(sid, data, prog) {
     const isObj = q.qtype === 'single' || q.qtype === 'multi';
     const typeLabel = q.qtype === 'multi' ? '多选题' : (q.qtype === 'single' ? '选择题' : (q.qtype === 'fill' ? '填空题' : '解答 / 分析题'));
     const aiFb = Array.isArray(exam.aiFeedback) ? exam.aiFeedback.find(x => Number(x.qnum) === q.qnum) : null;
+    const hwRes = exam.handwritingResults?.[q.qnum] || null;
+    const locRes = exam.localEval?.[q.qnum] || null;
 
     let verdictHtml = '';
-    if (sub && isObj) {
+    if (sub && hwRes) {
+      if (!hwRes.answered) {
+        verdictHtml = `<span class="cet-q-verdict bad">✕ 未作答（0 经验）</span>`;
+      } else if (hwRes.correct) {
+        verdictHtml = `<span class="cet-q-verdict ok">✓ 答对${!isObj ? `（${esc(hwRes.score)}/${esc(hwRes.max)}）` : ''}</span>`;
+      } else {
+        verdictHtml = `<span class="cet-q-verdict bad">✕ 答错${!isObj ? `（${esc(hwRes.score)}/${esc(hwRes.max)}）` : (hwRes.recognizedAnswer ? `（识别 ${esc(hwRes.recognizedAnswer)}，正解 ${esc(q.answer)}）` : '')}</span>`;
+      }
+    } else if (sub && isObj) {
       const normP = picked.toUpperCase().split('').sort().join('');
       const normA = String(q.answer || '').toUpperCase().split('').sort().join('');
       const ok = normP && normP === normA;
@@ -989,7 +1466,17 @@ function renderPracticeExamHtml(sid, data, prog) {
         ? '<span class="cet-q-verdict ok">✓ 答对</span>'
         : (normP ? `<span class="cet-q-verdict bad">✕ 答错（你选 ${esc(normP)}，正解 ${esc(normA)}）</span>` : `<span class="cet-q-verdict bad">✕ 未作答（正解 ${esc(normA)}）</span>`);
     } else if (sub && aiFb) {
-      verdictHtml = `<span class="cet-q-verdict ok">AI 评分 ${esc(aiFb.score)}/${esc(aiFb.max || 10)}</span>`;
+      verdictHtml = `<span class="cet-q-verdict ${aiFb.correct ? 'ok' : 'bad'}">${aiFb.correct ? '✓' : '✕'} AI 评分 ${esc(aiFb.score)}/${esc(aiFb.max || 10)}</span>`;
+    } else if (sub && locRes) {
+      if (!locRes.answered) {
+        verdictHtml = `<span class="cet-q-verdict bad">✕ 未作答（0 经验）</span>`;
+      } else if (locRes.ok) {
+        verdictHtml = `<span class="cet-q-verdict ok">✓ ${esc(locRes.detail || '答案正确')}</span>`;
+      } else if (locRes.mode === 'humanities_self') {
+        verdictHtml = `<span class="cet-q-verdict" style="background:rgba(245,158,11,0.14);color:#B45309">📋 请对照踩分点自评</span>`;
+      } else {
+        verdictHtml = `<span class="cet-q-verdict bad">✕ 答案未匹配（请对照解析）</span>`;
+      }
     }
 
     let bodyHtml = '';
@@ -1009,20 +1496,29 @@ function renderPracticeExamHtml(sid, data, prog) {
         }).join('')}
       </div>`;
     } else {
-      bodyHtml = `<textarea class="cet-trans-input" rows="${q.qtype === 'calc' ? 4 : 2}" placeholder="${q.qtype === 'fill' ? '在此输入填空答案，或点击右上角「✎ 草稿白板」演算…' : '在此写下关键推导步骤/答案，或直接打开右侧无界彩色白板手写演算…'}" ${sub ? 'readonly' : ''} oninput="setPracticeExamText(${q.qnum}, this.value)">${esc(picked)}</textarea>`;
+      bodyHtml = `<textarea class="cet-trans-input" rows="${q.qtype === 'calc' ? 4 : 2}" placeholder="${q.qtype === 'fill' ? '在此输入填空答案，或点击右上角放大按钮在无界草稿纸手写演算…' : '在此写下推导过程/结论（本地支持提取长过程最终结论智能等价判分），或直接点右上角放大按钮在草稿纸手写…'}" ${sub ? 'readonly' : ''} oninput="setPracticeExamText(${q.qnum}, this.value)">${esc(picked)}</textarea>`;
     }
 
+    const hwRecHtml = (sub && hwRes && hwRes.answered && hwRes.matchedBy !== 'paper') ? `
+      <div class="pe-hw-rec-box">
+        <span class="pe-hw-tag ${hwRes.matchedBy === 'semantic' ? 'semantic' : ''}">${hwRes.matchedBy === 'semantic' ? '🧠 无题号语义匹配' : '✍️ 草稿纸题号识别'}</span>
+        ${hwRes.recognizedAnswer ? `<span><b>识别作答：</b>${esc(hwRes.recognizedAnswer)}</span>` : ''}
+        ${hwRes.comment ? `<span style="color:var(--muted)">· ${esc(hwRes.comment)}</span>` : ''}
+      </div>` : '';
+
+    const fmtPeText = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
     const solHtml = sub ? `
+      ${hwRecHtml}
       <div class="cet-trans-ref">
-        <div><b>标准答案：</b>${esc(q.answer)}</div>
-        ${q.explanation ? `<div style="margin-top:5px;white-space:pre-line"><b>详解：</b>${esc(q.explanation)}</div>` : ''}
+        <div><b>标准答案：</b>${fmtPeText(q.answer)}</div>
+        ${q.explanation ? `<div style="margin-top:5px;white-space:pre-line"><b>详解：</b>${fmtPeText(q.explanation)}</div>` : ''}
         ${q.keyPoints?.length ? `<div class="cet-trans-kp"><b>踩分要点：</b>${q.keyPoints.map(k => `<span>${esc(k)}</span>`).join('')}</div>` : ''}
-        ${aiFb?.comment ? `<div class="cet-trans-ai"><b>✨ AI 阅卷点评：</b>${esc(aiFb.comment)}</div>` : ''}
+        ${aiFb?.comment && !(hwRes && hwRes.matchedBy !== 'paper') ? `<div class="cet-trans-ai"><b>✨ AI 阅卷点评：</b>${esc(aiFb.comment)}</div>` : ''}
       </div>` : '';
 
     const qXp = sub ? xpSum?.perQ?.[q.qnum] : null;
     return `
-      <div class="pe-q-card">
+      <div class="pe-q-card" data-pe-qnum="${esc(q.qnum)}">
         <div class="pe-q-meta">
           <span class="pe-q-num">第 ${q.qnum} 题</span>
           <span class="pe-q-type ${q.qtype}">${typeLabel}</span>
@@ -1030,7 +1526,7 @@ function renderPracticeExamHtml(sid, data, prog) {
           ${verdictHtml}
           ${qXp && qXp.xp > 0 ? `<span class="pe-q-xp">${esc(qXp.label)}</span>` : ''}
         </div>
-        <div class="pe-q-stem">${esc(q.stem)}</div>
+        <div class="pe-q-stem">${fmtPeText(q.stem)}</div>
         ${bodyHtml}
         ${solHtml}
       </div>`;
@@ -1038,7 +1534,7 @@ function renderPracticeExamHtml(sid, data, prog) {
 
   return `
     <div class="cet-paper pe-paper">
-      <button type="button" class="rs-expand-btn pe-expand-btn" onclick="togglePracticeExamFullscreen()" title="展开全屏做卷与无界草稿白板（收起左右侧栏）" aria-label="展开全屏练习卷">
+      <button type="button" class="rs-expand-btn pe-expand-btn" onclick="togglePracticeExamFullscreen()" title="展开全屏做卷并默认打开无界草稿纸（收起左右侧栏）" aria-label="展开全屏练习卷与草稿纸">
         <svg class="pe-ico-expand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 3 21 3 21 9"></polyline>
           <polyline points="9 21 3 21 3 15"></polyline>
@@ -1066,7 +1562,7 @@ function renderPracticeExamHtml(sid, data, prog) {
               : `<button type="button" class="pill-btn" style="padding:3px 11px;font-size:11.5px;color:var(--primary);border-color:rgba(37,99,235,.32)" onclick="openAISetup()">🔑 绑定 AI 解锁原创定制试卷及自动批改</button>`)
             : `<span class="badge" style="background:rgba(16,185,129,0.14);color:#047857">✨ AI 原创变式卷</span>
                ${hasAi ? `<button type="button" class="pill-btn" style="padding:2px 9px;font-size:11px" ${aiPracticeGenerating ? 'disabled' : ''} onclick="generateAiPracticeExam({mode:'weak'})">${aiPracticeGenerating ? '⏳ 出卷中…' : '✨ 换一套新卷'}</button>` : ''}`}
-          <button type="button" class="pill-btn ink-launch" style="padding:3px 11px;font-size:11.5px" onclick="togglePracticeExamFullscreen()">✎ 无界草稿白板</button>
+          <button type="button" class="pill-btn ink-launch" style="padding:3px 11px;font-size:11.5px" onclick="openPracticeExamWhiteboard()">✎ 无界草稿白板</button>
           <button type="button" class="pill-btn" style="padding:3px 10px;font-size:11.5px" onclick="exitPracticeExamFullscreen();if(typeof closeHandwriting==='function')closeHandwriting(false);activePracticeExam=null;renderCurrentSubject()">返回入口</button>
         </div>
       </div>
@@ -1075,11 +1571,21 @@ function renderPracticeExamHtml(sid, data, prog) {
       <div class="pe-q-list">${qHtml}</div>
 
       ${!sub ? `
-        <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
-          <button type="button" class="primary-btn" style="flex:1 1 220px;padding:12px;margin:0;font-size:15px" onclick="submitPracticeExam()">✅ 交卷判分并查看全卷解析</button>
+        <div class="rs-submit-bar">
+          <button type="button" class="primary-btn rs-submit-btn" onclick="submitPracticeExam('typed')">✅ 填入答案判分</button>
+          ${hasAi
+            ? `<button type="button" class="primary-btn rs-submit-btn rs-hw-grade-btn" onclick="submitPracticeExam('handwriting')">✍️ 手写答案判分</button>`
+            : `<div class="rs-hw-tip-wrap">
+                 <button type="button" class="rs-submit-btn rs-hw-grade-btn locked" aria-describedby="peHwTipPop" onclick="event.stopPropagation();this.parentElement.classList.toggle('tip-open')">✍️ 手写答案判分</button>
+                 <div class="rs-hw-tip-pop" id="peHwTipPop" role="tooltip">
+                   <div class="rs-hw-tip-txt">🔑 接入个人 AI API 后，可直接识别右侧无界草稿纸的手写题号与推导过程，支持忘写题号语义匹配、漏题判错并精准加经验！</div>
+                   <button type="button" class="rs-hw-tip-link" onclick="event.stopPropagation();this.closest('.rs-hw-tip-wrap')?.classList.remove('tip-open');openAISetup()">去接入 AI →</button>
+                 </div>
+               </div>`}
+          <button type="button" class="pill-btn rs-submit-sub-btn" onclick="openPracticeExamManualAnswer()">📋 手动对全卷答案</button>
           ${isShowcase
-            ? `<button type="button" class="pill-btn" onclick="openShowcasePracticeExam(true)">↺ 重置体验卷</button>`
-            : (hasAi ? `<button type="button" class="pill-btn" onclick="generateAiPracticeExam({mode:'mock'})">📝 换综合模考卷</button>` : '')}
+            ? `<button type="button" class="pill-btn rs-submit-sub-btn rs-reset-btn" onclick="openShowcasePracticeExam(true)">↺ 重置体验卷</button>`
+            : (hasAi ? `<button type="button" class="pill-btn rs-submit-sub-btn rs-reset-btn" onclick="generateAiPracticeExam({mode:'mock'})">📝 换综合模考卷</button>` : '')}
         </div>` : `
         <div style="text-align:center;margin-top:14px">
           ${isShowcase

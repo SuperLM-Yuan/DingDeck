@@ -125,5 +125,97 @@
       "desc": "未来官方新上线的词库将自动出现在下载中心，每套官方词库均预配独立高关联背景图与真题例句，支持一键下载与离线刷词。",
       "status": "coming_soon"
     }
+  ],
+  "dictPacks": [
+    {
+      "id": "offline_dict_en",
+      "lang": "en",
+      "name": "全量英汉离线词典（ECDICT 精选）",
+      "ico": "英",
+      "color": "#1F4E79",
+      "wordCount": 58226,
+      "sizeLabel": "4.55 MB · 58,226词 + 词形还原",
+      "badge": "内置默认 · MIT 开源",
+      "builtin": true,
+      "desc": "随软件内置的轻量全量英汉离线词典（基于 MIT 协议 ECDICT），覆盖四六级/考研/雅思/托福/学术生僻词与完整词形变化。完全断网也能秒查任意单词；不需要时可在此移除以释放内存，随时可一键恢复。"
+    },
+    {
+      "id": "offline_dict_ja",
+      "lang": "ja",
+      "name": "日汉离线词典扩展包（N5–N1）",
+      "ico": "日",
+      "color": "#E11D48",
+      "wordCount": 32000,
+      "sizeLabel": "约 3.2 MB · 手动按需下载",
+      "badge": "多语种离线包",
+      "builtin": false,
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/dicts/offline_dict_ja.json",
+      "desc": "日语学习者按需下载（不占主安装包体积），支持假名注音、JLPT 分级与离线点词查义；也可导入自定义 JSON 离线词典包。"
+    },
+    {
+      "id": "offline_dict_fr",
+      "lang": "fr",
+      "name": "法汉离线词典扩展包",
+      "ico": "法",
+      "color": "#2563EB",
+      "wordCount": 26000,
+      "sizeLabel": "约 2.8 MB · 手动按需下载",
+      "badge": "多语种离线包",
+      "builtin": false,
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/dicts/offline_dict_fr.json",
+      "desc": "法语二外/考研法语按需下载，不占主安装包体积，下载后离线点词即查。"
+    },
+    {
+      "id": "offline_dict_de",
+      "lang": "de",
+      "name": "德汉离线词典扩展包",
+      "ico": "德",
+      "color": "#D97706",
+      "wordCount": 26000,
+      "sizeLabel": "约 2.9 MB · 手动按需下载",
+      "badge": "多语种离线包",
+      "builtin": false,
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/dicts/offline_dict_de.json",
+      "desc": "德语二外/工科文献按需下载，不占主安装包体积，支持离线点词即查。"
+    },
+    {
+      "id": "offline_dict_ko",
+      "lang": "ko",
+      "name": "韩汉离线词典扩展包",
+      "ico": "韩",
+      "color": "#0EA5E9",
+      "wordCount": 24000,
+      "sizeLabel": "约 2.5 MB · 手动按需下载",
+      "badge": "多语种离线包",
+      "builtin": false,
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/dicts/offline_dict_ko.json",
+      "desc": "韩语学习者按需手动下载，不占主安装包体积。"
+    },
+    {
+      "id": "offline_dict_es",
+      "lang": "es",
+      "name": "西汉离线词典扩展包",
+      "ico": "西",
+      "color": "#EA580C",
+      "wordCount": 25000,
+      "sizeLabel": "约 2.6 MB · 手动按需下载",
+      "badge": "多语种离线包",
+      "builtin": false,
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/dicts/offline_dict_es.json",
+      "desc": "西班牙语学习者按需手动下载，不占主安装包体积。"
+    },
+    {
+      "id": "offline_dict_ru",
+      "lang": "ru",
+      "name": "俄汉离线词典扩展包",
+      "ico": "俄",
+      "color": "#7C3AED",
+      "wordCount": 24000,
+      "sizeLabel": "约 2.7 MB · 手动按需下载",
+      "badge": "多语种离线包",
+      "builtin": false,
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/dicts/offline_dict_ru.json",
+      "desc": "考研俄语/二外按需手动下载，不占主安装包体积。"
+    }
   ]
 }

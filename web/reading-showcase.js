@@ -69,7 +69,7 @@
           qnum: 46 + pi,
           order: 100 + pi * 10 + si,
         });
-        return { lead: '', sent: seg.en, word: seg.pivot || '', qnum: 46 + pi };
+        return { lead: '', sent: seg.en, cn: seg.cn || '', word: seg.pivot || '', qnum: 46 + pi };
       })
     );
 
@@ -78,7 +78,7 @@
       const item = mkItem(q.word, q.pos, q.mean, q.ph || '', q.colloc || '');
       const options = q.options.map((txt, oi) => {
         const lt = 'ABCD'[oi];
-        return { letter: lt, text: txt, ok: lt === q.ans, uid: item.uid };
+        return { letter: lt, text: txt, cn: (q.optionsCn && q.optionsCn[oi]) || '', ok: lt === q.ans, uid: item.uid };
       });
       return {
         qnum,
@@ -86,6 +86,7 @@
         item,
         tier: idx < 2 ? 'no' : (idx < 4 ? 'mid' : 'ok'),
         stem: `${qnum}. ${q.stem}`,
+        stemCn: q.stemCn || '',
         options,
         ansLetter: q.ans,
         sent: q.sent,
@@ -134,7 +135,7 @@
       secCParagraphs,
       secCQuestions,
       secDTrans,
-      secEWriting: null,
+      secEWriting: def.secEWriting ? { ...def.secEWriting } : null,
       sentenceMap,
       extra: [],
       stats: { no: 5, mid: 5, ok: 3, fresh: 0 },
@@ -243,11 +244,18 @@
       {
         paraNum: 1, word: 'paradox', pos: 'n.', ph: '/ˈpærədɒks/', mean: '悖论；自相矛盾的情况',
         stem: 'What paradox regarding glass skyscrapers is highlighted in Paragraph 1?',
+        stemCn: '第一段强调了关于玻璃摩天大楼的什么悖论？',
         options: [
           'They symbolize urban advancement yet worsen outdoor street heat.',
           'They require minimal glass frontage yet cost far more to construct.',
           'They rely entirely on natural breezes yet block urban sunlight.',
           'They improve indoor comfort while lowering energy consumption.',
+        ],
+        optionsCn: [
+          '它们象征着城市进步，却加剧了户外街道的高温。',
+          '它们只需要极少的玻璃立面，造价却高得多。',
+          '它们完全依赖自然微风，却挡住了城市阳光。',
+          '它们提升了室内舒适度，同时降低了能源消耗。',
         ],
         ans: 'A',
         sent: 'the very facades designed to project modernity often trap heat and amplify street-level temperatures.',
@@ -256,11 +264,18 @@
       {
         paraNum: 2, word: 'vernacular', pos: 'adj.', ph: '/vəˈnækjələ(r)/', mean: '本土的；传统乡土建筑的',
         stem: 'The word "vernacular" in Paragraph 2 most likely refers to architectural features that are ____.',
+        stemCn: '第二段中的“vernacular”一词最有可能指 ____ 的建筑特征。',
         options: [
           'imported from high-tech commercial hubs',
           'rooted in traditional local building practices',
           'dependent on automated cooling equipment',
           'restricted to uninhabited coastal zones',
+        ],
+        optionsCn: [
+          '从高科技商业中心引进的',
+          '植根于当地传统营造实践的',
+          '依赖自动化制冷设备的',
+          '仅限于无人居住的沿海地带的',
         ],
         ans: 'B',
         sent: 'Modern designers who dismissed these vernacular features as outdated are now rediscovering their remarkable efficiency.',
@@ -269,11 +284,18 @@
       {
         paraNum: 2, word: 'passive', pos: 'adj.', ph: '/ˈpæsɪv/', mean: '被动式的；非机械能耗的',
         stem: 'How did historical cities in the Mediterranean and East Asia cope with hot summers?',
+        stemCn: '地中海与东亚的历史名城是如何应对炎热夏季的？',
         options: [
           'By expanding wide glass avenues to reflect sunlight',
           'By combining shaded geometry with natural airflow',
           'By relocating residential quarters underground',
           'By installing early forms of mechanical ventilation',
+        ],
+        optionsCn: [
+          '通过拓宽玻璃大道来反射阳光',
+          '通过将遮阴空间布局与自然气流相结合',
+          '通过将居住区迁至地下',
+          '通过安装早期的机械通风设施',
         ],
         ans: 'B',
         sent: 'Narrow shaded alleys, recessed courtyards, and overhanging eaves worked together to block direct solar radiation while channeling evening breezes.',
@@ -282,11 +304,18 @@
       {
         paraNum: 3, word: 'linger', pos: 'v.', ph: '/ˈlɪŋɡə(r)/', mean: '流连；停留',
         stem: 'What do the retail studies from Singapore and Barcelona demonstrate?',
+        stemCn: '新加坡和巴塞罗那的零售研究表明了什么？',
         options: [
           'Tree canopies inevitably harm storefront visibility and revenue.',
           'Shaded public streets encourage longer visits and livelier commerce.',
           'Shoppers strongly prefer air-conditioned glass malls over streets.',
           'Commercial turnover depends solely on reducing pedestrian density.',
+        ],
+        optionsCn: [
+          '树冠不可避免地会损害店面可见度与营收。',
+          '遮阴的公共街道会鼓励更长的停留和更有活力的商业。',
+          '比起街道，购物者更偏爱有空调的玻璃商场。',
+          '商业营业额仅取决于降低行人密度。',
         ],
         ans: 'B',
         sent: 'pedestrians linger nearly forty percent longer on tree-lined streets, boosting neighborhood vitality.',
@@ -295,11 +324,18 @@
       {
         paraNum: 3, word: 'generous', pos: 'adj.', ph: '/ˈdʒenərəs/', mean: '慷慨的；宽裕的',
         stem: 'Which statement best captures the author’s conclusion about future cities?',
+        stemCn: '哪一项陈述最准确地概括了作者关于未来城市的结论？',
         options: [
           'Urban progress should prioritize sealed climate-controlled towers.',
           'Historical urban layouts cannot adapt to modern climate change.',
           'Human-centered outdoor shade defines genuine urban modernity.',
           'Glass architecture should be legally banned in metropolitan centers.',
+        ],
+        optionsCn: [
+          '城市进步应当优先建造封闭的恒温高塔。',
+          '历史城市布局无法适应现代气候变化。',
+          '以人为本的户外遮阴才定义真正的城市现代性。',
+          '大都市中心应当通过立法禁止玻璃建筑。',
         ],
         ans: 'C',
         sent: 'Ultimately, a truly futuristic city is not one sealed behind climate-controlled glass, but one generous enough to offer shade in the open air.',
@@ -332,6 +368,14 @@
         keyPoints: ['the very facades = 正是那些外立面', 'project modernity = 彰显现代感', 'amplify = 放大/加剧', 'forcing... 现在分词表结果'],
       },
     ],
+    secEWriting: {
+      title: 'Urban Modernity & Human-Centered Shade（考研英一实战作文）',
+      prompt: 'Write an essay of 150–180 words discussing why modern cities should value human-centered outdoor shade and passive vernacular wisdom instead of pursuing glass skyscrapers alone.',
+      promptCn: '请写一篇 150–180 词的英文短文，论述现代城市为何应当重视以人为本的户外遮阴与传统被动式建筑智慧，而不应一味追求玻璃摩天大楼。',
+      targetWords: ['paradox', 'vernacular', 'passive', 'linger', 'generous'],
+      outline: ['引出玻璃摩天大楼与街道热岛的悖论', '论证遮阴绿荫与被动通风对商业活力与宜居性的价值', '总结真正面向未来的城市温度'],
+      sample: 'In modern metropolises, towering glass skyscrapers have long stood as emblems of progress, yet they confront urban planners with an ironic paradox: the very facades built to project modernity often intensify street-level heat.\n\nInstead of sealing residents behind energy-hungry air conditioning, forward-looking cities are rediscovering passive vernacular wisdom. Tree-lined sidewalks, recessed courtyards, and shaded plazas lower ambient temperatures naturally while inviting pedestrians to linger and engage with local shops. Such spaces prove that ecological restraint and vibrant urban commerce reinforce rather than oppose each other.\n\nUltimately, genuine modernity is measured not by the height of reflective glass towers, but by a city’s willingness to be generous enough to offer comfort and shade in the open air.',
+    },
   };
 
   /* ==================== 2. 考研英语二（职场趋势与理性消费） ==================== */
@@ -425,11 +469,18 @@
       {
         paraNum: 1, word: 'deliberate', pos: 'adj.', ph: '/dɪˈlɪbərət/', mean: '审慎的；深思熟虑的',
         stem: 'According to Paragraph 1, what characterizes "deliberate consumption"?',
+        stemCn: '根据第一段，“理性审慎消费”有什么特点？',
         options: [
           'Cutting all non-essential spending regardless of quality',
           'Making intentional purchases focused on durability and utility',
           'Preferring visible brand logos over functional design',
           'Avoiding online shopping in favor of department stores',
+        ],
+        optionsCn: [
+          '不顾质量地削减所有非必要支出',
+          '注重耐用性与实用性的有意识购买',
+          '比起功能设计更偏爱醒目的品牌标识',
+          '避开网购而转向传统百货商场',
         ],
         ans: 'B',
         sent: 'Economists call this trend deliberate consumption—spending with sharper intention rather than simply spending less.',
@@ -438,11 +489,18 @@
       {
         paraNum: 2, word: 'skeptical', pos: 'adj.', ph: '/ˈskeptɪkl/', mean: '持怀疑态度的；审慎质疑的',
         stem: 'Why are brands relying on flash discounts struggling in Paragraph 2?',
+        stemCn: '第二段中，为何依赖限时折扣的品牌举步维艰？',
         options: [
           'Shoppers carefully evaluate long-term value per use before buying.',
           'Regulations now prohibit seasonal promotional campaigns.',
           'Younger buyers have lost interest in electronics and apparel.',
           'Modular replacement parts are too expensive to manufacture.',
+        ],
+        optionsCn: [
+          '消费者在下单前会仔细评估长期的单次使用价值。',
+          '现行法规禁止了季节性促销活动。',
+          '年轻买家对电子产品和服饰失去了兴趣。',
+          '模块化替换配件的制造成本过于高昂。',
         ],
         ans: 'A',
         sent: 'Brands that once relied on flash discounts and seasonal hype now face skeptical shoppers who compare long-term cost per use.',
@@ -451,11 +509,18 @@
       {
         paraNum: 2, word: 'loyal', pos: 'adj.', ph: '/ˈlɔɪəl/', mean: '忠诚的；稳定的',
         stem: 'Which practice helps companies gain loyal repeat customers?',
+        stemCn: '哪种做法有助于企业赢得忠诚的回头客？',
         options: [
           'Launching frequent flash sales every weekend',
           'Offering repairable components and transparent product details',
           'Shortening warranty periods to encourage faster replacement',
           'Hiding material specifications behind luxury packaging',
+        ],
+        optionsCn: [
+          '每个周末频繁推出限时特卖',
+          '提供可维修的部件和透明的产品细节',
+          '缩短质保期以促使消费者更快换新',
+          '用奢华包装掩盖材质规格信息',
         ],
         ans: 'B',
         sent: 'companies offering modular parts, extended warranties, and honest ingredient labels have earned unusually loyal repeat customers.',
@@ -464,11 +529,18 @@
       {
         paraNum: 3, word: 'acquisition', pos: 'n.', ph: '/ˌækwɪˈzɪʃn/', mean: '获取；获得（客户）',
         stem: 'How does consumer trust actually benefit retailers’ finances in Paragraph 3?',
+        stemCn: '第三段中，消费者信任实际上如何惠及零售商的财务？',
         options: [
           'It eliminates the need for after-sales maintenance.',
           'It reduces marketing expenses to win new buyers and drives service revenue.',
           'It forces competitors to exit the market within five years.',
           'It guarantees higher sales volume for low-durability goods.',
+        ],
+        optionsCn: [
+          '它消除了售后服务与保养的必要。',
+          '它降低了获取新客户的营销开支，并带动服务营收。',
+          '它迫使竞争对手在五年内退出市场。',
+          '它保证了低耐用度商品的更高销量。',
         ],
         ans: 'B',
         sent: 'trust lowers customer acquisition costs and encourages buyers to invest in higher-margin services, maintenance, and upgrades.',
@@ -477,11 +549,18 @@
       {
         paraNum: 3, word: 'enduring', pos: 'adj.', ph: '/ɪnˈdjʊərɪŋ/', mean: '持久的；经久不衰的',
         stem: 'What is the main takeaway of the passage?',
+        stemCn: '这篇文章的核心启示是什么？',
         options: [
           'Luxury branding will soon replace utility in urban households.',
           'Long-lasting value and trust are becoming the core drivers of sustainable growth.',
           'Extended warranties inevitably reduce retail profitability.',
           'Consumer skepticism prevents mature economies from expanding.',
+        ],
+        optionsCn: [
+          '奢华品牌很快将在城市家庭中取代实用性。',
+          '经久耐用的价值与信任正成为可持续增长的核心驱动力。',
+          '延长质保不可避免地会降低零售利润率。',
+          '消费者的怀疑态度阻碍了成熟经济体的扩张。',
         ],
         ans: 'B',
         sent: 'In a maturing economy, enduring value is proving to be the most reliable growth engine of all.',
@@ -514,6 +593,14 @@
         keyPoints: ['flash discounts = 限时折扣', 'skeptical shoppers = 审慎/怀疑的消费者', 'cost per use = 单次使用成本', 'enduring trust = 持久信任'],
       },
     ],
+    secEWriting: {
+      title: 'Deliberate Consumption & Enduring Trust（考研英二实战作文）',
+      prompt: 'Write a short essay of 120–150 words explaining why more young consumers are turning toward deliberate consumption and how businesses can earn enduring trust.',
+      promptCn: '请写一篇 120–150 词的英文短文，阐述为何越来越多年轻消费者转向理性审慎消费，以及企业应如何赢得持久信任。',
+      targetWords: ['deliberate', 'skeptical', 'loyal', 'acquisition', 'enduring'],
+      outline: ['点明理性消费取代冲动抢购的新趋势', '分析透明品质、耐用设计与可维修性如何赢得回头客', '总结长期主义对商业增长的意义'],
+      sample: 'Across urban households, a quiet shift toward deliberate consumption is reshaping everyday shopping. Rather than chasing fleeting hype or flash discounts, skeptical young buyers now weigh durability and long-term cost per use before placing an order.\n\nFor businesses, this change rewards honesty over noisy marketing. Companies that invest in repairable parts, transparent material labels, and reliable after-sales service naturally lower customer acquisition costs while cultivating loyal repeat buyers. When quality speaks for itself, word of mouth outperforms any seasonal promotion.\n\nIn a maturing market, enduring value and genuine consumer trust remain the surest engines of sustainable growth.',
+    },
   };
 
   /* ==================== 3. 大学英语六级（气候生态与睡眠认知） ==================== */
@@ -607,11 +694,18 @@
       {
         paraNum: 1, word: 'intact', pos: 'adj.', ph: '/ɪnˈtækt/', mean: '完好无损的；未受影响的',
         stem: 'What common misconception among college students is mentioned in Paragraph 1?',
+        stemCn: '第一段提到了大学生群体中哪种常见误解？',
         options: [
           'Weekend catch-up sleep completely offsets weekday sleep loss.',
           'Coursework deadlines have no effect on bedtime schedules.',
           'Laboratory sleep studies exaggerate the need for rest.',
           'Five hours of sleep is optimal for exam preparation.',
+        ],
+        optionsCn: [
+          '周末补觉可以完全抵消工作日的睡眠不足。',
+          '作业截止日期不会影响就寝作息。',
+          '实验室睡眠研究夸大了休息的必要性。',
+          '每天睡五小时最适合备考冲刺。',
         ],
         ans: 'A',
         sent: 'They assume that sleeping five hours on weekdays and catching up on Sunday morning leaves their academic performance largely intact.',
@@ -620,11 +714,18 @@
       {
         paraNum: 2, word: 'consolidation', pos: 'n.', ph: '/kənˌsɒlɪˈdeɪʃn/', mean: '巩固；强化',
         stem: 'What crucial role does deep sleep play in learning according to Paragraph 2?',
+        stemCn: '根据第二段，深度睡眠在学习中扮演着什么关键角色？',
         options: [
           'It replaces the need for evening vocabulary practice.',
           'It stabilizes fragile short-term learning into lasting memory.',
           'It doubles the speed of reading unfamiliar textbooks.',
           'It eliminates exam anxiety before major tests.',
+        ],
+        optionsCn: [
+          '它可以取代晚间的词汇练习。',
+          '它将脆弱的短期学习转化为稳固的长期记忆。',
+          '它使阅读陌生教材的速度翻倍。',
+          '它能消除重大考试前的焦虑情绪。',
         ],
         ans: 'B',
         sent: 'During deep sleep, the brain actively replays newly learned vocabulary and mathematical concepts, transferring fragile short-term traces into stable long-term memory.',
@@ -633,11 +734,18 @@
       {
         paraNum: 2, word: 'overestimate', pos: 'v.', ph: '/ˌəʊvərˈestɪmeɪt/', mean: '高估；估计过高',
         stem: 'Why is chronic sleep deprivation especially deceptive for learners?',
+        stemCn: '为什么长期睡眠不足对学习者来说格外具有欺骗性？',
         options: [
           'They feel immediately exhausted and abandon their studies.',
           'They misjudge their own alertness while their reasoning silently drops.',
           'They remember math formulas accurately but forget daily errands.',
           'They sleep longer during weekdays than on weekends.',
+        ],
+        optionsCn: [
+          '他们会立刻感到精疲力竭并放弃学习。',
+          '他们会误判自己的清醒程度，而推理判断力却在悄然下降。',
+          '他们能准确记住数学公式，却忘记日常琐事。',
+          '他们在工作日的睡眠时间比周末更长。',
         ],
         ans: 'B',
         sent: 'sleep-deprived participants consistently overestimate their own alertness, failing to notice how sharply their judgment has declined.',
@@ -646,11 +754,18 @@
       {
         paraNum: 3, word: 'cumulative', pos: 'adj.', ph: '/ˈkjuːmjələtɪv/', mean: '累积的；渐增的',
         stem: 'What is the limitation of weekend recovery naps in Paragraph 3?',
+        stemCn: '第三段中，周末补觉存在什么局限？',
         options: [
           'They worsen physical tiredness on Monday morning.',
           'They seldom repair the accumulated memory losses from weekdays.',
           'They prevent students from forming consistent study habits.',
           'They only work for students preparing for language tests.',
+        ],
+        optionsCn: [
+          '它们会加剧周一早晨的身体疲惫感。',
+          '它们很少能修复工作日累积下来的记忆损失。',
+          '它们阻碍学生养成连贯的学习习惯。',
+          '它们只对准备语言考试的学生有效。',
         ],
         ans: 'B',
         sent: 'Weekend recovery naps can partially relieve physical fatigue, yet they rarely erase the cumulative memory gaps created earlier in the week.',
@@ -659,11 +774,18 @@
       {
         paraNum: 3, word: 'mastery', pos: 'n.', ph: '/ˈmɑːstəri/', mean: '精通；熟练掌握',
         stem: 'What advice do sleep researchers offer to students?',
+        stemCn: '睡眠研究人员向学生提出了什么建议？',
         options: [
           'Reserve all-night cramming strictly for final exam weeks.',
           'Maintain a regular sleep routine to convert study into real mastery.',
           'Replace long evening reviews with short afternoon naps.',
           'Reduce social commitments only during examination months.',
+        ],
+        optionsCn: [
+          '把通宵突击严格留到期末考试周。',
+          '保持规律的睡眠作息，将学习转化为真正的掌握。',
+          '用短暂的午休取代漫长的晚间复习。',
+          '仅在考试月份减少社交活动。',
         ],
         ans: 'B',
         sent: 'Sleep researchers therefore urge students to protect a consistent bedtime rather than glorifying all-night cramming sessions.',
@@ -696,6 +818,14 @@
         keyPoints: ['fragile short-term traces = 脆弱的短期记忆痕迹', 'transferring... into = 将…转化为', 'consolidation = 巩固', 'rarely replace = 几乎无法替代'],
       },
     ],
+    secEWriting: {
+      title: 'Regular Sleep vs. Weekend Catch-Up Naps（六级实战作文）',
+      prompt: 'Write a short essay of 120–160 words discussing why protecting a regular sleep schedule matters more for university students than relying on weekend catch-up naps.',
+      promptCn: '请写一篇 120–160 词的英文短文，论述为什么守住规律作息对大学生来说比依赖周末补觉更重要。',
+      targetWords: ['consolidation', 'overestimate', 'cumulative', 'mastery', 'intact'],
+      outline: ['指出大学生熬夜突击、周末补觉的常见误区', '结合深度睡眠巩固记忆与判断力下降说明危害', '呼吁坚持规律作息以真正掌握知识'],
+      sample: 'Nowadays, many undergraduates sacrifice weekday sleep to cram for exams, assuming weekend catch-up naps will leave their academic performance intact. Yet neuroscience reveals how costly this illusion truly is.\n\nFirst and foremost, deep sleep serves as the engine of memory consolidation, transferring fragile short-term notes into lasting mastery. Without adequate nightly rest, newly learned vocabulary and formulas fade quickly. Worse still, sleep-deprived learners consistently overestimate their own alertness while their judgment quietly deteriorates, leaving cumulative memory gaps that Sunday naps can rarely erase.\n\nUltimately, rather than glorifying all-night marathons, students should safeguard a steady bedtime so that daily effort translates into genuine competence.',
+    },
   };
 
   /* ==================== 4. 大学英语四级（手写记忆与社区共享书屋） ==================== */
@@ -788,11 +918,18 @@
       {
         paraNum: 1, word: 'commuters', pos: 'n.', ph: '/kəˈmjuːtəz/', mean: '通勤族；上下班往返的人',
         stem: 'How do the neighborhood micro-libraries described in Paragraph 1 operate?',
+        stemCn: '第一段描述的社区微型图书馆是如何运作的？',
         options: [
           'Readers pay a small monthly fee to borrow new releases.',
           'People freely exchange books without cards or deadlines.',
           'Subway staff lock the wooden boxes after rush hours.',
           'Only registered neighborhood volunteers may take books.',
+        ],
+        optionsCn: [
+          '读者支付少量月费借阅新书。',
+          '人们无需借书证或还书期限即可自由换书。',
+          '地铁工作人员在高峰期后会锁上木箱。',
+          '只有登记注册的社区志愿者才能取书。',
         ],
         ans: 'B',
         sent: 'No membership card, deposit, or due date is required, inviting even hurried commuters to pause for a curious glance.',
@@ -801,11 +938,18 @@
       {
         paraNum: 2, word: 'doubted', pos: 'v.', ph: '/ˈdaʊtɪd/', mean: '怀疑；不确定',
         stem: 'What worried some residents when the unlocked book boxes first appeared?',
+        stemCn: '不加锁的书箱刚出现时，一些居民担心什么？',
         options: [
           'They might attract too many commercial bookstores.',
           'They might suffer from bad weather or irresponsible users.',
           'They would occupy too much space in residential parks.',
           'Neighbors would leave only academic textbooks inside.',
+        ],
+        optionsCn: [
+          '它们可能会引来过多商业书店。',
+          '它们可能会因恶劣天气或不负责任的借阅者而受损。',
+          '它们会占用社区公园太多空间。',
+          '邻居们可能只会在里面放学术教科书。',
         ],
         ans: 'B',
         sent: 'At first, some residents doubted whether an unlocked shelf could survive rainy weather or careless borrowers.',
@@ -814,11 +958,18 @@
       {
         paraNum: 2, word: 'evolves', pos: 'v.', ph: '/ɪˈvɒlvz/', mean: '演变；逐渐发展成',
         stem: 'What unexpected social effect have the book boxes brought to local blocks?',
+        stemCn: '这些书箱给当地街区带来了什么意想不到的社交效应？',
         options: [
           'They have connected unfamiliar neighbors through shared care.',
           'They have replaced municipal public libraries completely.',
           'They have reduced property maintenance costs in parks.',
           'They have discouraged residents from buying new novels.',
+        ],
+        optionsCn: [
+          '它们通过共同维护把原本陌生的邻居联结了起来。',
+          '它们完全取代了市立公共图书馆。',
+          '它们降低了公园的物业维护成本。',
+          '它们打消了居民购买新小说的念头。',
         ],
         ans: 'A',
         sent: 'Over time, the tiny cabinet evolves from a shelf of secondhand books into a warm bridge between strangers living on the same block.',
@@ -827,11 +978,18 @@
       {
         paraNum: 3, word: 'enthusiastic', pos: 'adj.', ph: '/ɪnˌθjuːziˈæstɪk/', mean: '热情的；热衷的',
         stem: 'What benefit do reading promoters observe among children?',
+        stemCn: '阅读推广者在孩子们身上观察到了什么益处？',
         options: [
           'They stop using electronic tablets for schoolwork.',
           'They become more eager to read on their own.',
           'They learn carpentry skills by building wooden boxes.',
           'They memorize foreign vocabulary faster than adults.',
+        ],
+        optionsCn: [
+          '他们不再用电子平板电脑写作业。',
+          '他们对自主阅读变得更有热情。',
+          '他们通过搭建木箱学会了木工技能。',
+          '他们记忆外语词汇的速度比成年人更快。',
         ],
         ans: 'B',
         sent: 'children who visit these street-corner book boxes early often grow more enthusiastic about independent reading.',
@@ -840,11 +998,18 @@
       {
         paraNum: 3, word: 'generosity', pos: 'n.', ph: '/ˌdʒenəˈrɒsəti/', mean: '慷慨；大方分享',
         stem: 'What is the author’s attitude toward neighborhood micro-libraries?',
+        stemCn: '作者对社区微型图书馆持什么态度？',
         options: [
           'Skeptical',
           'Indifferent',
           'Appreciative',
           'Critical',
+        ],
+        optionsCn: [
+          '怀疑的',
+          '漠不关心的',
+          '赞赏的',
+          '批评的',
         ],
         ans: 'C',
         sent: 'seeing real books shared freely outdoors reminds people that knowledge thrives on generosity.',
@@ -877,6 +1042,14 @@
         keyPoints: ['evolves from... into... = 从…演变为…', 'hurried city dwellers = 步履匆匆的城市居民', 'thrives on generosity = 因慷慨分享而繁荣'],
       },
     ],
+    secEWriting: {
+      title: 'Neighborhood Micro-Libraries in a Digital Age（四级实战作文）',
+      prompt: 'Write a short essay of 120–150 words explaining why small street-corner book boxes remain meaningful for local communities in an era of smartphones.',
+      promptCn: '请写一篇 120–150 词的英文短文，阐述在智能手机时代，街角微型共享书箱为何对社区依然富有意义。',
+      targetWords: ['commuters', 'doubted', 'evolves', 'enthusiastic', 'generosity'],
+      outline: ['引出街角共享书箱在数字时代的独特魅力', '说明其如何联结邻里并激发孩子自主阅读热情', '总结开放分享带来的社区温度'],
+      sample: 'Even in an era dominated by smartphones, small unlocked wooden book boxes on street corners continue to attract hurried commuters and curious children alike. Although some residents initially doubted whether an open shelf could survive, practice has proved them wonderfully wrong.\n\nOver time, a tiny micro-library evolves from a simple rack of secondhand books into a warm bridge among unfamiliar neighbors. Handwritten notes tucked inside novels spark quiet conversations, while young visitors often grow more enthusiastic about independent reading after choosing a real book themselves.\n\nIn short, these humble book boxes remind us that community warmth and knowledge both thrive on everyday generosity.',
+    },
   };
 
   function buildShowcaseReadingPaper(sid, subjectName) {
