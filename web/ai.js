@@ -74,6 +74,7 @@ function updateAIEntries() {
   for (const el of document.querySelectorAll('[data-ai-open]')) el.textContent=activeModel?'管理':'连接';
   if (typeof syncMaterialActionButtons === 'function') syncMaterialActionButtons();
   if (typeof refreshLearningPathView === 'function') refreshLearningPathView();
+  if (typeof refreshConceptFocusIfOpen === 'function') refreshConceptFocusIfOpen();
   if (typeof syncTranslateSettingsUI === 'function') syncTranslateSettingsUI();
   // Live hot-refresh UI across open modals & current study stage (zero restart needed!)
   try {

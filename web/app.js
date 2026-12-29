@@ -223,6 +223,7 @@ let state = {
   activeDaysMap: {},
   conceptVault: {},
   vocabVault: {},
+  conceptFocusData: {},
   hiddenBuiltinDecks: [],
   customDecks: [],
   vocabUI: {
@@ -383,6 +384,9 @@ function mergeState(saved) {
   }
   if (saved.vocabVault && typeof saved.vocabVault === "object") {
     state.vocabVault = Object.assign({}, state.vocabVault || {}, saved.vocabVault);
+  }
+  if (saved.conceptFocusData && typeof saved.conceptFocusData === "object") {
+    state.conceptFocusData = Object.assign({}, state.conceptFocusData || {}, saved.conceptFocusData);
   }
   if (Array.isArray(saved.hiddenBuiltinDecks)) {
     state.hiddenBuiltinDecks = [...new Set(saved.hiddenBuiltinDecks.filter(Boolean))];

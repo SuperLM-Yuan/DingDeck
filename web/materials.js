@@ -1,5 +1,5 @@
 // Draft material and model credentials live outside saved and synchronized state.
-const material = { mode:'quiz', rows:[], conceptCards:{}, limit:20, task:null, pendingScans:[] };
+const material = { mode:'quiz', rows:[], conceptCards:{}, limit:20, task:null, pendingScans:[], loadedFiles:[] };
 const matEl = id => document.getElementById(id);
 
 function initializeQuizDeck(deck) {
@@ -143,6 +143,7 @@ function materialMode(rawMode) {
     matEl('materialName').value='';
     if (matEl('materialGoal')) matEl('materialGoal').value='';
     pickMaterialDeckKind('auto');
+    clearLoadedMaterialFiles();
     clearPendingScans();
     clearMaterialPreview();
   }
@@ -154,13 +155,14 @@ function materialMode(rawMode) {
   matEl('materialName').placeholder = isVocab
     ? '词库名称（可留空，自动读取 JSON 中的名称）'
     : (isBook ? '教材 / 笔记名称，如 考研政治总结 / 自动控制原理' : '试卷 / 题库名称，如 考研政治模拟卷 / 高数期末');
+  matEl('materialFile').multiple = !isVocab;
   matEl('materialFile').accept = isVocab
     ? '.json,.txt'
     : (isBook ? '.pdf,.docx,.txt,.md,.json,.jpg,.jpeg,.png,.webp' : '.docx,.xlsx,.xls,.pdf,.txt,.json,.jpg,.jpeg,.png,.webp');
   if (matEl('matFileText')) {
     matEl('matFileText').textContent = isVocab
       ? '📂 选 JSON 文件'
-      : (isBook ? '📂 选书本 / 扫描件' : '📂 选试卷文件（多选）');
+      : (isBook ? '📂 选书本 / 扫描件（可多选或追加）' : '📂 选试卷文件（可多选或追加）');
   }
   const copyBtn = matEl('copyMatPromptBtn');
   if (copyBtn) {
@@ -444,14 +446,115 @@ async function runScannedOcr() {
   }
 }
 
+function clearLoadedMaterialFiles() {
+  material.loadedFiles = [];
+  renderMaterialFileQueue();
+}
+
+function formatMatFileSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(b >= 10 * 1024 * 1024 ? 1 : 2) + ' MB';
+  if (b >= 1024) return Math.round(b / 1024) + ' KB';
+  return b + ' B';
+}
+
+function renderMaterialFileQueue() {
+  const box = matEl('matFileQueue');
+  if (!box) return;
+  const list = material.loadedFiles || [];
+  if (!list.length) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="mat-fq-head">
+      <b>已载入 ${list.length} 份文件（将自动合并提取）</b>
+      <div class="mat-fq-acts">
+        ${material.mode !== 'vocab' ? `<button type="button" class="pill-btn accent" style="padding:3px 9px;font-size:11.5px" onclick="matEl('materialFile').click()">＋ 继续追加文件</button>` : ''}
+        <button type="button" class="pill-btn" style="padding:3px 9px;font-size:11.5px" onclick="clearAllMaterialFiles()">清空文件</button>
+      </div>
+    </div>
+    <div class="mat-fq-list">
+      ${list.map((f, idx) => `
+        <span class="mat-fq-chip" title="${esc(f.name)}">
+          <span class="mat-fq-name">${esc(f.name)}</span>
+          <span class="mat-fq-meta">${esc(formatMatFileSize(f.size))}${f.meta ? ' · ' + esc(f.meta) : ''}</span>
+          <button type="button" class="mat-fq-del" aria-label="移除 ${esc(f.name)}" onclick="removeMaterialQueuedFile(${idx})">✕</button>
+        </span>`).join('')}
+    </div>
+    <div class="mat-fq-tip">提示：点「＋ 继续追加文件」可跨文件夹连续添加多份 PDF / Word / 图片；手机和平板在「文件管理」可直接多选，在「最近」列表长按首个文件即可多选。</div>`;
+}
+
+function rebuildMergedMaterialFromQueue() {
+  const list = material.loadedFiles || [];
+  list.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+  const extractedParts = [];
+  const excelRows = [];
+  const newScans = [];
+  const multi = list.length > 1;
+  for (const f of list) {
+    if (f.textPart && f.textPart.trim()) {
+      extractedParts.push((multi ? `# ${f.name.replace(/\.[^.]+$/, '')}\n` : '') + f.textPart);
+    }
+    if (Array.isArray(f.excelRows) && f.excelRows.length) excelRows.push(...f.excelRows);
+    if (f.scanObj) newScans.push(f.scanObj);
+  }
+  if (excelRows.length) extractedParts.push(JSON.stringify(excelRows, null, 2));
+  const mergedText = extractedParts.join('\n\n');
+  matEl('materialText').value = mergedText;
+  material.pendingScans = newScans;
+  renderMaterialFileQueue();
+  renderScanOcrBox();
+  if (list.length) {
+    const firstBase = list[0].name.replace(/\.[^.]+$/, '');
+    const deckTitle = list.length > 1
+      ? `${firstBase.replace(/[（(]\d+[）)]$/, '').slice(0, 22)} 等${list.length}份`
+      : firstBase.slice(0, 32);
+    if (!matEl('materialName').value.trim() || matEl('materialName').dataset.autoNamed === '1') {
+      matEl('materialName').value = deckTitle;
+      matEl('materialName').dataset.autoNamed = '1';
+    }
+  }
+  return { mergedText, scanTotal: flattenPendingScanItems().length };
+}
+
+function removeMaterialQueuedFile(idx) {
+  if (!Array.isArray(material.loadedFiles)) return;
+  material.loadedFiles.splice(idx, 1);
+  clearMaterialPreview();
+  const { mergedText, scanTotal } = rebuildMergedMaterialFromQueue();
+  const status = matEl('materialStatus');
+  if (!material.loadedFiles.length) {
+    if (status) status.textContent = '已移除全部文件。';
+  } else if (status) {
+    status.textContent = `当前剩余 ${material.loadedFiles.length} 份文件（${mergedText.length} 字${scanTotal ? `，含 ${scanTotal} 页扫描件` : ''}）。`;
+  }
+}
+
+function clearAllMaterialFiles() {
+  clearLoadedMaterialFiles();
+  clearPendingScans();
+  matEl('materialText').value = '';
+  if (matEl('materialName').dataset.autoNamed === '1') {
+    matEl('materialName').value = '';
+    matEl('materialName').dataset.autoNamed = '';
+  }
+  clearMaterialPreview();
+}
+
 async function readMaterial(input) {
   const files = Array.from(input.files || []);
   if (!files.length) return;
   input.value = '';
   clearMaterialPreview();
-  clearPendingScans();
-  matEl('materialText').value = '';
-  // Sort naturally so 第一章.pdf, 第二章.pdf, 第三章.pdf merge in chapter order
+  if (material.mode === 'vocab') {
+    material.loadedFiles = [];
+    clearPendingScans();
+    matEl('materialText').value = '';
+  }
+  // Sort newly picked batch naturally so chapters/years load in order
   files.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
 
   const task = material.task = new AbortController();
@@ -459,22 +562,27 @@ async function readMaterial(input) {
   const report = t => { if (!task.signal.aborted) status.textContent = t; };
   const book = material.mode === 'book';
   materialBusy(true);
-  const extractedParts = [];
-  const excelRows = [];
-  const newScans = [];
   const imgExts = new Set(['jpg', 'jpeg', 'png', 'webp', 'bmp']);
+  let addedCount = 0;
 
   try {
     for (let idx = 0; idx < files.length; idx++) {
       if (task.signal.aborted) return;
       const file = files[idx];
-      const prefix = files.length > 1 ? `[${idx + 1}/${files.length}] ${file.name} · ` : '';
+      const dup = (material.loadedFiles || []).some(f => f.name === file.name && f.size === file.size);
+      if (dup) continue;
+      const prefix = files.length > 1 ? `[${idx + 1}/${files.length}] ${file.name} · ` : `${file.name} · `;
       report(prefix + '正在本地读取…');
       if (file.size > 100 * 1024 * 1024) throw new Error(`${file.name} 超过 100 MB，请按章节拆分`);
       const ext = (file.name.split('.').pop() || '').toLowerCase();
 
       if (imgExts.has(ext)) {
-        newScans.push({ kind: 'image', name: file.name, file, pages: [1], totalPages: 1 });
+        material.loadedFiles.push({
+          name: file.name, size: file.size, ext, meta: '图片扫描件',
+          textPart: '', excelRows: null,
+          scanObj: { kind: 'image', name: file.name, file, pages: [1], totalPages: 1 },
+        });
+        addedCount++;
         continue;
       }
 
@@ -483,52 +591,62 @@ async function readMaterial(input) {
 
       if (ext === 'docx') {
         const text = await wordMaterial(bytes, !book);
-        if (text.trim()) extractedParts.push((files.length > 1 ? `# ${file.name.replace(/\.[^.]+$/, '')}\n` : '') + text);
+        material.loadedFiles.push({
+          name: file.name, size: file.size, ext, meta: `${text.trim().length} 字`,
+          textPart: text.trim(), excelRows: null, scanObj: null,
+        });
+        addedCount++;
       } else if (ext === 'xls' || ext === 'xlsx') {
         const rows = await excelMaterial(bytes);
-        excelRows.push(...rows);
+        material.loadedFiles.push({
+          name: file.name, size: file.size, ext, meta: `${rows.length} 行`,
+          textPart: '', excelRows: rows, scanObj: null,
+        });
+        addedCount++;
       } else if (ext === 'pdf') {
         const res = await pdfMaterial(bytes, msg => report(prefix + msg), task.signal);
         if (task.signal.aborted) return;
-        if (res.text && res.text.trim()) {
-          extractedParts.push((files.length > 1 ? `# ${file.name.replace(/\.[^.]+$/, '')}\n` : '') + res.text);
-        }
-        if (res.emptyPages && res.emptyPages.length) {
-          newScans.push({ kind: 'pdf', name: file.name, buffer: bytes, pages: res.emptyPages, totalPages: res.pageCount });
-        }
+        const scanObj = (res.emptyPages && res.emptyPages.length)
+          ? { kind: 'pdf', name: file.name, buffer: bytes, pages: res.emptyPages, totalPages: res.pageCount }
+          : null;
+        const pageMeta = scanObj
+          ? `${res.pageCount} 页（含 ${res.emptyPages.length} 页扫描）`
+          : `${res.pageCount} 页`;
+        material.loadedFiles.push({
+          name: file.name, size: file.size, ext, meta: pageMeta,
+          textPart: (res.text || '').trim(), excelRows: null, scanObj,
+        });
+        addedCount++;
       } else if (['txt', 'md', 'json'].includes(ext)) {
         let text;
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
         catch { text = new TextDecoder('gb18030').decode(bytes); }
-        if (text.trim()) extractedParts.push((files.length > 1 ? `# ${file.name.replace(/\.[^.]+$/, '')}\n` : '') + text);
+        material.loadedFiles.push({
+          name: file.name, size: file.size, ext, meta: `${text.trim().length} 字`,
+          textPart: text.trim(), excelRows: null, scanObj: null,
+        });
+        addedCount++;
       } else {
         throw new Error(`不支持的文件格式：${file.name}（请使用 PDF、DOCX、Excel、TXT/MD 或拍照图片）`);
       }
     }
     if (task.signal.aborted) return;
-    if (excelRows.length) extractedParts.push(JSON.stringify(excelRows, null, 2));
+    const totalFiles = material.loadedFiles.length;
+    const { mergedText, scanTotal } = rebuildMergedMaterialFromQueue();
 
-    const firstBase = files[0].name.replace(/\.[^.]+$/, '');
-    const deckTitle = files.length > 1 ? `${firstBase.replace(/[（(]\d+[）)]$/,'').slice(0, 22)} 等${files.length}份` : firstBase.slice(0, 32);
-    if (!matEl('materialName').value.trim()) matEl('materialName').value = deckTitle;
-
-    const mergedText = extractedParts.join('\n\n');
-    matEl('materialText').value = mergedText;
-    material.pendingScans = newScans;
-    renderScanOcrBox();
-
-    const scanTotal = flattenPendingScanItems().length;
-    if (mergedText && scanTotal) {
-      report(`已从 ${files.length} 个文件提取 ${mergedText.length} 字，另检测到 ${scanTotal} 页扫描件（可在上方一键视觉 OCR 识别）。`);
+    if (addedCount === 0 && totalFiles > 0) {
+      report(`所选文件已在列表中（当前共 ${totalFiles} 份文件）。`);
+    } else if (mergedText && scanTotal) {
+      report(`已合并读取 ${totalFiles} 份文件，提取 ${mergedText.length} 字，另检测到 ${scanTotal} 页扫描件（可在上方一键视觉 OCR 识别）。`);
     } else if (mergedText) {
-      report(`已合并读取 ${files.length} 个文件，共 ${mergedText.length} 个字符。`);
+      report(`已合并读取 ${totalFiles} 份文件，共 ${mergedText.length} 个字符（可点「＋ 继续追加文件」继续添加）。`);
     } else if (scanTotal) {
-      report(`检测到 ${scanTotal} 页拍照扫描件（无嵌入文字层）。点击上方「📷 AI 视觉识别扫描页」即可直接识别文字与公式！`);
+      report(`已载入 ${totalFiles} 份文件，检测到 ${scanTotal} 页拍照扫描件（无嵌入文字层）。点击上方「📷 AI 视觉识别扫描页」即可直接识别文字与公式！`);
     } else {
       report('所选文件内容为空，请检查后重试。');
     }
   } catch (e) {
-    report('读取失败 · ' + e.message);
+    report('读取失败 · ' + (e?.message || e));
     return;
   } finally {
     if (material.task === task) { material.task = null; materialBusy(false); }
@@ -539,8 +657,8 @@ async function readMaterial(input) {
       onMaterialTextInput();
       matEl('materialStatus').textContent = '已读取词表文件，点击右下角「立即导入词库」即可完成导入。';
     } else if (material.mode === 'book' && !/^(?:\[|\{|\x60{3})/.test(rawTxt)) {
-      matEl('materialStatus').textContent = `已读取 ${rawTxt.length} 字原文：请点「✨ AI 整理制卡」直连 API 提炼高质量刷题卡；或点「📋 复制教材/笔记 AI 指令」发给任意外部 AI 生成 JSON 后粘贴到下方导入。`;
-    } else {
+      matEl('materialStatus').textContent = `已读取 ${rawTxt.length} 字原文（共 ${material.loadedFiles.length} 份文件）：可点「＋ 继续追加文件」，或直接点「✨ AI 整理制卡」直连 API 提炼刷题卡。`;
+    } else if (material.loadedFiles.length === 1) {
       await previewMaterial(false);
     }
   }
@@ -993,6 +1111,7 @@ async function saveMaterialDeck() {
     }
     matEl('materialText').value = '';
     matEl('materialName').value = '';
+    clearLoadedMaterialFiles();
     clearMaterialPreview();
     closeMaterialImport();
     return;
@@ -1051,6 +1170,7 @@ async function saveMaterialDeck() {
   if (matEl('materialGoal')) matEl('materialGoal').value='';
   material.aiDeckCategory='';
   pickMaterialDeckKind('auto');
+  clearLoadedMaterialFiles();
   clearPendingScans();
   clearMaterialPreview();
   await switchSubject(id,true,true);

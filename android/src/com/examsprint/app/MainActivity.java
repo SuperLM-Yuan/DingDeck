@@ -85,17 +85,25 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (requestCode == PICK_MATERIAL && fileSelection != null) {
             Uri[] results = null;
             if (resultCode == RESULT_OK && data != null) {
+                java.util.ArrayList<Uri> list = new java.util.ArrayList<>();
                 android.content.ClipData clip = data.getClipData();
                 if (clip != null && clip.getItemCount() > 0) {
-                    java.util.ArrayList<Uri> list = new java.util.ArrayList<>();
                     for (int i = 0; i < clip.getItemCount(); i++) {
                         Uri u = clip.getItemAt(i).getUri();
-                        if (u != null && "content".equals(u.getScheme())) list.add(u);
+                        if (u != null && ("content".equals(u.getScheme()) || "file".equals(u.getScheme()))) {
+                            list.add(u);
+                        }
                     }
-                    if (!list.isEmpty()) results = list.toArray(new Uri[0]);
                 } else {
                     Uri uri = data.getData();
-                    if (uri != null && "content".equals(uri.getScheme())) results = new Uri[]{uri};
+                    if (uri != null && ("content".equals(uri.getScheme()) || "file".equals(uri.getScheme()))) {
+                        list.add(uri);
+                    }
+                }
+                if (!list.isEmpty()) {
+                    results = list.toArray(new Uri[0]);
+                } else {
+                    results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
                 }
             }
             fileSelection.onReceiveValue(results);
@@ -246,18 +254,32 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileSelection != null) fileSelection.onReceiveValue(null);
                 fileSelection = callback;
-                Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                boolean allowMultiple = (params == null || params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                Intent picker = new Intent(Intent.ACTION_GET_CONTENT);
                 picker.addCategory(Intent.CATEGORY_OPENABLE);
                 picker.setType("*/*");
-                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (allowMultiple) {
                     picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
+                Intent launchIntent = Intent.createChooser(
+                        picker,
+                        allowMultiple ? "选择文件（文件管理直接多选 · 最近列表长按多选）" : "选择文件"
+                );
                 try {
-                    startActivityForResult(picker, PICK_MATERIAL);
+                    startActivityForResult(launchIntent, PICK_MATERIAL);
                 } catch (android.content.ActivityNotFoundException e) {
-                    callback.onReceiveValue(null);
-                    fileSelection = null;
-                    Toast.makeText(MainActivity.this, "请安装文件选择器或使用粘贴导入", Toast.LENGTH_SHORT).show();
+                    Intent fallback = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                    fallback.setType("*/*");
+                    if (allowMultiple) fallback.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    try {
+                        startActivityForResult(fallback, PICK_MATERIAL);
+                    } catch (android.content.ActivityNotFoundException e2) {
+                        callback.onReceiveValue(null);
+                        fileSelection = null;
+                        Toast.makeText(MainActivity.this, "请安装文件选择器或使用粘贴导入", Toast.LENGTH_SHORT).show();
+                    }
                 }
                 return true;
             }

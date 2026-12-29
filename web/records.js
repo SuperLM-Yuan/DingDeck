@@ -555,7 +555,8 @@ function wallDetail(x) {
     <div class="record-heading" style="color:${color}">${name}<small>${x.xp}${next?' / '+next:''} XP</small></div>
     <div class="bar"><div class="bar-fill" style="background:${color};width:${pct}%"></div></div>
     ${gateHtml}
-    ${x.concept ? `<div class="concept-sources">${[...x.sources].slice(-5).map(source=>'<small>'+esc(source)+'</small>').join('')}</div>` : recallPlot(x)}</div>`;
+    ${x.concept ? `<div class="concept-sources">${[...x.sources].slice(-5).map(source=>'<small>'+esc(source)+'</small>').join('')}</div>` : recallPlot(x)}
+    ${x.concept && typeof renderWallConceptFocusFooter === 'function' ? renderWallConceptFocusFooter(x) : ''}</div>`;
 }
 
 // Retain both buttons and their row so a second tap can reverse an active

@@ -376,7 +376,43 @@ class LocalPdfMaps {
   }
 }
 
+// Polyfill ReadableStream async iteration & ES2024 helpers for Android/HarmonyOS WebView (< Chromium 124)
+function ensurePdfRuntimePolyfills() {
+  if (typeof ReadableStream !== 'undefined' && typeof Symbol !== 'undefined' && Symbol.asyncIterator) {
+    if (typeof ReadableStream.prototype[Symbol.asyncIterator] !== 'function') {
+      const streamAsyncIter = async function* () {
+        const reader = this.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) return;
+            yield value;
+          }
+        } finally {
+          try { reader.releaseLock(); } catch {}
+        }
+      };
+      ReadableStream.prototype[Symbol.asyncIterator] = streamAsyncIter;
+      if (typeof ReadableStream.prototype.values !== 'function') {
+        ReadableStream.prototype.values = streamAsyncIter;
+      }
+    }
+  }
+  if (typeof Promise !== 'undefined' && typeof Promise.withResolvers !== 'function') {
+    Promise.withResolvers = function () {
+      let resolve, reject;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      return { promise, resolve, reject };
+    };
+  }
+  if (typeof Object.hasOwn !== 'function') {
+    Object.hasOwn = (obj, prop) => Object.prototype.hasOwnProperty.call(obj, prop);
+  }
+}
+ensurePdfRuntimePolyfills();
+
 async function loadPdfJsLib() {
+  ensurePdfRuntimePolyfills();
   const pdf = await import('./vendor/import/pdf.min.js');
   pdf.GlobalWorkerOptions.workerSrc = new URL('vendor/import/pdf.worker.min.js', document.baseURI).href;
   return pdf;

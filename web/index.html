@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="materials.css">
 <link rel="stylesheet" href="calculus.css">
 <link rel="stylesheet" href="concept-demos.css">
+<link rel="stylesheet" href="concept-focus.css">
 <link rel="stylesheet" href="textbook.css">
 </head>
 <body>
@@ -816,7 +817,7 @@
         <button data-mode="vocab" onclick="materialMode('vocab')">🔤 单词书</button>
       </div>
       <div class="material-header">
-        <input id="materialName" maxlength="32" aria-label="资料名称" placeholder="试卷/题库名称，如 考研政治模拟卷 / 高数期末">
+        <input id="materialName" maxlength="32" aria-label="资料名称" placeholder="试卷/题库名称，如 考研政治模拟卷 / 高数期末" oninput="this.dataset.autoNamed=''">
         <select id="materialType" aria-label="纯文本题型" title="仅粘贴纯文本试题时指定题型" onchange="materialHelp()">
           <option value="auto">题型：自动</option><option value="single">单选 / 多选</option>
           <option value="any">不定项</option><option value="judge">判断</option>
@@ -862,6 +863,7 @@
         <button type="button" class="pill-btn" id="pasteMatBtn" hidden onclick="pasteMaterialFromClipboard()">📋 粘贴剪贴板</button>
         <button type="button" class="pill-btn mat-sample-btn" id="sampleMatBtn" onclick="insertMaterialSample()">查看示例</button>
       </div>
+      <div id="matFileQueue" class="mat-file-queue" hidden></div>
       <div id="scanOcrBox" class="scan-ocr-box" hidden>
         <div class="scan-ocr-head">
           <strong>📷 扫描件 / 图片视觉识别（OCR）</strong>
@@ -1096,6 +1098,8 @@ docker compose up -d --build</pre>
 <script src="concept-demos.js"></script>
 <script src="records.js"></script>
 <script src="practice-exam.js"></script>
+<div id="conceptFocusModal" class="cf-modal-root" aria-hidden="true"></div>
+<script src="concept-focus.js"></script>
 <aside id="penPane" hidden></aside>
 <script src="handwriting.js"></script>
 <script src="quiz-tools.js"></script>
