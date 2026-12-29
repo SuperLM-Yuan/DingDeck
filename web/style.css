@@ -1046,6 +1046,15 @@ body.dark .hold-next-btn { color: #0F172A; }
   .stage.layout-dock-top > .dock-spacer-bot { order: 5; flex: var(--dock-bot-grow, 0) 1 6px; }
   .stage.layout-dock-top > .prev-word-card { order: 6; margin-top: 4px; }
 }
+/* 平板竖屏：让词卡上方也分到空白，三键位置仍由用户的上下间距比例控制。 */
+@media (min-width: 600px) and (max-width: 959px) and (orientation: portrait) {
+  body:not(.desk-zen) .stage > .zen-top-spacer { flex-grow: 1; }
+  body:not(.desk-zen) .stage.layout-dock-top > .dock-spacer-bot { order: 7; }
+  .imm-vocab-card { min-height: clamp(256px, 31vh, 372px); }
+  .imm-vocab-card .vocab-split-left { justify-content: center; }
+  .imm-vocab-card .word-text { font-size: clamp(36px, 6vw, 46px); }
+  .imm-vocab-card .word-sub { flex-wrap: wrap; }
+}
 @media (min-width: 960px) {
   .zen-top-spacer, .dock-spacer-top, .dock-spacer-bot { display: none !important; }
   .stage.quiz-stage { display: flex; flex-direction: column; }

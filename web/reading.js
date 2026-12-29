@@ -173,7 +173,7 @@ function buildReadingExamPaper(data, tab, filtered, prog) {
     const paraNum = idx < 2 ? 1 : (idx < 4 ? 2 : 3);
 
     if (!secCParagraphs[paraNum - 1]) secCParagraphs[paraNum - 1] = [];
-    secCParagraphs[paraNum - 1].push({ lead, sent, word: item.w, qnum: 46 + idx });
+    secCParagraphs[paraNum - 1].push({ lead, sent, cn, word: item.w, qnum: 46 + idx });
 
     // Build 3 high-quality distractors from other words in the group
     const others = distractorPool.filter(x => x.uid !== item.uid && x.m !== item.m);
@@ -691,7 +691,7 @@ function extraReadingHtml(paper) {
       const pickedUid = paper.answersC[q.qnum];
       const pickedIdx = (q.choices || []).indexOf(pickedUid);
       const pickedLet = pickedIdx >= 0 ? 'ABCD'[pickedIdx] : '';
-      const isOk = pickedUid === q.uid;
+      const isOk = evaluateReadingItemCorrect(pickedUid, q.uid, (paper.selfGradeMap || {})[q.qnum]);
       const verdictHtml = paper.submitted
         ? (isOk
           ? '<span class="cet-q-verdict ok">✓ 答对</span>'
@@ -830,6 +830,14 @@ function resolveReadingWordRealUid(wordOrItem, data) {
   return hit ? ('v_' + hit.r) : '';
 }
 
+function evaluateReadingItemCorrect(picked, ansKey, selfGradeVal) {
+  if (selfGradeVal === 'bad') return false;
+  if (picked) {
+    return String(picked).trim().toUpperCase() === String(ansKey || '').trim().toUpperCase();
+  }
+  return selfGradeVal === 'ok';
+}
+
 function submitReadingExam() {
   if (!activeReadingPaper || activeReadingPaper.submitted) return;
   activeReadingPaper.submitted = true;
@@ -864,7 +872,7 @@ function submitReadingExam() {
   activeReadingPaper.secAItems.forEach(b => {
     const sg = selfMap[b.qnum];
     const picked = activeReadingPaper.answersA[b.qnum];
-    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === b.ansLetter));
+    const isOk = evaluateReadingItemCorrect(picked, b.ansLetter, sg);
     const attempted = Boolean(picked || sg);
     if (isOk) {
       right++;
@@ -877,7 +885,7 @@ function submitReadingExam() {
   secB.forEach(q => {
     const sg = selfMap[q.qnum];
     const picked = (activeReadingPaper.answersB || {})[q.qnum];
-    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === q.ans));
+    const isOk = evaluateReadingItemCorrect(picked, q.ans, sg);
     const attempted = Boolean(picked || sg);
     if (isOk) {
       right++;
@@ -889,7 +897,7 @@ function submitReadingExam() {
   activeReadingPaper.secCQuestions.forEach(q => {
     const sg = selfMap[q.qnum];
     const picked = activeReadingPaper.answersC[q.qnum];
-    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === q.ansLetter));
+    const isOk = evaluateReadingItemCorrect(picked, q.ansLetter, sg);
     const attempted = Boolean(picked || sg);
     if (isOk) {
       right++;
@@ -902,7 +910,7 @@ function submitReadingExam() {
   for (const q of (activeReadingPaper.extra || [])) {
     const sg = selfMap[q.qnum];
     const picked = activeReadingPaper.answersC[q.qnum];
-    const isOk = sg === 'bad' ? false : (sg === 'ok' ? true : (picked === q.uid));
+    const isOk = evaluateReadingItemCorrect(picked, q.uid, sg);
     const attempted = Boolean(picked || sg);
     if (isOk) {
       right++;
@@ -955,6 +963,7 @@ function submitReadingExam() {
 async function gradeSubjectiveReadingTasks(paper) {
   if (!paper || paper._subjectiveGrading) return;
   if (typeof activeModel === 'undefined' || !activeModel || typeof personalModel !== 'function') return;
+  const targetSid = state.subject;
   paper._subjectiveGrading = true;
   try {
     const transItems = (paper.secDTrans || []).map(t => ({
@@ -978,7 +987,9 @@ async function gradeSubjectiveReadingTasks(paper) {
     if (res && typeof res === 'object') {
       paper.aiSubjectiveFeedback = res;
       saveState();
-      if (activeReadingPaper && activeReadingPaper.id === paper.id) renderCurrentSubject();
+      if (state.subject === targetSid && state.vocabUI?.[targetSid]?.mode === 'reading' && activeReadingPaper && activeReadingPaper.id === paper.id) {
+        renderCurrentSubject();
+      }
     }
   } catch {}
   finally {
@@ -1029,7 +1040,7 @@ async function generateFullAiReadingPaper(opts = {}) {
 
 请围绕统一的当代热点/学术主题，一次性创作一整套连贯的仿真试卷：
 1) Section A（选词填空）：2 个自然段的连贯短文，6-8 个自然挖空句（前一半第1段，后一半第2段）+ 4 个同词性干扰词（词库共 10-12 词）。【铁律】secA 数组中每一项必须是【独立完整的一个英文句子】（before 开头大写、after 必须以句号/问号收尾，每句仅挖 1 个空，严禁把同一个句子拆成连续两项或让上一项 after 与下一项 before 出现任何文字重叠！），每句必须带自然准确的中文译文 cn。
-2) Section B（文段信息匹配）：4 段简明连贯的信息短文 [A][B][C][D]（每段带完整中文译文 cn）+ 4 道同义改写信息匹配题（考察长难词/模糊词同义替换，答案均匀分布 A/B/C/D）。
+2) Section B（文段信息匹配）：4 段简明连贯的信息短文 [A][B][C][D]（每段带完整中文译文 cn，译文逐句对应，句数、顺序与英文一致）+ 4 道同义改写信息匹配题（考察长难词/模糊词同义替换，答案均匀分布 A/B/C/D）。
 3) Section C（仔细阅读）：3 个自然段的深度连贯短文（每段拆分为 2-3 个句子对象，每句均带完整准确中文译文 cn，关键句标注 pivot 目标词）+ 4-5 道四选一真题阅读理解（主旨/细节/词义/推理/态度）。
 4) Section D（英译汉精译）：2 道翻译题——第 1 题为高价值核心短句翻译（kind:"short"），第 2 题为真题风格长难句翻译（kind:"long"），均附标准参考译文与 3-4 条踩分点。
 ${writingSchemaNote}
@@ -1298,21 +1309,24 @@ ${writingSchemaNote}
     countReadingText(data, xp, text);
 
     saveState();
-    if (!silent || (state.subject === targetSid && state.vocabUI[targetSid]?.mode === 'reading')) {
+    const stillOnTarget = state.subject === targetSid;
+    if (stillOnTarget && (!silent || state.vocabUI[targetSid]?.mode === 'reading')) {
       state.vocabUI[targetSid].mode = 'reading';
       activeReadingPaper = paper;
       activeBlankIdx = 0;
       if (typeof showKeyToast === 'function') showKeyToast('✨ AI 原创连贯阅读卷已就绪！', 'ok');
     } else if (typeof showKeyToast === 'function') {
-      showKeyToast('✨ 今日 AI 专属阅读卷已在后台备好，切到「阅读卷」直接开刷！', 'ok');
+      showKeyToast(`✨ 「${data.name}」AI 专属阅读卷已在后台备好，切回该词库「阅读卷」即可开刷！`, 'ok');
     }
   } catch (e) {
-    if (!silent && typeof showKeyToast === 'function') {
+    if (!silent && state.subject === targetSid && typeof showKeyToast === 'function') {
       showKeyToast('AI 出卷失败：' + (e?.message || '请稍后再试'), 'no');
     }
   } finally {
     aiReadingGenerating = false;
-    if (!silent || state.vocabUI[targetSid]?.mode === 'reading') renderCurrentSubject();
+    if (state.subject === targetSid && (!silent || state.vocabUI[targetSid]?.mode === 'reading')) {
+      renderCurrentSubject();
+    }
   }
 }
 const generateAiCohesiveReadingPaper = generateFullAiReadingPaper;
@@ -1398,7 +1412,7 @@ async function upgradeAiReadingPaperPreservingAnswered(paper, opts = {}) {
 
     const requestedParts = [];
     if (plan.upgradeA) requestedParts.push('"secA": [...6-8道选词填空...], "distractors": [...4个干扰词...]');
-    if (plan.upgradeB) requestedParts.push('"secBParas": [...4段[A]-[D]含en/cn/pivot...], "secBQuestions": [...4道匹配题...]');
+    if (plan.upgradeB) requestedParts.push('"secBParas": [...4段[A]-[D]含en/cn/pivot，cn与en逐句对应...], "secBQuestions": [...4道匹配题...]');
     if (plan.upgradeC) requestedParts.push('"secCParas": [...3段句子数组含en/cn/pivot...], "secCQuestions": [...4-5道仔细阅读四选一...]');
     if (plan.upgradeT) requestedParts.push(`"secDTrans": [...${Math.max(1, plan.openTransQnums.length || 2)}道短句/长难句翻译含kind/word/pos/mean/en/cn/keyPoints...]`);
     if (plan.upgradeE) requestedParts.push('"secEWriting": {"title":"...","prompt":"...","targetWords":[...],"outline":[...],"sample":"..."}');
@@ -1502,7 +1516,7 @@ async function upgradeAiReadingPaperPreservingAnswered(paper, opts = {}) {
           const en = String(seg.en || seg.text || '').trim();
           const cn = String(seg.cn || '').trim();
           if (en && cn) newSecCMap.push({ en, cn, isBlank: false, qnum: 46 + pi, order: 100 + pi * 10 + si });
-          return { lead: '', sent: en, word: String(seg.pivot || '').trim(), qnum: 46 + pi };
+          return { lead: '', sent: en, cn, word: String(seg.pivot || '').trim(), qnum: 46 + pi };
         }).filter(x => x.sent);
       }).filter(p => p.length);
       paper.secCQuestions = out.secCQuestions.slice(0, 5).map((q, idx) => {
@@ -1817,10 +1831,35 @@ function renderReadingExamHtml(paper) {
            <button class="primary-btn" style="background:var(--border);color:var(--text)" onclick="state.vocabUI[state.subject].mode='card';saveState();renderCurrentSubject()">返回刷卡</button>`}
     </div>` : "";
 
+  const xrayLine = text => `<span class="rs-xray-tag">译</span>${esc(text)}`;
   const renderXrayBlock = (lines) => {
     const cleanLines = (lines || []).filter(Boolean);
     if (!cleanLines.length) return '';
-    return `<div class="rs-xray-cn" aria-hidden="true"><div>${cleanLines.map(t => `<p class="rs-xray-line"><span class="rs-xray-tag">译</span>${esc(t)}</p>`).join('')}</div></div>`;
+    return `<div class="rs-xray-cn" aria-hidden="true"><div>${cleanLines.map(t => `<p class="rs-xray-line">${xrayLine(t)}</p>`).join('')}</div></div>`;
+  };
+
+  // Keep the original paragraph and its selectable words in place in both modes.
+  const renderSentence = (englishHtml, cn) => {
+    const translation = cn ? `<span class="rs-xray-cn rs-sentence-cn"><span class="rs-xray-line">${xrayLine(cn)}</span></span>` : '';
+    return `<span class="rs-sentence">${englishHtml}</span>${translation}`;
+  };
+  const renderPassageText = (en, cn, pivot, prefix) => {
+    const highlight = text => pivot
+      ? highlightWordInEx(text, pivot).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>')
+      : esc(text);
+    // Section B and older papers may only have paragraph-level pairs. If the
+    // sentence counts differ, keep that translation intact instead of guessing.
+    if (cn && typeof Intl.Segmenter === 'function' && /[.!?]\s+\S/.test(en)) {
+      const sentences = (text, lang) => Array.from(
+        new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(text), part => part.segment.trim()
+      );
+      const original = sentences(en, 'en');
+      const translated = sentences(cn, 'zh');
+      if (original.length > 1 && original.length === translated.length) {
+        return original.map((s, i) => renderSentence((i ? '' : prefix) + highlight(s), translated[i])).join(' ');
+      }
+    }
+    return renderSentence(prefix + highlight(en), cn);
   };
 
   const maskSecACnForXray = (b) => {
@@ -1833,6 +1872,7 @@ function renderReadingExamHtml(paper) {
     return `（第 ${b.qnum} 空所在句含待填空位，交卷后显示完整译文）`;
   };
 
+  const selfMap = paper.selfGradeMap || {};
   const secAParaHtml = paper.secAParagraphs.map(para => {
     if (!para.length) return "";
     const body = para.map(seg => {
@@ -1841,7 +1881,7 @@ function renderReadingExamHtml(paper) {
       let cls = "cet-blank";
       let label = `___${b.qnum}___`;
       if (sub) {
-        const isOk = picked === b.ansLetter;
+        const isOk = evaluateReadingItemCorrect(picked, b.ansLetter, selfMap[b.qnum]);
         cls += isOk ? " ok graded-hit" : " bad graded-hit";
         label = isOk ? `${b.qnum}. ${b.ansLetter}) ${b.matchedForm}` : `${b.qnum}. ${picked || "空"} → ${b.ansLetter}) ${b.matchedForm}`;
       } else if (picked) {
@@ -1851,10 +1891,10 @@ function renderReadingExamHtml(paper) {
       } else if (activeBlankIdx === seg.idx) {
         cls += " active";
       }
-      return `${esc(seg.lead)}${esc(seg.before)}<span class="${cls}" data-sec="A" data-qnum="${b.qnum}" onclick="selectReadingBlank(${seg.idx}, this)">${esc(label)}</span>${esc(seg.after)}`;
+      const en = `${esc(seg.lead)}${esc(seg.before)}<span class="${cls}" data-sec="A" data-qnum="${b.qnum}" onclick="selectReadingBlank(${seg.idx}, this)">${esc(label)}</span>${esc(seg.after)}`;
+      return renderSentence(en, maskSecACnForXray(b));
     }).join(" ");
-    const cnLines = para.map(seg => maskSecACnForXray(paper.secAItems[seg.idx])).filter(Boolean);
-    return `<p>${body}</p>${renderXrayBlock(cnLines)}`;
+    return `<p>${body}</p>`;
   }).join("");
 
   const bankHtml = `
@@ -1870,19 +1910,19 @@ function renderReadingExamHtml(paper) {
 
   const secCParaHtml = paper.secCParagraphs.map((para, pi) => {
     if (!para || !para.length) return "";
-    const text = para.map(seg => {
-      const hi = seg.word
-        ? highlightWordInEx(seg.sent, seg.word).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>')
-        : esc(seg.sent);
-      return `${esc(seg.lead)}${hi}`;
+    const text = para.map((seg, si) => {
+      const prefix = (si ? '' : `<b>[P${pi + 1}]</b> `) + esc(seg.lead || '');
+      // Older generated papers kept some translations only in the lookup map.
+      const cn = seg.cn || paper.sentenceMap?.find(s => !s.isBlank && s.en === seg.sent)?.cn
+        || paper.secCQuestions.find(q => q.sent === seg.sent)?.cn;
+      return renderPassageText(seg.sent, cn, seg.word, prefix);
     }).join(" ");
-    const cnLines = para.map(seg => seg.cn || '').filter(Boolean);
-    return `<p><b>[P${pi + 1}]</b> ${text}</p>${renderXrayBlock(cnLines)}`;
+    return `<p>${text}</p>`;
   }).join("");
 
   const secCQHtml = paper.secCQuestions.map(q => {
     const picked = paper.answersC[q.qnum];
-    const isOk = picked && picked === q.ansLetter;
+    const isOk = evaluateReadingItemCorrect(picked, q.ansLetter, selfMap[q.qnum]);
     const verdictHtml = sub
       ? (isOk
         ? `<span class="cet-q-verdict ok">✓ 答对</span>`
@@ -1923,14 +1963,13 @@ function renderReadingExamHtml(paper) {
       </div>
       <div class="cet-passage cet-match-paras">
         ${secBParas.map(p => {
-          const hi = p.pivot ? highlightWordInEx(p.en, p.pivot).replace(/<b>(.*?)<\/b>/, '<span class="cet-pivot">$1</span>') : esc(p.en);
-          return `<p><b>[${esc(p.label)}]</b> ${hi}</p>${p.cn ? renderXrayBlock([p.cn]) : ''}`;
+          return `<p>${renderPassageText(p.en, p.cn, p.pivot, `<b>[${esc(p.label)}]</b> `)}</p>`;
         }).join('')}
       </div>
       <div class="cet-match-list">
         ${secBQuestions.map(q => {
           const picked = (paper.answersB || {})[q.qnum];
-          const isOk = picked && picked === q.ans;
+          const isOk = evaluateReadingItemCorrect(picked, q.ans, selfMap[q.qnum]);
           const verdictHtml = sub
             ? (isOk
               ? `<span class="cet-q-verdict ok">✓ 答对</span>`

@@ -2378,6 +2378,30 @@ body.dark .hc-extra-box.trap .hc-extra-hd { color:#FCA5A5; }
 .cet-paper {
   position: relative;
 }
+/* Keep normal line wrapping and let the paper scroll independently of the side pane. */
+.stage-scroll.rs-paper-zoomed {
+  overflow-x: auto;
+  overflow-anchor: none;
+  scrollbar-width: none;
+}
+.stage-scroll.rs-paper-zoomed::-webkit-scrollbar { display: none; }
+.stage-scroll.rs-paper-zoomed > #stage {
+  position: relative;
+  flex: none;
+  transform-origin: left top;
+  transform: scale(var(--rs-paper-zoom));
+  /* On narrow layouts the document itself is the vertical scroller. */
+  margin-bottom: var(--rs-paper-extra-height);
+}
+.stage-scroll.rs-paper-zoomed > #stage::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: var(--rs-paper-end-space);
+  height: 1px;
+  pointer-events: none;
+}
 .rs-expand-btn {
   position: absolute;
   top: 12px;
@@ -2717,7 +2741,38 @@ body.dark .rs-tb-ai-grade { color: #6EE7B7; }
   color: #B45309;
 }
 body.dark .rs-spoiler-tag { color: #FCD34D; }
+#rsDraftDivider { display: none; }
 @media (min-width: 720px) and (orientation: landscape), (min-width: 861px) {
+  body.reading-fs.reading-fs-draft .app {
+    max-width: none;
+    padding-inline: 0;
+  }
+  #rsDraftDivider {
+    position: absolute;
+    inset-block: 0;
+    right: -24px;
+    width: 34px;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: col-resize;
+  }
+  .rs-draft-pane.on-right #rsDraftDivider { right: auto; left: -24px; }
+  #rsDraftDivider::before {
+    content: "";
+    width: 5px;
+    height: 52px;
+    border-radius: 6px;
+    background: var(--primary);
+    opacity: .42;
+    transition: opacity .15s, transform .15s;
+  }
+  #rsDraftDivider:is(:hover, :focus-visible, .dragging)::before {
+    opacity: 1;
+    transform: scaleX(1.35);
+  }
   body.reading-fs.reading-fs-draft:not(.reading-fs-paper-left) .stage-scroll {
     margin-left: var(--rs-draft-w, 36vw);
     margin-right: 0;
@@ -4108,6 +4163,16 @@ body.rs-xray-active .rs-xray-cn {
   margin: -4px 0 12px;
   pointer-events: auto;
 }
+/* A collapsed block would still break the English paragraph between sentences. */
+.rs-sentence-cn {
+  display: none;
+  transition: none;
+}
+body.rs-xray-active .rs-sentence-cn {
+  display: block;
+  margin: 4px 0 10px;
+}
+.rs-sentence-cn > .rs-xray-line { display: block; }
 .rs-xray-line {
   margin: 0 !important;
   padding: 6px 11px 6px 10px;
@@ -4880,11 +4945,11 @@ body.dark .rs-wz-scroll-rail .rsg-aurora {
 }
 /* Reading Paper Edge 3-Dot + Aurora Scroll Rail (Unhurried graceful swap choreography!) */
 .rs-paper-scroll-rail {
+  --rs-rail-grip: 62%;
   position: fixed;
-  top: 52%;
-  transform: translateY(-50%);
+  top: 48px;
+  bottom: 0;
   width: 36px;
-  height: 196px;
   z-index: 26;
   display: flex;
   align-items: center;
@@ -4899,8 +4964,8 @@ body.dark .rs-wz-scroll-rail .rsg-aurora {
 .rs-paper-scroll-rail.active-side { pointer-events: auto; cursor: ns-resize; }
 .rs-paper-scroll-rail .rsg-aurora {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: calc(var(--rs-rail-grip) - 98px);
+  height: 196px;
   width: 34px;
   opacity: 0;
   pointer-events: none;
@@ -4960,7 +5025,9 @@ body.dark .rs-paper-scroll-rail.side-left .rsg-aurora {
   transform: translate3d(0, 0, 0) scaleY(1);
 }
 .rs-paper-scroll-rail .rsg-dots {
-  position: relative;
+  position: absolute;
+  top: var(--rs-rail-grip);
+  transform: translateY(-50%);
   z-index: 2;
   display: flex;
   flex-direction: column;

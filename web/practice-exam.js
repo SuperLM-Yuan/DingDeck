@@ -397,7 +397,7 @@ async function generateAiPracticeExam(opts = {}) {
     const payload = buildQuizWeakPayload(sid, data, prog);
     const stemRule = isMem
       ? '本题库属于偏背诵/文科理解类：请命制 3 道单选 + 2 道多选 + 1 道材料分析/简答题，将用户的错题考点与易混概念设为最核心辨析选项。'
-      : '本题库属于理工/计算推导类：请命制 3 道选择 + 2 道填空 + 1 道计算/证明解答大题，所有数学公式严格使用 LaTeX（行内用 $...$），步骤解答详尽严谨。';
+      : '本题库属于理工/计算推导类：请命制 3 道选择 + 2 道填空 + 1 道计算/证明解答大题，所有数学公式严格使用 LaTeX（行内用 $...$，选择题留空请直接写中文括号（ ）而不要输出 (\\quad)），步骤解答详尽严谨。';
 
     const prompt = `你是《${data.name}》金牌命题专家。请根据用户本地薄弱考点与近期刷题记录，原创一套高质量仿真练习卷（切勿原样照抄旧题，应做同考点变式深化）。
 ${stemRule}
@@ -475,20 +475,23 @@ ${stemRule}
     prog.practiceExams[dayKey] = exam;
     saveState();
 
-    if (!silent || (state.subject === sid && state.quizUI[sid]?.view === 'exam')) {
+    const stillOnSubject = state.subject === sid;
+    if (stillOnSubject && (!silent || state.quizUI[sid]?.view === 'exam')) {
       activePracticeExam = exam;
       state.quizUI[sid].view = 'exam';
       if (typeof showKeyToast === 'function') showKeyToast('✨ AI 专属练习卷已生成！', 'ok');
     } else if (typeof showKeyToast === 'function') {
-      showKeyToast(`✨ 「${data.name}」今日 AI 练习卷已在后台备好，切到「练习卷」直接开刷！`, 'ok');
+      showKeyToast(`✨ 「${data.name}」AI 练习卷已在后台备好，切回该学科「练习卷」即可开刷！`, 'ok');
     }
   } catch (e) {
-    if (!silent && typeof showKeyToast === 'function') {
+    if (!silent && state.subject === sid && typeof showKeyToast === 'function') {
       showKeyToast('AI 生成练习卷失败：' + (e?.message || '请稍后再试'), 'no');
     }
   } finally {
     aiPracticeGenerating = false;
-    if (!silent || state.quizUI[sid]?.view === 'exam') renderCurrentSubject();
+    if (state.subject === sid && (!silent || state.quizUI[sid]?.view === 'exam')) {
+      renderCurrentSubject();
+    }
   }
 }
 
@@ -890,11 +893,22 @@ function togglePracticeExamFullscreen() {
   if (typeof playSfx === 'function') playSfx('flip');
 }
 
+function hasValidAiDerivationEvidence(item) {
+  if (!item || item.hasDerivation !== true) return false;
+  const snip = String(item.derivationSnippet || '').trim();
+  if (snip.length < 4) return false;
+  if (/^(无|没有|空白|未写|未作答|涂鸦|乱画|波浪线|随手画|仅选|只选|仅勾|无过程|无推导|无有效推导|none|n\/a|blank|empty|scribble)$/i.test(snip)) {
+    return false;
+  }
+  return true;
+}
+
 function summarizePracticeExamXp(sid, exam) {
   const prog = state.quizProg?.[sid];
   const concepts = prog?.concepts || {};
   let totalXp = 0;
   const topicSet = new Set();
+  const recognizedSet = new Set();
   const completeSet = new Set();
   const perQ = {};
   for (const q of (exam.questions || [])) {
@@ -902,15 +916,18 @@ function summarizePracticeExamXp(sid, exam) {
     const entry = cKey ? concepts[cKey] : null;
     if (!entry) continue;
     const xp = typeof topicXpAmount === 'function' ? topicXpAmount(entry) : 0;
+    if (xp <= 0) continue;
     const lbl = typeof topicRewardLabel === 'function' ? topicRewardLabel(entry) : `+${xp} 经验`;
     perQ[q.qnum] = { xp, label: lbl, used: entry.used || [], complete: entry.completeUsed || [] };
     totalXp += xp;
-    (entry.used?.length ? entry.used : entry.topics || []).forEach(t => topicSet.add(t));
+    (entry.used || []).forEach(t => { topicSet.add(t); recognizedSet.add(t); });
+    if (!entry.used?.length) (entry.topics || []).forEach(t => topicSet.add(t));
     (entry.completeUsed || []).forEach(t => completeSet.add(t));
   }
   exam.xpSummary = {
     totalXp,
     topicCount: topicSet.size,
+    recognizedCount: recognizedSet.size,
     completeCount: completeSet.size,
     perQ,
     aiVerified: Boolean(exam.xpSummary?.aiVerified),
@@ -1001,12 +1018,14 @@ async function submitPracticeExam(mode = 'typed') {
 
       const topics = resolvePracticeQuestionTopics(q);
       if (!topics.length) continue;
-      const cKey = `${today}/pe_${exam.id}_q${q.qnum}`;
-      exam.conceptKeys[q.qnum] = cKey;
       const isOk = isObj
         ? Boolean(objResults[q.qnum]?.ok)
         : Boolean(exam.localEval?.[q.qnum]?.ok);
       const typedWork = !isObj && rawAns.length >= 8;
+      // Strict fairness: wrong answer with NO written derivation earns 0 XP and records NO concept credit!
+      if (!isOk && !typedWork) continue;
+      const cKey = `${today}/pe_${exam.id}_q${q.qnum}`;
+      exam.conceptKeys[q.qnum] = cKey;
       const localUsed = (!isObj && rawAns.length >= 2 && typeof solutionTopics === 'function')
         ? solutionTopics(rawAns, topics)
         : [];
@@ -1081,16 +1100,17 @@ async function gradePracticeExamHandwritingAi(sid, exam, inkLines) {
       '1) 【支持带题号 + 忘记写题号智能语义匹配】：',
       '   - 若草稿纸写了题号（如 1. / 第2题 / (4) / Q6），按题号直接归属；',
       '   - 若用户忘记写题号，请根据手写区块中的公式结构、积分/微分/矩阵符号、中间算式和最终数值，与 questions 列表中各题题干精准语义匹配，并将 matchedBy 标为 "semantic"！',
-      '2) 【严格漏题判错 · 零幻觉红线】：',
-      '   - 若某道题在草稿纸上既没有题号也没有任何对应的推导/答案，且 paper_selected_or_typed 也为空，必须严格返回 answered: false, correct: false, score: 0, used: [], completeUsed: []，绝对不能瞎猜用户做了！',
+      '2) 【严格漏题与涂鸦零幻觉铁律（极重要！）】：',
+      '   - 若草稿纸上只有空白、无意义的随手涂鸦/波浪线/划痕/杂线，没有任何可辨认的题号、选项字母、数学算式或有效文字：必须判定为未手写作答！若该题 paper_selected_or_typed 也为空，严格返回 answered: false, hasDerivation: false, derivationSnippet: "", correct: false, score: 0, used: [], completeUsed: []！',
+      '   - 严禁根据题干或候选 topics 瞎猜用户用过什么知识点！仅点了选择题选项（如 paper_selected_or_typed 为 "B"）或只写了孤立字母、而草稿纸与输入框均无明确数学推导步骤的题目，必须严格返回 hasDerivation: false, derivationSnippet: "", used: [], completeUsed: []！',
       '3) 【严谨判对错与兼容红笔自改】：',
       '   - 若 paper_selected_or_typed 已有作答，以 paper_selected_or_typed 优先，同时结合草稿纸过程评判知识点；',
       '   - 填空/解答题：只要过程合理且最终结论与 standard_answer 数学等价（哪怕写法/化简形式不同，或写了较长推导过程），就判 correct: true 并给满分或高分；',
       '   - 若用户已用红笔在自己原答案上画斜线/红叉表示做错（哪怕旁边红笔订正了正解），必须判 correct: false。',
       '4) 【知识点与高阶运用评审】：',
-      '   - 仅对 answered: true 的题目列出实际用过的知识点 used（算错也保留实际用过的方法），以及写出完整公式/核心推导的 completeUsed（优先用候选 topics 名称）。',
+      '   - 只有当你亲眼看到用户写出了具体的数学公式、定理变换或有效文字推导过程，并能把看到的原文摘录到 derivationSnippet 字段时，才允许将 hasDerivation 设为 true 并填写 used / completeUsed（优先用候选 topics 名称）。',
       '严格返回 JSON（不要 markdown 代码块），results 数组必须覆盖卷面每一道题：',
-      '{"inkTranscript":"按题号归纳的草稿纸手写要点","results":[{"qnum":1,"answered":true,"matchedBy":"number|semantic|paper|none","recognizedAnswer":"识别到的选项字母或最终答案","correct":true,"score":10,"max":10,"used":["知识点"],"completeUsed":["完整运用知识点"],"comment":"40字以内精炼点评"}]}'
+      '{"inkTranscript":"按题号归纳的草稿纸手写要点（纯涂鸦/空白留空）","results":[{"qnum":1,"answered":true,"matchedBy":"number|semantic|paper|none","recognizedAnswer":"识别到的选项字母或最终答案","hasDerivation":false,"derivationSnippet":"亲眼看到的推导公式原文，无推导则必须为空字符串","correct":true,"score":10,"max":10,"used":[],"completeUsed":[],"comment":"40字以内精炼点评"}]}'
     ].join('\n');
 
     const res = await personalModel(prompt, {
@@ -1165,12 +1185,19 @@ async function gradePracticeExamHandwritingAi(sid, exam, inkLines) {
         exam.aiFeedback.push({ qnum: q.qnum, score: pts, max: maxPts, correct: isOk, comment });
       }
 
-      // Strictly credit XP ONLY when answered === true! Skipped questions get 0 XP!
-      if (prog && answered) {
+      // Strictly credit XP ONLY when answered AND (correct OR genuinely verified written derivation)!
+      // Wrong choice with blank/scribbled whiteboard earns 0 XP and 0 knowledge points!
+      const validDeriv = hasValidAiDerivationEvidence(r);
+      const aiUsed = validDeriv
+        ? (typeof topicNames === 'function' ? topicNames(r.used || []) : (r.used || []))
+        : [];
+      const aiComp = validDeriv
+        ? (typeof topicNames === 'function' ? topicNames(r.completeUsed || []) : (r.completeUsed || []))
+            .filter(t => aiUsed.includes(t))
+        : [];
+
+      if (prog && answered && (isOk || aiUsed.length > 0)) {
         const topics = resolvePracticeQuestionTopics(q);
-        const aiUsed = typeof topicNames === 'function' ? topicNames(r.used || []) : (r.used || []);
-        const aiComp = (typeof topicNames === 'function' ? topicNames(r.completeUsed || []) : (r.completeUsed || []))
-          .filter(t => aiUsed.includes(t));
         const cKey = `${today}/pe_${exam.id}_q${q.qnum}`;
         exam.conceptKeys[q.qnum] = cKey;
         prog.concepts[cKey] = {
@@ -1181,7 +1208,7 @@ async function gradePracticeExamHandwritingAi(sid, exam, inkLines) {
           qnum: q.qnum,
           topics: topics.length ? topics : aiUsed,
           used: aiUsed,
-          typedUsed: paperAns ? aiUsed : [],
+          typedUsed: (paperAns && !isObj) ? aiUsed : [],
           inkUsed: hasBoardInk ? aiUsed : [],
           completeUsed: aiComp,
           correct: isOk,
@@ -1239,12 +1266,12 @@ async function gradeAndAnalyzePracticeExamAi(sid, exam, subjItems, inkLines) {
       typed: (q.qtype === 'fill' || q.qtype === 'calc') ? String(exam.answers?.[q.qnum] || '').trim() : '',
     }));
     const prompt = `你是《${exam.subjectName}》资深阅卷名师。请同时完成两件事：
-1) 知识点识别与高阶运用评审：结合用户输入的解答过程${imgData ? '以及附带的白板手写笔迹图片' : ''}，逐题识别学习者实际用过的知识点（算错也保留，看不清或没写过程则返回空数组，不要仅凭题干猜测），并严格判断哪些知识点得到了「完整且充分的运用」（真正写出关键公式/定理/推导步骤，而不只是写了个名字）。优先使用候选知识点名称。
-2) 主观题（填空/解答）简明评分与点评（如有作答或手写过程）。
+1) 知识点识别与高阶运用评审：结合用户输入的解答过程${imgData ? '以及附带的白板手写笔迹图片' : ''}，严禁产生幻觉！只有当你亲眼看到用户写出了明确的数学公式、定理变换或有效文字解题步骤，并能把原文摘录到 derivationSnippet 时，才允许把 hasDerivation 设为 true 并列出实际用过的知识点 used 与完整充分运用的 completeUsed（优先使用候选名称）。空白、随手涂鸦/波浪线、或只选了选项字母的题，必须严格返回 hasDerivation: false, derivationSnippet: "", used: [], completeUsed: []！
+2) 主观题（填空/解答）简明评分与点评（如有作答或有效手写过程）。
 返回严格 JSON：
 {
-  "inkTranscript": "手写笔迹简要转写（无图留空）",
-  "concepts": [{"qnum":1,"used":["知识点"],"completeUsed":["完整运用的知识点"]}],
+  "inkTranscript": "手写笔迹简要转写（无图或涂鸦留空）",
+  "concepts": [{"qnum":1,"hasDerivation":false,"derivationSnippet":"","used":[],"completeUsed":[]}],
   "items": [{"qnum":4,"score":8,"max":10,"correct":true,"comment":"亮点与扣分点（40字内）"}]
 }`;
     const res = await personalModel(prompt, {
@@ -1264,13 +1291,18 @@ async function gradeAndAnalyzePracticeExamAi(sid, exam, subjItems, inkLines) {
           const qn = Number(c.qnum);
           const qObj = (exam.questions || []).find(x => x.qnum === qn);
           if (!qObj) continue;
-          const aiUsed = typeof topicNames === 'function' ? topicNames(c.used || []) : (c.used || []);
-          const aiComp = (typeof topicNames === 'function' ? topicNames(c.completeUsed || []) : (c.completeUsed || []))
-            .filter(t => aiUsed.includes(t));
+          const validDeriv = hasValidAiDerivationEvidence(c);
+          const aiUsed = validDeriv
+            ? (typeof topicNames === 'function' ? topicNames(c.used || []) : (c.used || []))
+            : [];
+          const aiComp = validDeriv
+            ? (typeof topicNames === 'function' ? topicNames(c.completeUsed || []) : (c.completeUsed || []))
+                .filter(t => aiUsed.includes(t))
+            : [];
           const fbItem = Array.isArray(res.items) ? res.items.find(x => Number(x.qnum) === qn) : null;
           let cKey = exam.conceptKeys[qn];
           let entry = cKey ? prog.concepts[cKey] : null;
-          // Create concept record for whiteboard-only subjective/objective work ONLY if AI actually found written steps!
+          // Create concept record for whiteboard-only subjective/objective work ONLY if AI actually found verified written steps!
           if (!entry && aiUsed.length) {
             cKey = `${today}/pe_${exam.id}_q${qn}`;
             exam.conceptKeys[qn] = cKey;
@@ -1312,15 +1344,15 @@ async function gradeAndAnalyzePracticeExamAi(sid, exam, subjItems, inkLines) {
         inkTranscript: String(res.inkTranscript || '').trim(),
       };
       saveState();
-      if (typeof showKeyToast === 'function' && exam.xpSummary.totalXp > 0) {
+      if (state.subject === sid && typeof showKeyToast === 'function' && exam.xpSummary.totalXp > 0) {
         const cTag = exam.xpSummary.completeCount ? ` · 完整运用 ${exam.xpSummary.completeCount} 项` : '';
-        showKeyToast(`✨ 练习卷笔迹与思路已评审：${exam.xpSummary.topicCount}个知识点 · +${exam.xpSummary.totalXp} 经验${cTag}`, 'ok');
+        showKeyToast(`✨ 练习卷笔迹与思路已评审：+${exam.xpSummary.totalXp} 经验${cTag}`, 'ok');
       }
-      if (activePracticeExam && activePracticeExam.id === exam.id) renderCurrentSubject();
+      if (state.subject === sid && activePracticeExam && activePracticeExam.id === exam.id) renderCurrentSubject();
     }
   } catch {
     if (exam.xpSummary) exam.xpSummary.aiPending = false;
-    if (activePracticeExam && activePracticeExam.id === exam.id) renderCurrentSubject();
+    if (state.subject === sid && activePracticeExam && activePracticeExam.id === exam.id) renderCurrentSubject();
   }
 }
 
@@ -1420,9 +1452,12 @@ function renderPracticeExamHtml(sid, data, prog) {
   const isShowcase = Boolean(exam.isShowcase);
 
   const xpSum = sub ? (exam.xpSummary || summarizePracticeExamXp(sid, exam)) : null;
+  const xpBannerLabel = (xpSum && xpSum.recognizedCount > 0)
+    ? `识别 ${xpSum.recognizedCount} 个知识点 · +${xpSum.totalXp} 经验`
+    : `答对基础分 · +${xpSum?.totalXp || 0} 经验（未写过程）`;
   const xpBannerHtml = (sub && xpSum && xpSum.totalXp > 0) ? `
     <div class="pe-xp-banner">
-      <span>🏆 已计入成就墙：${xpSum.topicCount}个知识点 · +${xpSum.totalXp} 经验</span>
+      <span>🏆 已计入成就墙：${xpBannerLabel}</span>
       ${xpSum.completeCount ? `<span>· 完整运用 ${xpSum.completeCount} 项</span>` : ''}
       ${xpSum.aiPending ? '<span>· ⏳ AI 正在评审手写笔迹与思路…</span>' : (xpSum.aiVerified ? '<span>· ✨ AI 已评审</span>' : (!hasAi ? '<span>· 接入 AI 后笔迹识别更精准</span>' : ''))}
     </div>` : '';
@@ -1506,7 +1541,7 @@ function renderPracticeExamHtml(sid, data, prog) {
         ${hwRes.comment ? `<span style="color:var(--muted)">· ${esc(hwRes.comment)}</span>` : ''}
       </div>` : '';
 
-    const fmtPeText = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    const fmtPeText = (s) => esc(String(s || '').replace(/[（(]\s*\\q?quad\s*[）)]/g, '（ ）')).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
     const solHtml = sub ? `
       ${hwRecHtml}
       <div class="cet-trans-ref">

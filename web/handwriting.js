@@ -991,15 +991,18 @@ function autoRecognizeInkOnAnswer(sid, q, key) {
   ink.lastAutoKey = capKey;
   ink.lastAutoRev = capRev;
   if (document.body.classList.contains('ink-work')) inkStatus('已提交作答，AI 后台评审笔迹中（可直接翻页）…');
-  const prompt = '转写笔迹，列出手写中实际用过的方法（算错也要保留，看不清则返回空数组，不根据题干猜测），并严格判断哪些知识点在手写推导中得到了「完整且充分的运用」（真正写出关键公式或推导步骤，而不只是写了个名字）。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"],"completeUsed":["完整充分运用的知识点"]}。';
+  const prompt = '请严格核查手写白板图片，绝不产生幻觉：只有当你亲眼看到明确可辨认的数学公式、定理步骤或有效推导文字时，才把 hasDerivation 设为 true 并将看到的推导原文写入 derivationSnippet，再列出实际用过的知识点 used 与完整充分运用的 completeUsed（优先使用候选名称）。如果白板只有空白、随手涂鸦、波浪线、孤立字母或看不清的内容，必须严格返回 {"text":"","hasDerivation":false,"derivationSnippet":"","used":[],"completeUsed":[]}，绝对禁止根据题干或候选列表猜测！';
   setTimeout(async () => {
     try {
       const img = inkImage(linesSnap);
       const content = await personalModel(prompt, { 题干: q.stem, 候选: questionTopics(q) }, config, null, img, { thinking: 'high' });
       const text = String(content?.text || '');
-      let used = Array.isArray(content?.used) ? topicNames(content.used) : [];
-      if (!used.length && text.trim()) used = solutionTopics(text, questionTopics(q));
-      const completeUsed = Array.isArray(content?.completeUsed)
+      const snippet = String(content?.derivationSnippet || text || '').trim();
+      const bogusRe = /^(无|没有|空白|未写|未作答|涂鸦|乱画|波浪线|仅选|只选|none|n\/a|blank|empty|scribble|无有效推导)$/i;
+      const hasValidDeriv = content?.hasDerivation !== false && snippet.length >= 4 && !bogusRe.test(snippet);
+      let used = (hasValidDeriv && Array.isArray(content?.used)) ? topicNames(content.used) : [];
+      if (hasValidDeriv && !used.length && text.trim()) used = solutionTopics(text, questionTopics(q));
+      const completeUsed = (hasValidDeriv && Array.isArray(content?.completeUsed))
         ? topicNames(content.completeUsed).filter(t => used.includes(t))
         : [];
       const applied = applyInkTopics(q, key, used, sid, true, completeUsed);
@@ -1055,7 +1058,7 @@ async function recognizeHandwriting() {
   const seq=ink.pending, revision=ink.revision;
   const reading=isVocabSubject(), q=queue[0], key=solutionDraft?.key;
   const prompt=reading?'把手写英文转成文本，不猜测看不清的内容。返回 JSON 对象 {"text":"识别结果"}。':
-    '转写笔迹，列出手写中实际用过的方法（算错也要保留，看不清则返回空数组，不根据题干猜测），并严格判断哪些知识点在手写推导中得到了「完整且充分的运用」（真正写出关键步骤或公式应用，而不只是提名字）。有同义词时优先使用已有考点名称。返回 JSON 对象 {"text":"转写","used":["知识点"],"completeUsed":["完整充分运用的知识点"]}。';
+    '请严格核查手写白板图片，绝不产生幻觉：只有当你亲眼看到明确可辨认的数学公式、定理步骤或有效推导文字时，才把 hasDerivation 设为 true 并将看到的推导原文写入 derivationSnippet，再列出实际用过的知识点 used 与完整充分运用的 completeUsed（优先使用候选名称）。如果白板只有空白、随手涂鸦、波浪线、孤立字母或看不清的内容，必须严格返回 {"text":"","hasDerivation":false,"derivationSnippet":"","used":[],"completeUsed":[]}，严禁根据题干或候选列表猜测！';
   const result=inkEl('inkRecognition');
   ink.busy=true; const azB1=inkEl('inkAnalyze'); if(azB1) azB1.disabled=true;
   try {
@@ -1070,9 +1073,12 @@ async function recognizeHandwriting() {
     if(revision!==ink.revision || ink.stroke) {inkStatus('笔迹已变化，请重新识别');return;}
     if(!reading && !Array.isArray(content?.used)) throw new Error('未收到方法列表，请重试');
     const text=String(content?.text||'');
-    let used=reading?[]:topicNames(content.used);
-    if(!reading && !used.length && text.trim()) used=solutionTopics(text,questionTopics(q));
-    const completeUsed = (!reading && Array.isArray(content?.completeUsed))
+    const snippet = String(content?.derivationSnippet || text || '').trim();
+    const bogusRe = /^(无|没有|空白|未写|未作答|涂鸦|乱画|波浪线|仅选|只选|none|n\/a|blank|empty|scribble|无有效推导)$/i;
+    const hasValidDeriv = reading || (content?.hasDerivation !== false && snippet.length >= 4 && !bogusRe.test(snippet));
+    let used=(reading || !hasValidDeriv)?[]:topicNames(content.used);
+    if(!reading && hasValidDeriv && !used.length && text.trim()) used=solutionTopics(text,questionTopics(q));
+    const completeUsed = (!reading && hasValidDeriv && Array.isArray(content?.completeUsed))
       ? topicNames(content.completeUsed).filter(t => used.includes(t))
       : [];
     if(!reading && !applyInkTopics(q,key,used,state.subject,false,completeUsed)) throw new Error('题目已切换，本次未计分');

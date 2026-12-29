@@ -62,7 +62,7 @@ function solutionTopics(text, known) {
   return topicNames([...matchTopics(evidence), ...known.filter(name=>evidence.includes(name))]);
 }
 
-const conceptXP = { seen:2, directRight:3, directWrong:2, used:5, usedWrong:3, offlineWork:1 };
+const conceptXP = { seen:2, directRight:3, directWrong:0, used:5, usedWrong:3, offlineWork:1 };
 
 // Memorization / humanities / vocab subjects award +2 XP on encounter;
 // STEM / calculation subjects (Math, Physics, Control, CS, etc.) require actual answering/derivation (0 seen XP).
@@ -258,16 +258,26 @@ function topicXpAmount(entry) {
 
 function topicRewardLabel(entry) {
   const xp = topicXpAmount(entry);
-  if (!entry) return '+' + xp + ' 经验';
+  if (!entry || xp <= 0) return '未计经验';
   const s = scoreTopicEntry(entry);
-  const count = s.offlineMode
-    ? (s.directRight.length || s.directWrong.length || s.offWork.length || s.seen.length || s.used.length)
-    : (s.aiUsed.length || s.directRight.length || s.directWrong.length || s.seen.length);
-  return count > 0 ? `${count}个知识点 · +${xp} 经验` : `+${xp} 经验`;
+  if (s.aiUsed.length > 0) {
+    return `识别 ${s.aiUsed.length} 个知识点 · +${xp} 经验`;
+  }
+  if (s.directRight.length > 0 && s.offWork.length > 0) {
+    return `答对+思路 · +${xp} 经验`;
+  }
+  if (s.directRight.length > 0) {
+    return `直选答对 · +${xp} 经验（未写过程）`;
+  }
+  if (s.offWork.length > 0) {
+    return `思路记录 · +${xp} 经验`;
+  }
+  return `+${xp} 经验`;
 }
 
 function shouldShowTopicXp(entry) {
   if (!entry) return false;
+  if (topicXpAmount(entry) <= 0) return false;
   if (typeof quizAnswered !== 'undefined' && quizAnswered) return true;
   if (window.scanInk?.active && window.scanInk.answeredIds?.has(String(entry.uid))) return true;
   return false;
@@ -356,11 +366,11 @@ function solutionPanel(q, prog) {
   const hasSaved = !!(entry.used?.length || (entry.text && entry.text.trim()));
   const statusText = hasAI
     ? (quizAnswered
-        ? (hasSaved ? '已自动记录思路，修改后自动更新 XP' : '补充思路或知识点后自动更新 XP')
-        : '已连接 AI：选答后自动精准评审思路与完整运用，答错也计分')
+        ? (hasSaved ? '已自动记录思路，修改后自动更新 XP' : '未写推导过程：选对计基础分，答错 0 经验（补充思路自动识别知识点）')
+        : '已连接 AI：写过程/手写自动识别知识点，答错且无有效推导 0 经验')
     : (quizAnswered
-        ? '离线模式：直答对 +3 / 错 +2，写思路(≥8字)或手写再 +1（连 AI 更精准）'
-        : '离线模式：直答对 +3 / 错 +2，写思路(≥8字)或手写再 +1');
+        ? '离线模式：选对计基础分，写思路(≥8字)再 +1，答错无过程 0 经验'
+        : '离线模式：选对计基础分，写思路(≥8字)再 +1，答错无过程 0 经验');
   return `<details class="solution-panel" ${draft.open ? 'open' : ''} ontoggle="if(this.isConnected && solutionDraft) solutionDraft.open=this.open">
     <summary><span class="sol-sum-left">${q.qtype==='card'?'我的回忆':'我的解题过程'} <small>${revealed ? '查看 / 修改知识点' : '可选 · 支持打字或语音输入'}</small></span><span class="sol-xp-pill ${xp > 0 ? 'earned' : ''}" id="topicRewardXp" ${showXp ? '' : 'hidden'}>${topicRewardLabel(entry)}</span></summary>
     ${revealed ? `<label>题目涉及的知识点<input id="seenTopics" value="${esc(entry.topics.join('、'))}" onchange="correctSeenTopics(this.value)"></label>` : ''}

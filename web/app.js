@@ -362,6 +362,13 @@ function mergeState(saved) {
   for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "modeChosen", "defaultScheduleMode", "dailyBriefMeta", "firstInstallDate", "dark", "sfx", "volKey", "choiceKeyMode", "choiceDirectKeys", "choiceConfirmMs", "silentPeekCalib", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
+  for (const key of ["readingPaperSide", "readingRailSide", "rsPeekEdge"]) {
+    if (saved[key] === "left" || saved[key] === "right") state[key] = saved[key];
+  }
+  if (Number.isFinite(saved.readingDraftRatio) && saved.readingDraftRatio > 0 && saved.readingDraftRatio < 1) {
+    state.readingDraftRatio = saved.readingDraftRatio;
+  }
+  if (Number.isFinite(saved.rsPeekY) && saved.rsPeekY >= 12 && saved.rsPeekY <= 93) state.rsPeekY = saved.rsPeekY;
   if (saved.deskKeybinds && typeof saved.deskKeybinds === "object") {
     state.deskKeybinds = {
       vocab: Object.assign({ no: "q", mid: "w", ok: "e", hint: "s", prev: "a", next: "d" }, saved.deskKeybinds.vocab || {}),

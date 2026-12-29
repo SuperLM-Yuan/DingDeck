@@ -2,7 +2,8 @@
 (function () {
   const STUDIO = {
     fs: false,
-    draftOpen: false,
+    draftOpen: false,   // shared sidebar visibility (draft or answers)
+    draftBeforeAnswers: false,
     sideView: 'draft',  // 'draft' | 'answers'
     answerSec: 'A',     // 'A' | 'C' | 'D'
     paperSide: 'right', // 'right' => Left Draft + Right Paper (default); 'left' => Left Paper + Right Draft
@@ -24,6 +25,7 @@
     paperId: '',
     paperStrokes: [],   // [{ tool, color, width, alpha, pts: [{x,y}] }] in paper CSS px (normalized on resize by paperW)
     paperBaseW: 0,
+    paperZoom: 1,
     draftStrokes: [],
     draftBaseW: 0,
     draftView: { x: 0, y: 0, z: 1 },
@@ -59,7 +61,7 @@
   };
 
   function isPortraitDrawerMode() {
-    return window.innerWidth < 720 || (window.innerWidth < 860 && window.innerHeight > window.innerWidth);
+    return window.innerWidth < 720 || (window.innerWidth <= 860 && window.innerHeight >= window.innerWidth);
   }
 
   function syncAndroidReadingSelectGuard() {
@@ -75,17 +77,24 @@
     document.querySelectorAll('.rs-w.rs-w-drag').forEach(el => el.classList.remove('rs-w-drag'));
   }
 
-  function scheduleXrayPalmRelease() {
+  // A tablet can cancel the thumb before it reports the pen. Transfer the hold
+  // to either writing surface without toggling the translation layout in between.
+  function scheduleXrayPalmRelease(delay = 1500) {
     clearTimeout(STUDIO.xrayPalmTimer);
-    if (!STUDIO.xrayPalmHold) return;
+    if (!STUDIO.xrayPalmHold || STUDIO.activeInkPointers.size) return;
     STUDIO.xrayPalmTimer = setTimeout(() => {
-      if (STUDIO.activeInkPointers.size > 0) {
-        scheduleXrayPalmRelease();
-        return;
-      }
       STUDIO.xrayPalmHold = false;
       syncXrayVisualState();
-    }, 1450);
+    }, delay);
+  }
+
+  function beginInkPointer(id) {
+    STUDIO.activeInkPointers.add(id);
+    if (STUDIO.xrayPalmHold) clearTimeout(STUDIO.xrayPalmTimer);
+  }
+
+  function endInkPointer(id) {
+    if (STUDIO.activeInkPointers.delete(id) && STUDIO.xrayPalmHold) scheduleXrayPalmRelease();
   }
 
   /* -------------------- 1. BUILT-IN BASIC ENGLISH & IRREGULAR TABLES -------------------- */
@@ -1068,7 +1077,7 @@
     if (needAi) {
       const reqId = ++STUDIO.aiReqSeq;
       try {
-        const ctxSent = wordEl.closest('p, .cet-q-stem, .cet-dir')?.textContent?.trim()?.slice(0, 260) || '';
+        const ctxSent = wordEl.closest('.rs-sentence, p, .cet-q-stem, .cet-dir')?.textContent?.trim()?.slice(0, 260) || '';
         const prompt = '给出英文单词在当前语境中的简明中文释义、音标、词性和1条常见搭配。返回 JSON：{"ph":"/音标/","pos":"n./v./adj.","meaning":"简明中文释义","colloc":"常见搭配"}。';
         const out = await personalModel(prompt, { word: info.word, context: ctxSent }, activeModel, null, null, { thinking: 'off' });
         if (reqId !== STUDIO.aiReqSeq || pop.hidden) return;
@@ -1334,14 +1343,19 @@
     }
   }
 
+  function selectedEnglishText(range) {
+    // Range.toString includes hidden translations between adjacent sentences.
+    const fragment = range.cloneContents();
+    fragment.querySelectorAll('.rs-xray-cn, .rs-xray-opt-cn').forEach(node => node.remove());
+    return fragment.textContent.replace(/\s+/g, ' ').trim();
+  }
+
   function handleReadingSelectionCheck() {
     if (STUDIO.tool !== 'select') return;
     const paperEl = document.querySelector('#stage .cet-paper');
     if (!paperEl) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
-    const txt = sel.toString().trim();
-    if (txt.length < 3) return;
     const range = sel.getRangeAt(0);
     const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
     const endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
@@ -1350,6 +1364,8 @@
     const validEnd = endEl?.closest?.('.cet-passage, .cet-dir, .cet-q-stem');
     if (!validStart || !paperEl.contains(validStart)) return;
     if (!validEnd || !paperEl.contains(validEnd)) return;
+    const txt = selectedEnglishText(range);
+    if (txt.length < 3) return;
 
     const words = normalizeEnglishTokens(txt);
     const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
@@ -1406,19 +1422,31 @@
     }
   }
 
-  function getPaperAnchorTopMap(paper) {
+  function getPaperAnchorMap(paper, zoom = 1) {
     const map = new Map();
     if (!paper) return map;
     const pr = paper.getBoundingClientRect();
-    const nodes = paper.querySelectorAll('[data-ink-anchor]');
-    for (let i = 0; i < nodes.length; i++) {
-      const el = nodes[i];
-      map.set(el.dataset.inkAnchor, el.getBoundingClientRect().top - pr.top);
+    const nodes = new Map();
+    paper.querySelectorAll('[data-ink-anchor]').forEach(el => nodes.set(el.dataset.inkAnchor, el));
+    // Measure only anchors that have ink. An English word can move in both
+    // directions when the parallel translation or the side panel reflows text.
+    const words = new Map();
+    for (const { anchorId } of STUDIO.paperStrokes) {
+      if (!anchorId || map.has(anchorId)) continue;
+      const [block, index] = anchorId.split(':');
+      let el = nodes.get(block);
+      if (!el) continue;
+      if (index !== undefined) {
+        if (!words.has(block)) words.set(block, el.querySelectorAll('.rs-w, .cet-blank'));
+        el = words.get(block)[index] || el;
+      }
+      const r = el.getBoundingClientRect();
+      map.set(anchorId, { left: (r.left - pr.left) / zoom, top: (r.top - pr.top) / zoom });
     }
     return map;
   }
 
-  function findPaperInkAnchorAtClientY(paper, clientY, scale) {
+  function findPaperInkAnchor(paper, clientX, clientY, scale) {
     if (!paper) return null;
     if (!paper.querySelector('[data-ink-anchor]')) assignPaperInkAnchors(paper);
     const pr = paper.getBoundingClientRect();
@@ -1441,16 +1469,31 @@
       }
     }
     if (!best) return null;
-    const topCss = best.getBoundingClientRect().top - pr.top;
     const sc = scale > 0 ? scale : 1;
-    return { id: best.dataset.inkAnchor, baseTop: topCss / sc };
+    const id = best.dataset.inkAnchor;
+    if (id.startsWith('para_')) {
+      const words = best.querySelectorAll('.rs-w, .cet-blank');
+      let nearest = null, distance = 20 * STUDIO.paperZoom;
+      for (let i = 0; i < words.length; i++) {
+        const r = words[i].getBoundingClientRect();
+        const dx = Math.max(0, r.left - clientX, clientX - r.right);
+        const dy = Math.max(0, r.top - clientY, clientY - r.bottom);
+        if (dx + dy >= distance) continue;
+        nearest = { id: id + ':' + i, baseLeft: (r.left - pr.left) / sc, baseTop: (r.top - pr.top) / sc };
+        distance = dx + dy;
+        if (!distance) break;
+      }
+      if (nearest) return nearest;
+    }
+    return { id, baseTop: (best.getBoundingClientRect().top - pr.top) / sc };
   }
 
-  function getPaperStrokeDy(stroke, scale, anchorTopMap) {
-    if (!stroke || !stroke.anchorId || !Number.isFinite(stroke.anchorBaseTop) || !anchorTopMap) return 0;
-    const liveTop = anchorTopMap.get(stroke.anchorId);
-    if (!Number.isFinite(liveTop)) return 0;
-    return liveTop - (stroke.anchorBaseTop * scale);
+  function paperStrokeOffset(stroke, scale, anchors) {
+    const live = anchors?.get(stroke.anchorId);
+    return {
+      dx: live && Number.isFinite(stroke.anchorBaseLeft) ? live.left - stroke.anchorBaseLeft * scale : 0,
+      dy: live && Number.isFinite(stroke.anchorBaseTop) ? live.top - stroke.anchorBaseTop * scale : 0,
+    };
   }
 
   function drawSmoothStroke(ctx, s, scale, ox = 0, oy = 0, dy = 0) {
@@ -1499,12 +1542,12 @@
     ctx.restore();
   }
 
-  function drawStrokeList(ctx, strokes, scale, anchorTopMap = null, ox = 0, oy = 0, clipH = 0, writeBox = null) {
+  function drawStrokeList(ctx, strokes, scale, anchors = null, ox = 0, oy = 0, clipH = 0, writeBox = null) {
     for (const s of strokes) {
       if (s.wPts && s.wPts.length >= 1 && writeBox) {
         const mappedPts = s.wPts.map(p => ({
           x: writeBox.left + p.nx * writeBox.width,
-          y: writeBox.top + 6 + p.row * 36,
+          y: writeBox.top + (6 + p.row * 36) * STUDIO.paperZoom,
         }));
         if (clipH > 0) {
           let minY = Infinity, maxY = -Infinity;
@@ -1515,11 +1558,11 @@
           }
           if (maxY < -48 || minY > clipH + 48) continue;
         }
-        drawSmoothStroke(ctx, { ...s, pts: mappedPts }, 1, 0, 0, 0);
+        drawSmoothStroke(ctx, { ...s, width: s.width * scale, pts: mappedPts }, 1, 0, 0, 0);
         continue;
       }
       if (!s.pts || s.pts.length < 1) continue;
-      const dy = anchorTopMap ? getPaperStrokeDy(s, scale, anchorTopMap) : 0;
+      const { dx, dy } = paperStrokeOffset(s, scale, anchors);
       if (clipH > 0) {
         let minY = Infinity, maxY = -Infinity;
         for (let i = 0; i < s.pts.length; i++) {
@@ -1529,7 +1572,7 @@
         }
         if (maxY < -48 || minY > clipH + 48) continue;
       }
-      drawSmoothStroke(ctx, s, scale, ox, oy, dy);
+      drawSmoothStroke(ctx, s, scale, ox + dx, oy, dy);
     }
   }
 
@@ -1581,6 +1624,17 @@
     const w = Math.max(1, vRight - vLeft);
     const h = Math.max(1, vBottom - vTop);
     const vr = { left: vLeft, top: vTop, right: vRight, bottom: vBottom, width: w, height: h };
+    if (STUDIO.fs) {
+      // Use the free margin on the outer edge. Never extend the wide hit zone over the text.
+      const r = paper.getBoundingClientRect();
+      for (const rail of [STUDIO.railLeftEl, STUDIO.railRightEl]) {
+        if (!rail) continue;
+        const gap = rail === STUDIO.railLeftEl ? r.left : window.innerWidth - r.right;
+        rail.style.width = Math.max(36, Math.min(96, Math.floor(gap) + 10)) + 'px';
+        rail.style.top = vTop + 'px';
+        rail.style.bottom = STUDIO.draftOpen && isPortraitDrawerMode() ? '40vh' : '0px';
+      }
+    }
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cw = Math.round(w * dpr);
     const ch = Math.round(h * dpr);
@@ -1671,6 +1725,12 @@
     }
   }
 
+  function paperInkScale(width) {
+    // A first stroke at 2× must use the same stored coordinates as one at 1×.
+    if (!STUDIO.paperBaseW) STUDIO.paperBaseW = Math.max(1, width / STUDIO.paperZoom);
+    return width / STUDIO.paperBaseW;
+  }
+
   function redrawPaperCanvas() {
     if (STUDIO.animatingLayout) return;
     const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
@@ -1686,18 +1746,47 @@
     ctx.clearRect(0, 0, w, h);
     if (!STUDIO.paperStrokes.length) return;
     const pr = paper.getBoundingClientRect();
-    const pw = Math.max(1, pr.width);
-    if (!STUDIO.paperBaseW) STUDIO.paperBaseW = pw;
-    const scale = STUDIO.paperBaseW > 0 ? (pw / STUDIO.paperBaseW) : 1;
+    const scale = paperInkScale(pr.width);
     const ox = pr.left - vr.left;
     const oy = pr.top - vr.top;
-    const anchorTopMap = getPaperAnchorTopMap(paper);
+    const anchors = getPaperAnchorMap(paper);
     const wiEl = paper.querySelector('.cet-write-input');
     const wr = wiEl ? wiEl.getBoundingClientRect() : null;
     const writeBox = (wr && wr.width > 20)
       ? { left: wr.left - vr.left, top: wr.top - vr.top, width: wr.width }
       : null;
-    drawStrokeList(ctx, STUDIO.paperStrokes, scale, anchorTopMap, ox, oy, h, writeBox);
+    drawStrokeList(ctx, STUDIO.paperStrokes, scale, anchors, ox, oy, h, writeBox);
+  }
+
+  function paperScrollTarget(sc = document.querySelector('.stage-scroll')) {
+    return (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
+  }
+
+  // Only the stage containing the exam scales. The viewport canvases stay at screen
+  // resolution and use the paper's transformed bounding rect for all ink coordinates.
+  function syncPaperZoomLayout(stage) {
+    const sc = stage.parentElement;
+    const z = STUDIO.paperZoom;
+    sc.classList.toggle('rs-paper-zoomed', z > 1);
+    if (z === 1) {
+      stage.style.removeProperty('--rs-paper-zoom');
+      stage.style.removeProperty('--rs-paper-extra-height');
+      stage.style.removeProperty('--rs-paper-end-space');
+      sc.scrollLeft = 0;
+      return;
+    }
+    // Reserve both margins on wide screens so even a small pinch stays centered.
+    const sideSpace = Math.max(20, (sc.clientWidth - stage.offsetWidth) / 2);
+    const extraHeight = Math.ceil(stage.offsetHeight * (z - 1));
+    stage.style.setProperty('--rs-paper-zoom', z);
+    stage.style.setProperty('--rs-paper-extra-height', extraHeight + 'px');
+    stage.style.setProperty('--rs-paper-end-space', sideSpace / z + 'px');
+  }
+
+  function resetPaperZoom() {
+    if (STUDIO.paperZoom === 1) return;
+    STUDIO.paperZoom = 1;
+    syncPaperZoomLayout(document.getElementById('stage'));
   }
 
   let _paperScrollRaf = 0;
@@ -1797,7 +1886,12 @@
       try { canvas.setPointerCapture(e.pointerId); } catch {}
 
       if (STUDIO.draftTool === 'move' || e.button === 1 || e.button === 2 || (isTouch && touches.size > 1)) {
-        if (activeStroke) { STUDIO.draftStrokes.pop(); activeStroke = null; activePointerId = null; }
+        if (activeStroke) {
+          endInkPointer(activePointerId);
+          STUDIO.draftStrokes.pop();
+          activeStroke = null;
+          activePointerId = null;
+        }
         startPan(isTouch ? touchSummary() : localPt(e));
         return;
       }
@@ -1807,7 +1901,13 @@
       const cfg = STUDIO.draftTool === 'eraser'
         ? { tool: 'eraser', color: '#000', width: 20 / STUDIO.draftView.z, alpha: 1 }
         : { tool: 'pen', color: activePenColor || '#1D4ED8', width: (activePenWidth || 2.3) / Math.sqrt(STUDIO.draftView.z), alpha: 0.96 };
+      if (activePointerId !== null) {
+        if (e.pointerType !== 'pen') return;
+        endInkPointer(activePointerId);
+        STUDIO.draftStrokes.pop();
+      }
       activePointerId = e.pointerId;
+      beginInkPointer(activePointerId);
       activeStroke = { ...cfg, pts: [worldPt(e)] };
       STUDIO.draftStrokes.push(activeStroke);
       redrawDraftCanvas();
@@ -1837,6 +1937,7 @@
 
     const end = (e) => {
       if (activeStroke && (!e || e.pointerId === activePointerId)) {
+        endInkPointer(activePointerId);
         activeStroke = null;
         activePointerId = null;
         scheduleSaveInk('draft');
@@ -1852,6 +1953,7 @@
     };
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('lostpointercapture', end);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
       if (activeStroke) return;
@@ -1921,9 +2023,7 @@
     let sPaperLeft = 0, sPaperTop = 0, sScale = 1, sInvScale = 1;
     let sOx = 0, sOy = 0;
     let lastDrawPt = null, lastMidPt = null;
-    // Two-finger smooth vertical scroll while in pen mode
-    const scrollTouches = new Map();
-    let twoFingerScrollY = null;
+    let pinch = null;
 
     const hitPaperUnder = (cx, cy) => {
       const prevPe = liveCanvas.style.pointerEvents;
@@ -1959,7 +2059,7 @@
       const range = document.createRange();
       range.setStartBefore(lkToks[lo]);
       range.setEndAfter(lkToks[hi]);
-      const txt = range.toString().replace(/\s+/g, ' ').trim();
+      const txt = selectedEnglishText(range);
       const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
       if (txt.length >= 2 && rects.length) {
         showSelectionTranslationPopover(txt, rects).then(() => {
@@ -2007,7 +2107,7 @@
     const beginDrawingAt = (paper, cfg, startX, startY) => {
       gestureMode = 'draw';
       const pt = { x: (startX - sPaperLeft) * sInvScale, y: (startY - sPaperTop) * sInvScale };
-      const anc = findPaperInkAnchorAtClientY(paper, startY, sScale);
+      const anc = findPaperInkAnchor(paper, startX, startY, sScale);
       let wPts = null;
       if (anc?.id === 'w_input') {
         const wiEl = paper.querySelector('.cet-write-input');
@@ -2015,7 +2115,7 @@
         if (wr && wr.width > 20) {
           wPts = [{
             nx: Math.max(0.002, Math.min(0.998, (startX - wr.left) / wr.width)),
-            row: (startY - (wr.top + 6)) / 36,
+            row: ((startY - wr.top) / STUDIO.paperZoom - 6) / 36,
           }];
         }
       }
@@ -2024,6 +2124,7 @@
         pts: [pt],
         ...(wPts ? { wPts } : {}),
         anchorId: anc ? anc.id : null,
+        anchorBaseLeft: anc?.baseLeft,
         anchorBaseTop: anc ? anc.baseTop : null,
       };
       STUDIO.paperStrokes.push(activeStroke);
@@ -2059,7 +2160,7 @@
       if (activeStroke && STUDIO.paperStrokes.length && STUDIO.paperStrokes[STUDIO.paperStrokes.length - 1] === activeStroke) {
         STUDIO.paperStrokes.pop();
       }
-      STUDIO.activeInkPointers.delete(activePointerId);
+      endInkPointer(activePointerId);
       gestureMode = null;
       activeStroke = null;
       activePointerId = null;
@@ -2077,17 +2178,71 @@
       if (STUDIO.tool !== 'select') e.preventDefault();
     });
 
+    // Read mode receives touches on the DOM, drawing mode on the fixed ink layer.
+    // Filter by where each finger started so a draft finger or the 译 tab never joins a pinch.
+    const scroller = document.querySelector('.stage-scroll');
+    const stage = document.getElementById('stage');
+    const paperTouches = e => Array.from(e.touches).filter(t =>
+      t.target === liveCanvas || scroller.contains(t.target));
+    const distance = (a, b) => Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+    const startPinch = e => {
+      if (e.touches.length < 2 || pinch || activePointerType === 'pen' || STUDIO.animatingLayout) return;
+      const [a, b] = paperTouches(e);
+      if (!b || !stage.querySelector('.cet-paper:not(.pe-paper)')) return;
+      if (e.cancelable) e.preventDefault();
+      abortCurrentGesture();
+      closeReadingPopover();
+      closeToolSubPopover();
+      const rect = stage.getBoundingClientRect();
+      pinch = {
+        ids: [a.identifier, b.identifier],
+        distance: distance(a, b), zoom: STUDIO.paperZoom, scaling: false,
+        x: ((a.clientX + b.clientX) / 2 - rect.left) / STUDIO.paperZoom,
+        y: ((a.clientY + b.clientY) / 2 - rect.top) / STUDIO.paperZoom,
+        scroll: paperScrollTarget(scroller),
+      };
+      schedulePaperScrollRedraw(); // restore any ink touched by the first finger's eraser
+    };
+    const movePinch = e => {
+      if (!pinch) return;
+      if (e.cancelable) e.preventDefault();
+      const touches = paperTouches(e);
+      const [a, b] = pinch.ids.map(id => touches.find(t => t.identifier === id));
+      if (!a || !b) return;
+      const d = distance(a, b);
+      // Swiping with parallel fingers should scroll without magnifying small changes in spacing.
+      if (Math.abs(d - pinch.distance) > 6) pinch.scaling = true;
+      const z = pinch.scaling ? Math.min(4, Math.max(1, pinch.zoom * d / pinch.distance)) : pinch.zoom;
+      if (z !== STUDIO.paperZoom) {
+        STUDIO.paperZoom = z;
+        syncPaperZoomLayout(stage);
+      }
+      // Keep the same point on the paper under the moving midpoint, even at scroll limits.
+      const rect = stage.getBoundingClientRect();
+      scroller.scrollLeft += rect.left + pinch.x * z - (a.clientX + b.clientX) / 2;
+      pinch.scroll.scrollTop += rect.top + pinch.y * z - (a.clientY + b.clientY) / 2;
+      schedulePaperScrollRedraw();
+    };
+    const endPinch = e => {
+      if (!pinch || !Array.from(e.changedTouches).some(t => pinch.ids.includes(t.identifier))) return;
+      pinch = null;
+      STUDIO.suppressClickUntil = Date.now() + 250;
+    };
+    for (const el of [scroller, liveCanvas]) {
+      el.addEventListener('touchstart', startPinch, { passive: false });
+      el.addEventListener('touchmove', movePinch, { passive: false });
+      el.addEventListener('touchend', endPinch);
+      el.addEventListener('touchcancel', endPinch);
+    }
+
     liveCanvas.addEventListener('touchstart', (e) => {
       if (STUDIO.tool === 'select') return;
       if (e.cancelable) e.preventDefault();
     }, { passive: false });
 
     liveCanvas.addEventListener('wheel', (e) => {
-      const sc = document.querySelector('.stage-scroll');
-      const target = (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
-      if (!target) return;
-      target.scrollTop += e.deltaY;
-      if (e.deltaX) target.scrollLeft += e.deltaX;
+      paperScrollTarget(scroller).scrollTop += e.deltaY;
+      if (e.deltaX) scroller.scrollLeft += e.deltaX;
     }, { passive: true });
 
     liveCanvas.addEventListener('pointerdown', (e) => {
@@ -2098,18 +2253,7 @@
       if (!cfg) return;
 
       const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
-      const sc = document.querySelector('.stage-scroll');
-      if (!paper || !sc) return;
-
-      if (e.pointerType === 'touch') {
-        scrollTouches.set(e.pointerId, e.clientY);
-        if (scrollTouches.size >= 2 && activePointerType !== 'pen') {
-          abortCurrentGesture();
-          const ys = [...scrollTouches.values()];
-          twoFingerScrollY = (ys[0] + ys[1]) * 0.5;
-          return;
-        }
-      }
+      if (!paper || pinch) return;
 
       if (activePointerId !== null) {
         if (e.pointerType === 'pen' && activePointerType !== 'pen') {
@@ -2129,8 +2273,7 @@
       const pr = paper.getBoundingClientRect();
       sVpLeft = vp.vr.left; sVpTop = vp.vr.top; sVpW = vp.w; sVpH = vp.h; sDpr = vp.dpr;
       sPaperLeft = pr.left; sPaperTop = pr.top;
-      if (!STUDIO.paperBaseW) STUDIO.paperBaseW = Math.max(1, pr.width);
-      sScale = STUDIO.paperBaseW > 0 ? (pr.width / STUDIO.paperBaseW) : 1;
+      sScale = paperInkScale(pr.width);
       sInvScale = sScale > 0 ? (1 / sScale) : 1;
       sOx = sPaperLeft - sVpLeft;
       sOy = sPaperTop - sVpTop;
@@ -2146,7 +2289,7 @@
       const under = hitPaperUnder(e.clientX, e.clientY);
       downInteractiveEl = under?.closest?.('.cet-blank, .cet-bank-item, .cet-opt, .cet-match-btn, textarea.cet-trans-input, textarea.cet-write-input, .cet-paper button') || null;
       const blankEl = under?.closest?.('.cet-blank');
-      if (blankEl && typeof activeReadingPaper !== 'undefined' && activeReadingPaper && !activeReadingPaper.submitted) {
+      if (blankEl && e.pointerType !== 'touch' && typeof activeReadingPaper !== 'undefined' && activeReadingPaper && !activeReadingPaper.submitted) {
         const qn = Number(blankEl.dataset.qnum);
         const idx = (activeReadingPaper.secAItems || []).findIndex(b => b.qnum === qn);
         if (idx >= 0 && typeof activeBlankIdx !== 'undefined' && activeBlankIdx !== idx) {
@@ -2158,9 +2301,7 @@
 
       activePointerId = e.pointerId;
       activePointerType = e.pointerType || '';
-      STUDIO.activeInkPointers.add(e.pointerId);
-      if (e.pointerType === 'pen') STUDIO.lastPenAt = Date.now();
-      if (STUDIO.xrayPalmHold) clearTimeout(STUDIO.xrayPalmTimer);
+      beginInkPointer(e.pointerId);
       try { liveCanvas.setPointerCapture(e.pointerId); } catch {}
 
       // Scheme D (Hybrid A + B): Check if pointer landed on a readable English word in passage/directions/stem
@@ -2199,7 +2340,7 @@
       if (isRightClick) {
         activePointerId = null;
         activePointerType = '';
-        STUDIO.activeInkPointers.delete(e.pointerId);
+        endInkPointer(e.pointerId);
         return;
       }
 
@@ -2208,23 +2349,8 @@
     });
 
     liveCanvas.addEventListener('pointermove', (e) => {
-      if (scrollTouches.has(e.pointerId)) {
-        scrollTouches.set(e.pointerId, e.clientY);
-        if (twoFingerScrollY !== null && scrollTouches.size >= 2) {
-          e.preventDefault();
-          const ys = [...scrollTouches.values()];
-          const curMid = (ys[0] + ys[1]) * 0.5;
-          const sc = document.querySelector('.stage-scroll');
-          const target = (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
-          if (target) target.scrollTop -= (curMid - twoFingerScrollY);
-          twoFingerScrollY = curMid;
-          return;
-        }
-      }
       if (e.pointerId !== activePointerId || !gestureMode) return;
       e.preventDefault();
-      if (e.pointerType === 'pen') STUDIO.lastPenAt = Date.now();
-
       const distFromDown = Math.hypot(e.clientX - downClientX, e.clientY - downClientY);
       maxMovePx = Math.max(maxMovePx, distFromDown);
 
@@ -2284,7 +2410,7 @@
         if (activeStroke.wPts && wr && wr.width > 20) {
           activeStroke.wPts.push({
             nx: Math.max(0.002, Math.min(0.998, (ev.clientX - wr.left) / wr.width)),
-            row: (ev.clientY - (wr.top + 6)) / 36,
+            row: ((ev.clientY - wr.top) / STUDIO.paperZoom - 6) / 36,
           });
         }
         added = true;
@@ -2299,12 +2425,7 @@
     });
 
     const finish = (e) => {
-      if (e && e.pointerId !== undefined) {
-        STUDIO.activeInkPointers.delete(e.pointerId);
-        if (scrollTouches.delete(e.pointerId) && scrollTouches.size < 2) {
-          twoFingerScrollY = null;
-        }
-      }
+      if (e) endInkPointer(e.pointerId);
       if (!gestureMode || (e && e.pointerId !== activePointerId)) return;
       clearTimeout(holdTimer);
       holdTimer = 0;
@@ -2328,8 +2449,6 @@
       pendingCfg = null;
       lastDrawPt = null;
       lastMidPt = null;
-
-      if (STUDIO.xrayPalmHold) scheduleXrayPalmRelease();
 
       // Scheme D: short tap on word (before 280ms, < 5.5px move) -> instant word gloss!
       if (mode === 'pending') {
@@ -2380,6 +2499,7 @@
     };
     liveCanvas.addEventListener('pointerup', finish);
     liveCanvas.addEventListener('pointercancel', finish);
+    liveCanvas.addEventListener('lostpointercapture', finish);
   }
 
   function findWordTokenAtPoint(paperEl, x, y) {
@@ -2431,7 +2551,7 @@
       const range = document.createRange();
       range.setStartBefore(allToks[lo]);
       range.setEndAfter(allToks[hi]);
-      const txt = range.toString().replace(/\s+/g, ' ').trim();
+      const txt = selectedEnglishText(range);
       const rects = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
       if (txt.length >= 2 && rects.length) {
         showSelectionTranslationPopover(txt, rects).then(() => {
@@ -2582,6 +2702,7 @@
 
     paperEl.addEventListener('touchmove', (e) => {
       if (tId === null) return;
+      if (e.touches.length > 1) return resetTouchDrag(false);
       const touch = [...e.touches].find(x => x.identifier === tId);
       if (!touch) return;
       if (!tActive) {
@@ -2651,8 +2772,13 @@
 
     if (STUDIO.resizeObs) STUDIO.resizeObs.disconnect();
     if (typeof ResizeObserver !== 'undefined') {
-      STUDIO.resizeObs = new ResizeObserver(() => redrawPaperCanvas());
+      STUDIO.resizeObs = new ResizeObserver(() => {
+        if (STUDIO.paperZoom > 1) syncPaperZoomLayout(document.getElementById('stage'));
+        redrawPaperCanvas();
+      });
       STUDIO.resizeObs.observe(paperEl);
+      // The centered paper may already be at max-width while its viewport is still resizing.
+      STUDIO.resizeObs.observe(paperEl.closest('.stage-scroll'));
     }
     redrawPaperCanvas();
   }
@@ -3096,6 +3222,97 @@
     if (wzDot) wzDot.style.background = STUDIO.answerPenColor;
   }
 
+  function setDraftWidth(width) {
+    const handle = document.getElementById('rsDraftDivider');
+    if (!handle || !STUDIO.fs || isPortraitDrawerMode()) {
+      document.body.style.removeProperty('--rs-draft-w');
+      return;
+    }
+    // Keep the draft controls usable and leave space for the exam and its margins.
+    const min = 260;
+    const max = Math.min(window.innerWidth - 360, Math.round(window.innerWidth * 2 / 3));
+    const w = Math.max(min, Math.min(max, Math.round(width)));
+    document.body.style.setProperty('--rs-draft-w', w + 'px');
+    handle.setAttribute('aria-valuemin', min);
+    handle.setAttribute('aria-valuemax', max);
+    handle.setAttribute('aria-valuenow', w);
+    handle.setAttribute('aria-valuetext', '草稿纸占 ' + Math.round(100 * w / window.innerWidth) + '%');
+  }
+
+  function bindDraftDivider(pane) {
+    const handle = pane.querySelector('#rsDraftDivider');
+    const stage = document.getElementById('stage');
+    const sc = stage.parentElement;
+    let drag = null, frame = 0;
+    const direction = () => pane.classList.contains('on-right') ? -1 : 1;
+    const centerX = () => sc.getBoundingClientRect().left + sc.clientWidth / 2;
+    const anchor = () => {
+      const lock = findScrollStabilityAnchor();
+      if (lock && STUDIO.paperZoom > 1) {
+        const rect = stage.getBoundingClientRect();
+        lock.xRatio = (centerX() - rect.left) / rect.width;
+      }
+      return lock;
+    };
+    const resize = (width, lock) => {
+      setDraftWidth(width);
+      if (lock?.xRatio != null && STUDIO.paperZoom > 1) {
+        const rect = stage.getBoundingClientRect();
+        sc.scrollLeft += rect.left + lock.xRatio * rect.width - centerX();
+      }
+      // Hold the visible question still while the text above it wraps at its new width.
+      restoreReadingPosition(lock);
+      redrawDraftCanvas();
+      if (!STUDIO.resizeObs) redrawPaperCanvas();
+    };
+    const save = () => {
+      state.readingDraftRatio = pane.offsetWidth / window.innerWidth;
+      saveState();
+    };
+    const applyDrag = () => {
+      frame = 0;
+      resize(drag.startWidth + drag.dx, drag.lock);
+    };
+    const end = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      cancelAnimationFrame(frame);
+      if (e.type === 'pointerup' && pane.offsetWidth && !isPortraitDrawerMode()) {
+        drag.dx = (e.clientX - drag.startX) * direction();
+        if (drag.dx || pane.offsetWidth !== drag.startWidth) {
+          applyDrag();
+          save();
+        }
+      } else if (pane.offsetWidth && !isPortraitDrawerMode()) {
+        resize(drag.startWidth, drag.lock);
+      }
+      drag = null;
+      frame = 0;
+      handle.classList.remove('dragging');
+    };
+    handle.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (drag || e.button !== 0 || STUDIO.animatingLayout || STUDIO.activeInkPointers.size) return;
+      closeReadingPopover();
+      closeToolSubPopover();
+      try { handle.setPointerCapture(e.pointerId); } catch {}
+      handle.classList.add('dragging');
+      drag = { id: e.pointerId, startX: e.clientX, startWidth: pane.offsetWidth, lock: anchor() };
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dx = (e.clientX - drag.startX) * direction();
+      if (!frame) frame = requestAnimationFrame(applyDrag);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(type, end);
+    handle.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      e.stopPropagation();
+      resize(pane.offsetWidth + (e.key === 'ArrowLeft' ? -20 : 20) * direction(), anchor());
+      save();
+    });
+  }
+
   function ensureStudioChrome() {
     if (!document.getElementById('rsToolbar')) {
       const bar = document.createElement('div');
@@ -3146,7 +3363,7 @@
             if (t === 'grade-pen' && (!STUDIO.draftOpen || STUDIO.sideView !== 'answers')) {
               openReadingAnswerPane(STUDIO.answerSec || 'A');
             } else if (t === 'answer-pen' && STUDIO.draftOpen && STUDIO.sideView === 'answers') {
-              switchReadingSideToDraft();
+              closeReadingAnswerPane();
             }
             if (wasActive && alreadySamePop) closeToolSubPopover();
             else openPenPalettePopover(t, btn);
@@ -3184,13 +3401,7 @@
           });
         }
       };
-      bar.querySelector('#rsAnswerToggle').onclick = () => {
-        if (STUDIO.draftOpen && STUDIO.sideView === 'answers') {
-          switchReadingSideToDraft();
-        } else {
-          openReadingAnswerPane(STUDIO.answerSec || 'A');
-        }
-      };
+      bar.querySelector('#rsAnswerToggle').onclick = () => toggleReadingAnswerPane(STUDIO.answerSec || 'A');
       bar.querySelector('#rsSwapSideBtn').onclick = () => {
         const draftOpenLandscape = STUDIO.draftOpen && !isPortraitDrawerMode();
         if (draftOpenLandscape) {
@@ -3260,8 +3471,11 @@
             <b>无界自由草稿区</b>
             <span>笔色同步顶部「答题笔」 · 鼠标右键或双指自由拖拽平移 · Ctrl+滚轮缩放</span>
           </div>
-        </div>`;
+        </div>
+        <div id="rsDraftDivider" role="separator" tabindex="0" aria-orientation="vertical"
+          aria-controls="rsDraftPane" aria-label="调整草稿纸宽度" title="左右拖动调整草稿纸与试卷宽度"></div>`;
       document.body.appendChild(pane);
+      bindDraftDivider(pane);
 
       const syncDraftToolBtns = () => {
         const penBtn = pane.querySelector('#rsDraftPen');
@@ -3351,10 +3565,6 @@
         document.body.appendChild(el);
 
         let rPid = null, rStartY = 0, rStartTop = 0, glowTm = 0;
-        const getScrollTarget = () => {
-          const sc = document.querySelector('.stage-scroll');
-          return (sc && sc.scrollHeight > sc.clientHeight + 2) ? sc : (document.scrollingElement || document.documentElement);
-        };
         const endRail = (e) => {
           if (rPid === null || (e && e.pointerId !== rPid)) return;
           rPid = null;
@@ -3367,7 +3577,7 @@
           if (e.button !== 0 && e.pointerType === 'mouse') return;
           e.preventDefault();
           e.stopPropagation();
-          const target = getScrollTarget();
+          const target = paperScrollTarget();
           if (!target) return;
           rPid = e.pointerId;
           rStartY = e.clientY;
@@ -3379,7 +3589,7 @@
         el.addEventListener('pointermove', (e) => {
           if (rPid === null || e.pointerId !== rPid) return;
           e.preventDefault();
-          const target = getScrollTarget();
+          const target = paperScrollTarget();
           if (!target) return;
           const dy = e.clientY - rStartY;
           target.scrollTop = Math.max(0, Math.min(target.scrollHeight - target.clientHeight, rStartTop - dy * 1.4));
@@ -3389,7 +3599,7 @@
         el.addEventListener('pointercancel', endRail);
         el.addEventListener('wheel', (e) => {
           if (!el.classList.contains('active-side')) return;
-          const target = getScrollTarget();
+          const target = paperScrollTarget();
           if (!target) return;
           target.scrollTop += e.deltaY;
           el.classList.add('glowing');
@@ -3562,8 +3772,8 @@
     const duration = 360;
 
     if (rPaper0 && rPaper1) {
-      const dx = rPaper0.left - rPaper1.left;
-      const dy = rPaper0.top - rPaper1.top;
+      const dx = (rPaper0.left - rPaper1.left) / STUDIO.paperZoom;
+      const dy = (rPaper0.top - rPaper1.top) / STUDIO.paperZoom;
       if (Math.abs(dx) > 1.5 || Math.abs(dy) > 1.5) {
         const targetEl = paper || sc;
         anims.push(targetEl.animate(
@@ -3625,7 +3835,7 @@
     STUDIO.flipAnims = anims;
     let remaining = anims.length;
     const onDone = () => {
-      if (--remaining > 0) return;
+      if (--remaining > 0 || STUDIO.flipAnims !== anims) return;
       STUDIO.flipAnims = [];
       if (STUDIO.closingPaneEl) {
         STUDIO.closingPaneEl.hidden = true;
@@ -3633,6 +3843,8 @@
         STUDIO.closingPaneEl.style.pointerEvents = '';
         STUDIO.closingPaneEl = null;
       }
+      // Release fill:both so a later non-animated open doesn't inherit the offscreen pose.
+      anims.forEach(a => a.cancel());
       ['rsDraftPane', 'rsAnswerPane'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
@@ -3664,6 +3876,8 @@
 
     document.body.classList.toggle('reading-fs-draft', sideVisible);
     document.body.classList.toggle('reading-fs-paper-left', sideVisible && onRight);
+    const ratio = state.readingDraftRatio;
+    setDraftWidth(Number.isFinite(ratio) ? window.innerWidth * ratio : Math.min(480, Math.max(290, window.innerWidth * 0.36)));
 
     if (bar) bar.hidden = !STUDIO.fs;
     if (draftPane) {
@@ -3940,6 +4154,8 @@
     const draftPane = document.getElementById('rsDraftPane');
     const ansPane = document.getElementById('rsAnswerPane');
 
+    // Switching answer sections must not replace the state from before opening answers.
+    if (STUDIO.sideView !== 'answers') STUDIO.draftBeforeAnswers = STUDIO.draftOpen;
     if (STUDIO.draftOpen && STUDIO.sideView === 'draft') {
       // Silky slide draft pad OUT to screen edge -> slide Answer Panel IN from screen edge!
       STUDIO.sideView = 'answers';
@@ -3961,10 +4177,20 @@
 
   function toggleReadingAnswerPane(sec = 'A') {
     if (STUDIO.fs && STUDIO.draftOpen && STUDIO.sideView === 'answers') {
-      switchReadingSideToDraft();
+      closeReadingAnswerPane();
     } else {
       openReadingAnswerPane(sec);
     }
+  }
+
+  function closeReadingAnswerPane() {
+    if (STUDIO.draftBeforeAnswers) return switchReadingSideToDraft();
+    animateStudioFlip(() => {
+      STUDIO.sideView = 'draft';
+      STUDIO.draftOpen = false;
+      applyStudioLayoutState(true);
+    });
+    if (typeof playSfx === 'function') playSfx('flip');
   }
 
   function switchReadingSideToDraft() {
@@ -4143,6 +4369,7 @@
     STUDIO.sideView = initialSideView === 'answers' ? 'answers' : 'draft';
     // Draft pane stays closed by default on fullscreen expand; user clicks 「草稿纸」 whenever needed!
     STUDIO.draftOpen = (initialSideView === 'answers');
+    STUDIO.draftBeforeAnswers = false;
     // Scheme D: default directly into active Answer Pen so user can BOTH write AND lookup seamlessly with zero mode switch!
     STUDIO.tool = STUDIO.lastDrawTool || 'answer-pen';
 
@@ -4173,6 +4400,7 @@
 
   function exitReadingStudio(animate = true) {
     if (!STUDIO.fs) return;
+    resetPaperZoom();
     STUDIO.fs = false;
     STUDIO.tool = 'select';
     closeReadingPopover();
@@ -4208,18 +4436,24 @@
     const paper = typeof activeReadingPaper !== 'undefined' ? activeReadingPaper : null;
     if (!paperEl || !paper || !STUDIO.paperStrokes.length) return null;
 
-    const pr = paperEl.getBoundingClientRect();
+    // Keep the recognition crop and its padding in unzoomed paper pixels.
+    const zoom = STUDIO.paperZoom;
+    const unscaledRect = el => {
+      const r = el.getBoundingClientRect();
+      return new DOMRect(r.left / zoom, r.top / zoom, r.width / zoom, r.height / zoom);
+    };
+    const pr = unscaledRect(paperEl);
     const scale = (STUDIO.paperBaseW > 0 && pr.width > 0) ? (pr.width / STUDIO.paperBaseW) : 1;
 
     // Collect non-eraser strokes in current paper CSS px with live block-anchored Y offsets
-    const anchorTopMap = getPaperAnchorTopMap(paperEl);
+    const anchors = getPaperAnchorMap(paperEl, zoom);
     const strokeBoxes = [];
     for (const s of STUDIO.paperStrokes) {
       if (s.tool === 'eraser' || !s.pts?.length) continue;
-      const dy = getPaperStrokeDy(s, scale, anchorTopMap);
+      const { dx, dy } = paperStrokeOffset(s, scale, anchors);
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       const pts = s.pts.map(p => {
-        const x = p.x * scale, y = p.y * scale + dy;
+        const x = p.x * scale + dx, y = p.y * scale + dy;
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
         return { x, y };
@@ -4234,7 +4468,7 @@
     const blankMeta = blankEls.map((el, idx) => {
       const b = paper.secAItems?.[idx];
       if (!b) return null;
-      const r = el.getBoundingClientRect();
+      const r = unscaledRect(el);
       const bx = r.left - pr.left, by = r.top - pr.top, bw = r.width, bh = r.height;
       const padX = 56, padY = 26;
       return {
@@ -4284,7 +4518,7 @@
       const qn = Number(el.dataset.qnum);
       const q = (paper.secBQuestions || []).find(x => x.qnum === qn);
       if (!q || paper.answersB?.[qn]) return; // Skip already click-selected questions
-      const r = el.getBoundingClientRect();
+      const r = unscaledRect(el);
       const rx0 = Math.max(0, r.left - pr.left - 24);
       const ry0 = Math.max(0, r.top - pr.top - 16);
       const rx1 = Math.min(pr.width, r.right - pr.left + 24);
@@ -4292,7 +4526,7 @@
       const hits = strokeBoxes.filter(sb => sb.maxX >= rx0 && sb.minX <= rx1 && sb.maxY >= ry0 && sb.minY <= ry1);
       if (hits.length) {
         const optBoxes = [...el.querySelectorAll('.cet-match-btn')].map((oEl) => {
-          const or = oEl.getBoundingClientRect();
+          const or = unscaledRect(oEl);
           return { x: or.left - pr.left - rx0, y: or.top - pr.top - ry0, w: or.width, h: or.height, letter: oEl.textContent.trim() };
         });
         regions.push({
@@ -4312,7 +4546,7 @@
       const qn = Number(el.dataset.qnum);
       const q = allChoices.find(x => x.qnum === qn);
       if (!q || paper.answersC?.[qn]) return; // Skip already click-selected questions
-      const r = el.getBoundingClientRect();
+      const r = unscaledRect(el);
       const rx0 = Math.max(0, r.left - pr.left - 24);
       const ry0 = Math.max(0, r.top - pr.top - 16);
       const rx1 = Math.min(pr.width, r.right - pr.left + 24);
@@ -4320,7 +4554,7 @@
       const hits = strokeBoxes.filter(sb => sb.maxX >= rx0 && sb.minX <= rx1 && sb.maxY >= ry0 && sb.minY <= ry1);
       if (hits.length) {
         const optBoxes = [...el.querySelectorAll('.cet-opt')].map((oEl, oi) => {
-          const or = oEl.getBoundingClientRect();
+          const or = unscaledRect(oEl);
           return { x: or.left - pr.left - rx0, y: or.top - pr.top - ry0, w: or.width, h: or.height, letter: 'ABCD'[oi] || '' };
         });
         regions.push({
@@ -4339,7 +4573,7 @@
       const qn = Number(el.dataset.qnum);
       const t = (paper.secDTrans || []).find(x => x.qnum === qn);
       if (!t) return;
-      const r = el.getBoundingClientRect();
+      const r = unscaledRect(el);
       const rx0 = Math.max(0, r.left - pr.left - 16);
       const ry0 = Math.max(0, r.top - pr.top - 12);
       const rx1 = Math.min(pr.width, r.right - pr.left + 16);
@@ -4358,7 +4592,7 @@
     // Section E: Writing card (handwritten English essay!)
     const writeCard = paperEl.querySelector('.cet-write-card');
     if (writeCard && paper.secEWriting) {
-      const r = writeCard.getBoundingClientRect();
+      const r = unscaledRect(writeCard);
       const rx0 = Math.max(0, r.left - pr.left - 16);
       const ry0 = Math.max(0, r.top - pr.top - 12);
       const rx1 = Math.min(pr.width, r.right - pr.left + 16);
@@ -4463,6 +4697,21 @@
       }
     });
 
+    const isGradeOrRedStroke = (s) => {
+      if (!s) return false;
+      if (s.tool === 'grade-pen') return true;
+      const hex = String(s.color || '').trim().toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(hex)) {
+        const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+        if (r >= 170 && g <= 95 && b <= 95) return true;
+      }
+      return false;
+    };
+    const gradePenQnums = new Set();
+    regions.forEach(reg => {
+      if (reg.hits?.some(h => isGradeOrRedStroke(h.s))) gradePenQnums.add(reg.qnum);
+    });
+
     return {
       imageData: canvas.toDataURL('image/png'),
       secAQnums: regions.filter(r => r.kind === 'secA').map(r => r.qnum),
@@ -4470,6 +4719,7 @@
       secCQnums: regions.filter(r => r.kind === 'secC').map(r => r.qnum),
       secDQnums: regions.filter(r => r.kind === 'secD').map(r => r.qnum),
       hasSecE: regions.some(r => r.kind === 'secE'),
+      gradePenQnums,
     };
   }
 
@@ -4516,15 +4766,15 @@
     try {
       const bankLetters = (paper.bankWords || []).map(w => `${w.letter}:${w.word}`).join(', ');
       const prompt = [
-        '你是专业英语阅卷视觉识别专家。图中每个带标题的方框对应英语阅读卷的一道题：',
-        '1) Section A 选词填空：用户在空格附近手写字母(A-L)或单词；Section B 段落匹配：手写段落字母(A-D)或打勾；Section C 选择题：在选项 A/B/C/D 上圈选、打勾或手写字母。',
-        '2) 【重要·兼容已红笔自主批改的卷面】：用户可能先用蓝色/黑色答题笔写了原始答案，核对答案后又用红色批改笔在自己写错的答案上画了红色斜线(/)或红叉(✕)并在旁边用红笔写上订正，或用红笔打勾(✓)表示做对。',
-        '   - 若某题原始答案被红斜线/红叉划掉（哪怕旁边红笔改成了正解），请在 selfGrade 中将该题标为 "bad"（并在对应 secA/B/C 中优先填用户原本写错的字母，绝不要把红笔订正误判为用户一次做对！）；',
-        '   - 若某题仅有打勾(✓)确认做对，请在 selfGrade 中标为 "ok"（同时尽可能填出其所选字母）。',
-        '3) Section D 翻译题：请完整准确地将方框内用户手写的中文译文转写到 secD 对象中（忽略无关涂鸦或红笔批注）。',
-        '4) Section E 写作题：请将方框内用户手写的英文作文转写到 secE 字符串中。',
+        '你是专业英语阅卷视觉识别专家。你的唯一任务是【忠实转写】图中用户在各题方框里手写的选项字母、勾选和译文。你不知道标准答案，严禁猜测题目对错！',
+        '1) Section A 选词填空：忠实识别用户在空格附近手写的字母(A-L)或单词；Section B 段落匹配：识别手写的段落字母(A-F)或勾选；Section C 选择题：识别用户在选项 A/B/C/D 上圈选、打勾或手写的字母。',
+        '2) 【极重要·selfGrade 严格规则】：',
+        '   - 只有当你明确看到用户用【与答题笔不同的红色批改笔】在原答案上画了红斜线(/)、红叉(✕)表示做错，或仅画了红笔打勾(✓)自批时，才填写 selfGrade（"bad" 表示红笔划错/订正，"ok" 表示纯红笔打勾）。',
+        '   - 如果卷面只有正常的蓝色/黑色答题笔迹、没有红笔自批符号，selfGrade 必须严格返回空对象 {}！绝不要因为用户写了字母就给 selfGrade 填 "ok"！',
+        '3) Section D 翻译题：完整准确转写手写中文译文到 secD。',
+        '4) Section E 写作题：完整准确转写手写英文作文到 secE。',
         '请只识别明确作答的题号（纯空白/普通阅读下划线省略），返回严格 JSON：',
-        '{"secA":{"26":"G"},"secB":{"36":"B"},"secC":{"46":"A"},"selfGrade":{"26":"ok","27":"bad"},"secD":{"51":"手写中文译文"},"secE":""}'
+        '{"secA":{"26":"G"},"secB":{"36":"B"},"secC":{"46":"A"},"selfGrade":{},"secD":{"51":"手写中文译文"},"secE":""}'
       ].join('\n');
       const out = await personalModel(prompt, {
         secA_questions: snap.secAQnums,
@@ -4590,7 +4840,11 @@
         for (const [k, v] of Object.entries(out.selfGrade)) {
           const qn = Number(k);
           const verdict = String(v || '').toLowerCase().trim();
-          if (Number.isFinite(qn) && (verdict === 'ok' || verdict === 'bad')) {
+          // Hard guard: only honor AI selfGrade when the question actually contains red/grade-pen strokes!
+          // Never let AI hallucinate "ok" on normal blue/black handwriting to override the real answer key!
+          if (!Number.isFinite(qn) || !snap.gradePenQnums?.has(qn)) continue;
+          const alreadyHasPicked = Boolean(paper.answersA?.[qn] || paper.answersB?.[qn] || paper.answersC?.[qn]);
+          if (verdict === 'bad' || (verdict === 'ok' && !alreadyHasPicked)) {
             paper.selfGradeMap[qn] = verdict;
             filledCount++;
           }
@@ -4681,35 +4935,39 @@
     const paper = document.querySelector('#stage .cet-paper:not(.pe-paper)');
     if (!sc || !paper) return null;
     const scRect = sc.getBoundingClientRect();
+    const bar = document.getElementById('rsToolbar');
+    const top = Math.max(0, scRect.top, bar?.getBoundingClientRect().bottom || 0);
     const nodes = paper.querySelectorAll(PAPER_INK_ANCHOR_SEL);
-    let anchor = null;
-    for (let i = 0; i < nodes.length; i++) {
-      const r = nodes[i].getBoundingClientRect();
-      if (r.height > 0 && r.bottom > scRect.top + 12) {
-        anchor = nodes[i];
-        break;
+    for (const block of nodes) {
+      const r = block.getBoundingClientRect();
+      if (r.height <= 0 || r.bottom <= top + 12) continue;
+      let anchor = block;
+      if (block.matches('.cet-passage > p')) {
+        // A visible paragraph can start many sentences above the viewport.
+        // Keep the first visible line, not the top of that paragraph, in place.
+        for (const word of block.querySelectorAll('.rs-w, .cet-blank')) {
+          const wr = word.getBoundingClientRect();
+          if (wr.bottom <= top + 8 || wr.right <= scRect.left || wr.left >= scRect.right) continue;
+          anchor = word;
+          break;
+        }
       }
+      return { sc, anchor, top: anchor.getBoundingClientRect().top };
     }
-    if (!anchor) return null;
-    return {
-      sc,
-      anchor,
-      scTop: scRect.top,
-      offset: anchor.getBoundingClientRect().top - scRect.top,
-    };
+    return null;
+  }
+
+  function restoreReadingPosition(lock) {
+    if (!lock?.anchor.isConnected) return;
+    const delta = lock.anchor.getBoundingClientRect().top - lock.top;
+    if (Math.abs(delta) > 0.5) paperScrollTarget(lock.sc).scrollTop += delta;
   }
 
   function runXrayLayoutSyncLoop(scrollLock) {
     if (STUDIO.xraySyncRaf) cancelAnimationFrame(STUDIO.xraySyncRaf);
     const startTs = performance.now();
     const step = (now) => {
-      if (scrollLock && scrollLock.anchor && scrollLock.anchor.isConnected) {
-        const curOffset = scrollLock.anchor.getBoundingClientRect().top - scrollLock.scTop;
-        const diff = curOffset - scrollLock.offset;
-        if (Math.abs(diff) > 0.4) {
-          scrollLock.sc.scrollTop += diff;
-        }
-      }
+      restoreReadingPosition(scrollLock);
       if (STUDIO.paperStrokes.length) redrawPaperCanvas();
       if (now - startTs < 290) {
         STUDIO.xraySyncRaf = requestAnimationFrame(step);
@@ -4718,6 +4976,7 @@
         if (STUDIO.paperStrokes.length) redrawPaperCanvas();
       }
     };
+    restoreReadingPosition(scrollLock);
     STUDIO.xraySyncRaf = requestAnimationFrame(step);
   }
 
@@ -4762,10 +5021,9 @@
     let origEdge = 'left';
     let origTopPx = 0;
     let pointerId = null;
+    let thumb = false;
     let wasLocked = false;
     let moved = false;
-    let detached = false;
-    let curX = 0;
     let curY = 0;
     let snapTargetEdge = 'left';
     let snapAnim = null;
@@ -4779,6 +5037,32 @@
 
     const getSnapThreshold = () => Math.max(82, Math.min(230, window.innerWidth * 0.20));
 
+    const glideToEdge = (from, edge) => {
+      if (!from || typeof btn.animate !== 'function') return;
+      const to = btn.getBoundingClientRect();
+      // Match the floating circle at release, including its size. A right-docked
+      // button grows towards the left so its right edge is the reference point.
+      const dx = edge === 'left' ? from.left - to.left : from.right - to.right;
+      const dy = (from.top + from.bottom - to.top - to.bottom) / 2;
+      const distance = Math.hypot(dx, dy);
+      if (distance < 2 && from.width === to.width) return;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const duration = reduced ? 120 : Math.min(560, 250 + distance * 0.4);
+      const anim = btn.animate([
+        {
+          transform: `translate3d(${dx}px, calc(-50% + ${dy}px), 0)`,
+          width: from.width + 'px', height: from.height + 'px', borderRadius: '50%',
+        },
+        {
+          transform: 'translate3d(0, -50%, 0)',
+          width: to.width + 'px', height: to.height + 'px',
+          borderRadius: edge === 'left' ? '0 13px 13px 0' : '13px 0 0 13px',
+        },
+      ], { duration, easing: 'cubic-bezier(0.33, 0.04, 0.25, 1)' });
+      snapAnim = anim;
+      anim.onfinish = anim.oncancel = () => { if (snapAnim === anim) snapAnim = null; };
+    };
+
     // Prevent browser touch-gesture / multi-touch pinch interference while left thumb holds 译 and right hand writes!
     btn.addEventListener('touchstart', (e) => {
       if (e.cancelable) e.preventDefault();
@@ -4788,7 +5072,9 @@
       if (pointerId === null || e.pointerId !== pointerId) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
-      if (!moved && Math.hypot(dx, dy) > 10) {
+      const holding = thumb && Date.now() - downTime >= 210;
+      if (!moved && thumb && STUDIO.activeInkPointers.size) return;
+      if (!moved && Math.hypot(dx, dy) > (holding ? 26 : 10)) {
         moved = true;
         STUDIO.xrayPeeking = false;
         STUDIO.xrayPalmHold = false;
@@ -4809,14 +5095,12 @@
       const threshold = getSnapThreshold();
 
       if (inward > 18) {
-        detached = true;
         btn.classList.add('detached');
-        curX = Math.max(20, Math.min(vw - 20, e.clientX));
+        const curX = Math.max(20, Math.min(vw - 20, e.clientX));
         btn.style.left = curX + 'px';
         btn.style.right = 'auto';
         btn.style.transform = 'translate3d(-50%, -50%, 0)';
       } else {
-        detached = false;
         btn.classList.remove('detached');
         btn.style.left = '';
         btn.style.right = '';
@@ -4847,23 +5131,23 @@
       try { if (btn.hasPointerCapture && btn.hasPointerCapture(pid)) btn.releasePointerCapture(pid); } catch {}
 
       const releaseRect = moved ? btn.getBoundingClientRect() : null;
-      const wasDetached = detached;
       const didMove = moved;
       const finalEdge = cancelled ? origEdge : snapTargetEdge;
       resetDragVisuals();
 
       if (cancelled) {
         STUDIO.xrayPeeking = false;
-        // Android stylus palm-rejection fires pointercancel on left thumb the moment right-hand pen approaches/touches!
-        // Keep X-Ray smoothly open via xrayPalmHold while right hand is writing!
-        if (!didMove && (STUDIO.activeInkPointers.size > 0 || (Date.now() - STUDIO.lastPenAt) < 550)) {
+        STUDIO.xrayLocked = wasLocked;
+        if (!didMove && thumb && !wasLocked) {
+          // Palm rejection can arrive BEFORE the first pen event. Give the pen
+          // time to take over, including when the user writes on the draft.
           STUDIO.xrayPalmHold = true;
           syncXrayVisualState();
-          scheduleXrayPalmRelease();
+          scheduleXrayPalmRelease(Date.now() - STUDIO.lastPenAt < 550 ? 1500 : 600);
           return;
         }
-        STUDIO.xrayLocked = wasLocked;
         syncXrayTabPosition();
+        if (didMove) glideToEdge(releaseRect, origEdge);
         return;
       }
 
@@ -4880,25 +5164,7 @@
         STUDIO.xrayLocked = wasLocked;
         syncXrayTabPosition();
 
-        if (wasDetached && releaseRect && typeof btn.animate === 'function') {
-          const targetRect = btn.getBoundingClientRect();
-          const gx = releaseRect.left - targetRect.left;
-          const gy = releaseRect.top - targetRect.top;
-          if (Math.abs(gx) > 2 || Math.abs(gy) > 2) {
-            snapAnim = btn.animate(
-              [
-                { transform: `translate3d(${gx}px, calc(-50% + ${gy}px), 0)` },
-                { transform: 'translate3d(0, -50%, 0)' }
-              ],
-              { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-            );
-            snapAnim.onfinish = () => { snapAnim = null; resetDragVisuals(); };
-            snapAnim.oncancel = () => { snapAnim = null; resetDragVisuals(); };
-          }
-        }
-        if (finalEdge !== origEdge && typeof showKeyToast === 'function') {
-          showKeyToast(finalEdge === 'left' ? '「译」已吸附至左边框' : '「译」已吸附至右边框', '');
-        }
+        glideToEdge(releaseRect, finalEdge);
         return;
       }
 
@@ -4906,8 +5172,13 @@
       STUDIO.xrayPeeking = false;
       STUDIO.xrayPalmHold = false;
       clearTimeout(STUDIO.xrayPalmTimer);
-      if (heldMs >= 210) {
+      if (heldMs >= 210 || (thumb && STUDIO.activeInkPointers.size)) {
         STUDIO.xrayLocked = false;
+        if (thumb) {
+          // Some digitizers report a synthetic up instead of cancel just before pen-down.
+          STUDIO.xrayPalmHold = true;
+          scheduleXrayPalmRelease(120);
+        }
       } else {
         STUDIO.xrayLocked = !wasLocked;
       }
@@ -4919,7 +5190,7 @@
     const onWinCancel = (e) => finishPointer(e, true);
 
     btn.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (pointerId !== null || (e.button !== 0 && e.pointerType === 'mouse')) return;
       e.preventDefault();
       e.stopPropagation();
       if (snapAnim) { try { snapAnim.cancel(); } catch {} snapAnim = null; }
@@ -4928,6 +5199,7 @@
       STUDIO.xrayPalmHold = false;
 
       pointerId = e.pointerId;
+      thumb = e.pointerType === 'touch';
       downTime = Date.now();
       startX = e.clientX;
       startY = e.clientY;
@@ -4935,12 +5207,11 @@
       snapTargetEdge = origEdge;
       const r = btn.getBoundingClientRect();
       origTopPx = r.top + r.height / 2;
-      curX = r.left + r.width / 2;
       curY = origTopPx;
       wasLocked = STUDIO.xrayLocked;
       moved = false;
-      detached = false;
-      // Do NOT call setPointerCapture on stationary hold so concurrent right-hand writing works seamlessly!
+      // Capture only this contact. Other pointers remain available to both canvases.
+      try { btn.setPointerCapture(pointerId); } catch {}
       window.addEventListener('pointermove', onWinMove);
       window.addEventListener('pointerup', onWinUp);
       window.addEventListener('pointercancel', onWinCancel);
@@ -4949,8 +5220,8 @@
       if (typeof haptic === 'function') haptic('tap', 'touch');
     });
 
-    btn.addEventListener('lostpointercapture', () => {
-      if (pointerId !== null && moved) finishPointer(null, false);
+    btn.addEventListener('lostpointercapture', e => {
+      if (e.pointerId === pointerId) finishPointer(e, !moved);
     });
 
     document.body.appendChild(btn);
@@ -5000,6 +5271,7 @@
     );
 
     if (!isReadingPaper) {
+      resetPaperZoom();
       closeReadingPopover();
       closeWritingZoomStudio(false);
       hidePaperInkLayers();
@@ -5015,11 +5287,12 @@
       return;
     }
 
+    const pid = `${state.subject}:${activeReadingPaper.id || 'cur'}`;
+    if (STUDIO.paperId !== pid) resetPaperZoom();
     const paperEl = document.querySelector('#stage .cet-paper:not(.pe-paper)');
     tokenizeReadingWords(paperEl);
     mountPaperInkLayer(paperEl);
 
-    const pid = `${state.subject}:${activeReadingPaper.id || 'cur'}`;
     if (STUDIO.paperId !== pid) {
       STUDIO.sideView = 'draft';
       STUDIO.xrayLocked = false;
@@ -5027,6 +5300,12 @@
     } else {
       redrawPaperCanvas();
       updateSectionCheckButtons();
+      // Preserve an open translation popover across non-navigating in-place paper refreshes
+      if (STUDIO.popoverEl && !STUDIO.popoverEl.hidden) {
+        const sc = document.querySelector('.stage-scroll');
+        STUDIO.popoverOpenedAt = Date.now();
+        if (sc) STUDIO.popoverScrollTop = sc.scrollTop;
+      }
     }
 
     if (STUDIO.fs) {
@@ -5054,7 +5333,7 @@
       document.querySelectorAll('.rs-hw-tip-wrap.tip-open').forEach(w => w.classList.remove('tip-open'));
     }
     if (!elTarget?.closest?.('#rsToolSubPop, #rsToolbar, #rsWzPen, .dd-wheel-trigger')) closeToolSubPopover();
-    if (elTarget?.closest?.('#rsPopover, #rsToolSubPop, #rsWzPen, .dd-wheel-trigger')) return;
+    if (elTarget?.closest?.('#rsPopover, #rsToolSubPop, #rsWzPen, .dd-wheel-trigger, #keyToast, #netToast')) return;
 
     const paperEl = document.querySelector('#stage .cet-paper');
     if (!paperEl || !elTarget || !paperEl.contains(elTarget)) {
@@ -5155,7 +5434,9 @@
   }, true);
 
   window.addEventListener('blur', () => {
-    if (STUDIO.xraySpaceHold || STUDIO.xrayPeeking) {
+    if (STUDIO.xraySpaceHold || STUDIO.xrayPeeking || STUDIO.xrayPalmHold) {
+      clearTimeout(STUDIO.xrayPalmTimer);
+      STUDIO.xrayPalmHold = false;
       STUDIO.xraySpaceHold = false;
       STUDIO.xrayPeeking = false;
       syncXrayVisualState();
@@ -5245,15 +5526,14 @@
     const pr = paperEl.getBoundingClientRect();
     const wr = wiEl.getBoundingClientRect();
     if (!pr.width || !wr.width) return null;
-    if (!STUDIO.paperBaseW) STUDIO.paperBaseW = pr.width;
-    const sc = STUDIO.paperBaseW > 0 ? (pr.width / STUDIO.paperBaseW) : 1;
+    const sc = paperInkScale(pr.width);
     const inv = sc > 0 ? (1 / sc) : 1;
     return {
       left: (wr.left - pr.left) * inv,
       top: (wr.top - pr.top) * inv,
       width: Math.max(100, wr.width * inv),
-      rowH: 36 * inv,
-      padTop: 6 * inv,
+      rowH: 36 * STUDIO.paperZoom * inv,
+      padTop: 6 * STUDIO.paperZoom * inv,
     };
   }
 
