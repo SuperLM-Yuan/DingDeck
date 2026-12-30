@@ -185,12 +185,19 @@ function applyRemoteStateSafely(remoteState) {
   if (!remoteState || typeof remoteState !== "object") return false;
   const prevSnap = JSON.stringify({ vp: state.vocabProg, qp: state.quizProg, cd: (state.customDecks || []).length, cv: Object.keys(state.conceptVault || {}).length, vv: Object.keys(state.vocabVault || {}).length, daily: state.daily, exams: state.examCountdowns });
 
-  // Preserve per-device UI prefs (dark, volume, volKey, layout, uiStyle, sfx)
+  // Preserve per-device UI prefs (dark, volume, volKey, keyOpMode, layout, uiStyle, sfx)
   const localPrefs = {
     dark: state.dark,
     uiStyle: state.uiStyle,
     sfx: state.sfx,
     volKey: state.volKey,
+    choiceKeyMode: state.choiceKeyMode,
+    keyOpMode: state.keyOpMode,
+    holdStage1Ms: state.holdStage1Ms,
+    holdStage2Ms: state.holdStage2Ms,
+    choiceConfirmMs: state.choiceConfirmMs,
+    mpencilDoubleTap: state.mpencilDoubleTap,
+    mpencilWheelSide: state.mpencilWheelSide,
     volume: state.volume,
     layout: state.layout ? Object.assign({}, state.layout) : undefined,
     deskZenLayout: state.deskZenLayout ? Object.assign({}, state.deskZenLayout) : undefined,

@@ -36,7 +36,7 @@ body.ob-records-active #recordsModal { z-index:99 !important; }
 .records-sheet h3 { margin:0 }
 #recordsContent {
   overflow-y:auto; overscroll-behavior:contain;
-  padding:14px 22px 28px 18px;
+  padding:14px 20px 28px 20px;
   background:var(--bg); font-size:14px; font-variant-numeric:tabular-nums;
   scrollbar-width:none; -ms-overflow-style:none;
 }
@@ -179,9 +179,9 @@ body.dark .rec-scroll-glow .rsg-aurora::after {
 .wall-detail { display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden }
 .wall-detail > div { min-height:0; overflow:hidden }
 .wall-item.expanded .wall-detail { grid-template-rows:1fr; opacity:1; visibility:visible }
-/* Lay out detail text at its final width throughout the reveal. */
+/* Lay out detail text at its final width throughout the reveal (synced to 1.82fr / minmax(44px,.18fr) -> symmetric 10px left/right margins!). */
 @supports (width: 1cqw) {
-  .wall-detail .mastery-body, .wall-item.expanded .wall-summary { width:calc(78cqw - 29px) }
+  .wall-detail .mastery-body, .wall-item.expanded .wall-summary { width:calc(min(91cqw - 7px, 100cqw - 52px) - 22px) }
   .wall-pair:is(.left,.right) .wall-item:not(.expanded) .wall-summary { width:calc(50cqw - 26px) }
 }
 .wall-detail .mastery-body { margin:0; padding-bottom:14px }
@@ -206,7 +206,7 @@ body.dark .rec-scroll-glow .rsg-aurora::after {
   .wall-spine { font-size:13.5px }
   .wall-item { padding:0 8px }
   @supports (width: 1cqw) {
-    .wall-detail .mastery-body, .wall-item.expanded .wall-summary { width:calc(89cqw - 22px) }
+    .wall-detail .mastery-body, .wall-item.expanded .wall-summary { width:calc(89cqw - 23px) }
   }
 }
 @media(max-width:420px) {
@@ -1043,6 +1043,191 @@ body.dark .opt-focus-group {
   box-shadow:0 0 10px rgba(59,130,246,0.40);
   transform-origin:left center;
   animation:optConfirmFill var(--confirm-ms, 700ms) linear forwards;
+  pointer-events:none;
+}
+
+/* ④ 单按与长按：实时滑档高亮与底部柔和蓄力流光 */
+.q-opt.opt-hold-active {
+  position:relative; overflow:hidden;
+  border-color:#2563EB !important;
+  background:linear-gradient(135deg, rgba(37,99,235,0.16), rgba(59,130,246,0.08)) !important;
+  box-shadow:0 0 0 3px rgba(37,99,235,0.26), 0 8px 20px rgba(37,99,235,0.15);
+  transform:scale(1.024);
+  z-index:3;
+  transition:transform .14s cubic-bezier(0.22,1,0.36,1), border-color .12s ease, background .12s ease, box-shadow .14s ease;
+}
+.q-opt.opt-hold-active:not(.opt-hold-max)::after {
+  content:"";
+  position:absolute; left:0; bottom:0; height:3px; width:100%;
+  background:linear-gradient(90deg, rgba(59,130,246,0.10) 0%, rgba(59,130,246,0.46) 65%, rgba(96,165,250,0.92) 100%);
+  box-shadow:0 0 10px rgba(59,130,246,0.44);
+  transform-origin:left center;
+  animation:optConfirmFill var(--hold-ms, 280ms) linear forwards;
+  pointer-events:none;
+}
+.q-opt.opt-hold-active.opt-hold-max {
+  border-color:#1D4ED8 !important;
+  box-shadow:0 0 0 3.5px rgba(37,99,235,0.34), 0 10px 22px rgba(37,99,235,0.20);
+}
+body.dark .q-opt.opt-hold-active {
+  border-color:#60A5FA !important;
+  background:linear-gradient(135deg, rgba(59,130,246,0.24), rgba(37,99,235,0.12)) !important;
+  box-shadow:0 0 0 3px rgba(96,165,250,0.30), 0 8px 22px rgba(0,0,0,0.36);
+}
+
+.act-btn.vol-hold-active,
+.hold-next-btn.vol-hold-active,
+.back-latest-btn.vol-hold-active {
+  position:relative; overflow:hidden;
+  transform:scale(1.045) translateY(-1px);
+  z-index:4;
+  transition:transform .14s cubic-bezier(0.22,1,0.36,1), box-shadow .14s ease, background .14s ease, border-color .14s ease;
+}
+.act-btn.btn-ok.vol-hold-active {
+  background:var(--green) !important; color:#fff !important; border-color:var(--green) !important;
+  box-shadow:0 0 0 3.5px rgba(21,128,61,0.26), 0 10px 22px rgba(21,128,61,0.34) !important;
+}
+.act-btn.btn-mid.vol-hold-active {
+  background:var(--orange) !important; color:#fff !important; border-color:var(--orange) !important;
+  box-shadow:0 0 0 3.5px rgba(217,119,6,0.28), 0 10px 22px rgba(217,119,6,0.34) !important;
+}
+.act-btn.btn-no.vol-hold-active {
+  background:var(--red) !important; color:#fff !important; border-color:var(--red) !important;
+  box-shadow:0 0 0 3.5px rgba(217,56,58,0.30), 0 10px 24px rgba(217,56,58,0.38) !important;
+}
+body.dark .act-btn.btn-ok.vol-hold-active,
+body.dark .act-btn.btn-mid.vol-hold-active,
+body.dark .act-btn.btn-no.vol-hold-active { color:#0F172A !important; }
+body.immersive .act-btn.btn-ok.vol-hold-active { background:#22C55E !important; color:#052E16 !important; border-color:#4ADE80 !important; }
+body.immersive .act-btn.btn-mid.vol-hold-active { background:#F59E0B !important; color:#0F172A !important; border-color:#FBBF24 !important; }
+body.immersive .act-btn.btn-no.vol-hold-active { background:#EF4444 !important; color:#fff !important; border-color:#F87171 !important; }
+.act-btn.vol-hold-active small { opacity:0.95; color:inherit !important; }
+.act-btn.vol-hold-active:not(.vol-hold-max)::after,
+.hold-next-btn.vol-hold-active:not(.vol-hold-max)::after,
+.back-latest-btn.vol-hold-active:not(.vol-hold-max)::after {
+  content:"";
+  position:absolute; left:0; bottom:0; height:3.5px; width:100%;
+  background:linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.72) 70%, rgba(255,255,255,0.96) 100%);
+  transform-origin:left center;
+  animation:optConfirmFill var(--hold-ms, 280ms) linear forwards;
+  pointer-events:none;
+}
+.back-latest-btn.vol-hold-active {
+  border-color:var(--primary) !important;
+  box-shadow:0 0 0 3px rgba(37,99,235,0.22), 0 8px 18px rgba(37,99,235,0.16);
+}
+.back-latest-btn.vol-hold-active:not(.vol-hold-max)::after {
+  background:linear-gradient(90deg, rgba(59,130,246,0.16) 0%, rgba(59,130,246,0.58) 70%, rgba(96,165,250,0.95) 100%);
+}
+
+/* Settings: 2×2 Combo Summary & Hold Timing Timeline */
+.key-combo-summary {
+  width:100%;
+  margin-top:4px;
+  padding:9px 11px;
+  border-radius:11px;
+  border:1px solid var(--border);
+  background:var(--bg);
+  font-size:11.5px;
+  line-height:1.55;
+  color:var(--muted);
+}
+.key-combo-summary .kcs-head {
+  font-size:12px;
+  color:var(--text);
+  margin-bottom:3px;
+}
+.key-combo-summary .kcs-head b { color:var(--primary); }
+.key-combo-summary .kcs-line + .kcs-line { margin-top:2px; }
+.ck-preset-btn.active {
+  border-color:var(--primary);
+  background:var(--primary-soft);
+  color:var(--primary);
+}
+.hold-timeline-bar { width:100%; margin:2px 0 4px; }
+.htl-track {
+  display:flex;
+  width:100%;
+  border-radius:10px;
+  overflow:hidden;
+  border:1px solid var(--border);
+  background:var(--bg);
+}
+.htl-seg {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  padding:5px 4px;
+  min-width:0;
+  text-align:center;
+  line-height:1.25;
+  transition:width .16s ease;
+}
+.htl-seg span {
+  font-size:10.5px;
+  font-weight:750;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:100%;
+}
+.htl-seg em {
+  font-style:normal;
+  font-size:10px;
+  opacity:0.78;
+  font-variant-numeric:tabular-nums;
+}
+.htl-seg.s0 { background:rgba(21,128,61,0.12); color:var(--green); }
+.htl-seg.s1 { background:rgba(217,119,6,0.13); color:var(--orange); border-left:1px solid var(--border); }
+.htl-seg.s2 { background:rgba(217,56,58,0.13); color:var(--red); border-left:1px solid var(--border); }
+.hold-slider-block {
+  width:100%;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  margin-top:4px;
+}
+
+/* Desktop Vocab Hint Key: Hold to expand full meaning */
+.hint-expand-full-btn {
+  position:relative;
+  overflow:hidden;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+}
+.hint-hold-kbd {
+  display:none;
+  font-family:"Consolas","SFMono-Regular",monospace;
+  font-size:10.5px;
+  font-weight:750;
+  padding:1px 6px;
+  border-radius:6px;
+  border:1px solid rgba(37,99,235,0.22);
+  background:rgba(37,99,235,0.08);
+  color:var(--primary);
+  line-height:1.35;
+}
+@media (min-width: 960px) {
+  .hint-hold-kbd { display:inline-flex; align-items:center; }
+}
+body.dark .hint-hold-kbd {
+  border-color:rgba(96,165,250,0.30);
+  background:rgba(59,130,246,0.16);
+  color:#93C5FD;
+}
+.hint-expand-full-btn.hint-hold-active {
+  border-color:#2563EB !important;
+  box-shadow:0 0 0 2.5px rgba(37,99,235,0.24), 0 6px 14px rgba(37,99,235,0.14);
+  transform:scale(1.03);
+}
+.hint-expand-full-btn.hint-hold-active::after {
+  content:"";
+  position:absolute; left:0; bottom:0; height:3px; width:100%;
+  background:linear-gradient(90deg, rgba(59,130,246,0.15) 0%, rgba(59,130,246,0.58) 65%, rgba(96,165,250,0.96) 100%);
+  transform-origin:left center;
+  animation:optConfirmFill var(--hold-ms, 280ms) linear forwards;
   pointer-events:none;
 }
 @keyframes optLockPop {

@@ -31,6 +31,7 @@ const CF_STATE = {
   wbShowAnswer: false,
   guideBusy: false,
   examBusy: false,
+  examReqSeq: 0,
   gradeBusy: false,
   rankTab: 'score',      // 'score' | 'speed' | 'streak'
   timerSec: 0,
@@ -384,6 +385,7 @@ async function generateConceptFocusGuideAi() {
     const res = await personalModel(prompt, payload, activeModel, null, null, { thinking: 'high' });
     if (!res || !res.coreIntuition) throw new Error('AI 未返回完整的理解梳理，请重试');
 
+    if (reqSeq !== CF_STATE.examReqSeq) return;
     const rec = getConceptFocusRecord(title, true);
     rec.guide = {
       isAi: true,
@@ -533,6 +535,7 @@ async function generateConceptFocusExamAi(isPeakMatch = false) {
     : false;
 
   CF_STATE.examBusy = true;
+  const reqSeq = ++CF_STATE.examReqSeq;
   renderConceptFocusModal();
 
   try {
@@ -622,6 +625,7 @@ async function generateConceptFocusExamAi(isPeakMatch = false) {
       createdAt: Date.now(),
     };
 
+    if (reqSeq !== CF_STATE.examReqSeq) return;
     const rec = getConceptFocusRecord(title, true);
     rec.exam = exam;
     rec.updatedAt = Date.now();
@@ -637,10 +641,14 @@ async function generateConceptFocusExamAi(isPeakMatch = false) {
       showKeyToast(isPeakMatch ? '🏆 巅峰赛动态变式卷已就绪，开始计时！' : '✨ 阶梯专攻练习卷已生成！', 'ok');
     }
   } catch (e) {
-    if (typeof showKeyToast === 'function') showKeyToast('生成专项卷失败：' + (e?.message || '请稍后重试'), 'no');
+    if (reqSeq === CF_STATE.examReqSeq && typeof showKeyToast === 'function') {
+      showKeyToast('生成专项卷失败：' + (e?.message || '请稍后重试'), 'no');
+    }
   } finally {
-    CF_STATE.examBusy = false;
-    if (CF_STATE.open && CF_STATE.title === title) renderConceptFocusModal();
+    if (reqSeq === CF_STATE.examReqSeq) {
+      CF_STATE.examBusy = false;
+      if (CF_STATE.open && CF_STATE.title === title) renderConceptFocusModal();
+    }
   }
 }
 
@@ -1437,10 +1445,43 @@ function startConceptPeakMatch(practiceOnly = false) {
 }
 
 function exitConceptPeakMatch() {
+  CF_STATE.examReqSeq++;
+  CF_STATE.examBusy = false;
   CF_STATE.peakMatch = false;
   CF_STATE.peakPracticeOnly = false;
-  const rec = getConceptFocusRecord(CF_STATE.title, false);
-  if (rec?.exam) rec.exam.isPeakMatch = false;
+  const rec = getConceptFocusRecord(CF_STATE.title, true);
+  if (rec?.exam) {
+    rec.exam.isPeakMatch = false;
+  } else if (CF_STATE.title) {
+    const hist = mineConceptHistory(CF_STATE.title, CF_STATE.item);
+    rec.exam = buildOfflineTieredExam(CF_STATE.title, CF_STATE.item, hist, false);
+    CF_STATE.wbKey = `focus/${CF_STATE.title}/${rec.exam.id}`;
+    saveState();
+  }
+  CF_STATE.tab = 'exam';
+  if (rec?.exam && !rec.exam.submitted) startFocusTimer();
+  renderConceptFocusModal();
+}
+
+function cancelConceptPeakMatch() {
+  CF_STATE.examReqSeq++;
+  CF_STATE.examBusy = false;
+  CF_STATE.peakMatch = false;
+  CF_STATE.peakPracticeOnly = false;
+  stopFocusTimer();
+  CF_STATE.tab = 'peak';
+  renderConceptFocusModal();
+}
+
+function cancelConceptExamGen() {
+  CF_STATE.examReqSeq++;
+  CF_STATE.examBusy = false;
+  if (CF_STATE.peakMatch) {
+    CF_STATE.peakMatch = false;
+    CF_STATE.peakPracticeOnly = false;
+    stopFocusTimer();
+    CF_STATE.tab = 'peak';
+  }
   renderConceptFocusModal();
 }
 
@@ -1578,15 +1619,17 @@ function renderTabGuideHtml(title, item, rec, history) {
   const guide = rec?.guide?.isAi ? rec.guide : buildLocalFallbackGuide(title, item, history);
   const hasNewDataSinceAi = Boolean(rec?.guide?.isAi && rec.guide.fingerprint !== history.fingerprint);
 
-  if (CF_STATE.guideBusy) {
-    return `<div class="cf-container"><div class="cf-card cf-busy-box">
-      <div class="cf-spinner"></div>
-      <b>正在结合你一路以来的做题轨迹，整理专属讲解…</b>
-      <small style="color:var(--muted)">分析你曾答错与写过思路的题目，生成贴近个人卡点的平实梳理（约 10–18 秒）</small>
-    </div></div>`;
-  }
+  const inlineBusyHtml = CF_STATE.guideBusy ? `
+    <div class="cf-inline-busy" role="status" aria-live="polite">
+      <span class="cf-spinner-sm" aria-hidden="true"></span>
+      <div class="cf-inline-busy-txt">
+        <b>正在结合你一路以来的做题轨迹，整理专属讲解…</b>
+        <small>无需全屏等待，可先阅读下方梳理，整理完成后自动刷新</small>
+      </div>
+    </div>` : '';
 
   return `<div class="cf-container">
+    ${inlineBusyHtml}
     <!-- Card 1: Real Personal Footprint Review (Zero Rank Talk!) -->
     <section class="cf-card warm">
       <div class="cf-card-hd">
@@ -1594,7 +1637,7 @@ function renderTabGuideHtml(title, item, rec, history) {
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span class="cf-chip">近 5 次正确率 ${history.recentAccPct !== null ? history.recentAccPct + '%' : '待作答'}</span>
           ${hasAi
-            ? `<button type="button" class="cf-btn sm ${rec?.guide?.isAi && !hasNewDataSinceAi ? '' : 'primary'}" onclick="generateConceptFocusGuideAi()">${rec?.guide?.isAi ? (hasNewDataSinceAi ? '✨ 有新记录 · 更新梳理' : '🔄 重新整理') : '✨ 结合历史记录生成专属讲解'}</button>`
+            ? `<button type="button" class="cf-btn sm ${rec?.guide?.isAi && !hasNewDataSinceAi ? '' : 'primary'}" ${CF_STATE.guideBusy ? 'disabled' : ''} onclick="generateConceptFocusGuideAi()">${CF_STATE.guideBusy ? '⏳ 正在整理…' : (rec?.guide?.isAi ? (hasNewDataSinceAi ? '✨ 有新记录 · 更新梳理' : '🔄 重新整理') : '✨ 结合历史记录生成专属讲解')}</button>`
             : `<button type="button" class="cf-btn sm" onclick="openAISetup()">🔑 绑定 AI 定制专属讲解</button>`}
         </div>
       </div>
@@ -1669,10 +1712,22 @@ function renderTabExamHtml(title, item, rec) {
   const exam = rec?.exam;
 
   if (CF_STATE.examBusy) {
+    const isPeakGen = Boolean(CF_STATE.peakMatch);
     return `<div class="cf-container"><div class="cf-card cf-busy-box">
       <div class="cf-spinner"></div>
-      <b>${CF_STATE.peakMatch ? '🏆 正在命制本局巅峰赛动态变式卷…' : '✨ 正在为你智能编排由浅入深的阶梯专攻卷…'}</b>
+      <b>${isPeakGen ? '🏆 正在命制本局巅峰赛动态变式卷…' : '✨ 正在为你智能编排由浅入深的阶梯专攻卷…'}</b>
       <small style="color:var(--muted)">从纯单点巩固 → 针对历史易错辨析 → 多知识点综合串联（核心破局步直指「${esc(title)}」）</small>
+      ${isPeakGen ? `
+        <div class="cf-peak-gen-brief">
+          <span class="cf-chip peak">🏆 ${CF_STATE.peakPracticeOnly ? '巅峰模拟局（不入榜）' : '正式巅峰赛'}</span>
+          <span>独立计时 · 已收起讲解提示 · 按正确率 + 过程完整度 + 速度结算（满 20 分）</span>
+        </div>` : ''}
+      <div class="cf-busy-acts">
+        ${isPeakGen
+          ? `<button type="button" class="cf-btn sm" onclick="exitConceptPeakMatch()">切回日常练习</button>
+             <button type="button" class="cf-btn sm danger" onclick="cancelConceptPeakMatch()">退出本局</button>`
+          : `<button type="button" class="cf-btn sm" onclick="cancelConceptExamGen()">退出生成</button>`}
+      </div>
     </div></div>`;
   }
 
@@ -1746,25 +1801,20 @@ function renderTabExamHtml(title, item, rec) {
   }
 
   return `<div class="cf-exam-shell">
-    ${inPeak && !sub ? `
-      <div class="cf-peak-match-banner">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="cf-chip peak">🏆 ${CF_STATE.peakPracticeOnly ? '巅峰模拟局（不入榜）' : '巅峰赛进行中'}</span>
-          <span>独立计时 · 已收起讲解提示 · 按正确率 + 过程完整度 + 速度结算（满 20 分）</span>
-        </div>
-        <button type="button" class="cf-btn sm" onclick="exitConceptPeakMatch()">切回日常练习</button>
-      </div>` : ''}
-
     <!-- Compact Exam Control Bar -->
     <div class="cf-exam-bar">
       <div class="cf-tier-pills">
         <button type="button" class="cf-tier-pill ${CF_STATE.tierFilter === 0 ? 'active' : ''}" onclick="CF_STATE.tierFilter=0;renderConceptFocusModal()">全部 (${exam.questions.length}题)</button>
         ${allTiers.map(t => `<button type="button" class="cf-tier-pill ${CF_STATE.tierFilter === t ? 'active' : ''}" onclick="CF_STATE.tierFilter=${t};renderConceptFocusModal()">${esc(tierNames[t] || ('阶段 ' + t))}</button>`).join('')}
       </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <div class="cf-exam-bar-r">
+        ${inPeak && !sub ? `<span class="cf-chip peak" style="padding:3px 9px;font-size:11.5px">🏆 ${CF_STATE.peakPracticeOnly ? '模拟局' : '巅峰赛'}</span>` : ''}
         <span class="cf-timer-pill" id="cfLiveTimer">⏱ ${formatFocusDuration(sub ? exam.elapsedSec : CF_STATE.timerSec)}</span>
-        ${hasAi && !sub ? `<button type="button" class="cf-btn sm" onclick="generateConceptFocusExamAi(${inPeak})">✨ AI 换一套阶梯卷</button>` : ''}
-        ${isStar && !inPeak && !sub ? `<button type="button" class="cf-btn sm peak" onclick="startConceptPeakMatch(false)">🏆 开启巅峰赛</button>` : ''}
+        ${inPeak && !sub
+          ? `<button type="button" class="cf-btn sm" onclick="exitConceptPeakMatch()">切回日常练习</button>
+             <button type="button" class="cf-btn sm danger" onclick="cancelConceptPeakMatch()">退出本局</button>`
+          : `${hasAi && !sub ? `<button type="button" class="cf-btn sm" onclick="generateConceptFocusExamAi(false)">✨ AI 换一套阶梯卷</button>` : ''}
+             ${isStar && !sub ? `<button type="button" class="cf-btn sm peak" onclick="startConceptPeakMatch(false)">🏆 开启巅峰赛</button>` : ''}`}
         <button type="button" class="cf-btn sm" onclick="cfWbAction('toggle')">${CF_STATE.wbOpen ? '收起草稿纸' : '✍️ 展开草稿纸'}</button>
       </div>
     </div>
@@ -1930,7 +1980,7 @@ function renderTabPeakHtml(title, item, rec) {
         <div class="cf-honor-tile ${score >= 60 ? 'reached' : ''}"><b>🥉 铜徽 · 微光</b><small>月度 ≥ 60 分</small></div>
         <div class="cf-honor-tile ${score >= 160 ? 'reached' : ''}"><b>🥈 银徽 · 澄明</b><small>月度 ≥ 160 分</small></div>
         <div class="cf-honor-tile ${score >= 320 ? 'reached' : ''}"><b>🥇 金徽 · 通透</b><small>月度 ≥ 320 分</small></div>
-        <div class="cf-honor-tile"><b>💠 全球百强</b><small>云端联机 Top 100</small></div>
+        <div class="cf-honor-tile"><b>💠 全球百强</b><small>月度 Top 100</small></div>
         <div class="cf-honor-tile top"><b>👑 巅峰十强</b><small>Top 10 · 心得置顶</small></div>
       </div>
     </section>
@@ -1953,7 +2003,7 @@ function renderTabPeakHtml(title, item, rec) {
       <section class="cf-card">
         <div class="cf-card-hd">
           <h3>本机本月巅峰战绩（共 ${season.matches} 局）</h3>
-          <small style="color:var(--muted)">本地持久化记录 · 云端上线后自动同步</small>
+          <small style="color:var(--muted)">本机已自动保存</small>
         </div>
         <div class="cf-history-list" style="margin-top:10px">
           ${season.history.slice(0, 5).map(h => `
@@ -1987,7 +2037,6 @@ function renderTabPeakHtml(title, item, rec) {
           <button type="button" class="${CF_STATE.rankTab === 'speed' ? 'active' : ''}" onclick="CF_STATE.rankTab='speed';renderConceptFocusModal()">⚡ 满20极速榜</button>
           <button type="button" class="${CF_STATE.rankTab === 'streak' ? 'active' : ''}" onclick="CF_STATE.rankTab='streak';renderConceptFocusModal()">🎯 过程严谨连胜</button>
         </div>
-        <span class="cf-chip">同好榜样预览 · 商业化联机后切实时全球榜</span>
       </div>
 
       <div class="cf-board-list">
@@ -2087,3 +2136,64 @@ function renderConceptFocusModal() {
     requestAnimationFrame(() => cfWbMount());
   }
 }
+
+// Unified M-Pencil Radial Function Wheel bridge for Concept Focus Embedded Whiteboard
+window.DingConceptFocusInkBridge = {
+  isActive() {
+    const root = document.getElementById('conceptFocusModal');
+    return Boolean(root && root.classList.contains('open') && CF_STATE.tab === 'exam' && !CF_STATE.examBusy);
+  },
+  getState() {
+    const cw = window.DingColorWheel;
+    const penKind = CF_STATE.wbTool === 'grade' ? 'grade' : (CF_STATE.wbTool === 'hl' ? 'hl' : 'answer');
+    const slotKey = penKind === 'grade' ? 'grade_pen' : (penKind === 'hl' ? 'highlighter' : 'board');
+    const defs = penKind === 'grade'
+      ? ['#DC2626', '#15803D', '#EA580C', '#1D4ED8']
+      : (penKind === 'hl' ? ['#FACC15', '#4ADE80', '#38BDF8', '#FB7185'] : (cw ? cw.DEFAULT_BOARD_COLORS : ['#0F172A', '#1D4ED8', '#DC2626', '#15803D']));
+    const quickColors = cw ? cw.getQuickColors(slotKey, defs).slice(0, 4) : defs.slice(0, 4);
+    const inPeak = Boolean(CF_STATE.peakMatch);
+    return {
+      surfaceLabel: '专攻草稿纸 · M-Pencil 圆盘',
+      tool: CF_STATE.wbTool || 'answer',
+      penKind,
+      activeColor: CF_STATE.wbColor || defs[0],
+      answerColor: CF_STATE.wbAnswerColor || '#0F172A',
+      gradeColor: CF_STATE.wbGradeColor || '#DC2626',
+      hlColor: CF_STATE.wbHlColor || '#FACC15',
+      quickColors,
+      canSwap: true,
+      canAnswer: !inPeak,
+      canGrade: true,
+      canHl: true,
+      canUndo: Array.isArray(CF_STATE.wbLines) && CF_STATE.wbLines.length > 0,
+      answerOpen: Boolean(CF_STATE.wbShowAnswer),
+      altSlot: inPeak
+        ? { id: 'move', icon: '✋', label: '移动', active: CF_STATE.wbTool === 'move' }
+        : { id: 'answer_toggle', icon: '📋', label: CF_STATE.wbShowAnswer ? '回草稿' : '对答案', active: Boolean(CF_STATE.wbShowAnswer) },
+    };
+  },
+  setTool(kind) {
+    if (!CF_STATE.wbOpen) CF_STATE.wbOpen = true;
+    setCfWbTool(kind);
+  },
+  setColor(hex) {
+    if (!hex) return;
+    if (!CF_STATE.wbOpen) CF_STATE.wbOpen = true;
+    setCfWbColor(hex);
+  },
+  undo() { cfWbAction('undo'); },
+  swapSide() {
+    if (!CF_STATE.wbOpen) CF_STATE.wbOpen = true;
+    cfWbAction('swap');
+  },
+  toggleAnswer() {
+    if (CF_STATE.peakMatch) { setCfWbTool('move'); return; }
+    if (!CF_STATE.wbOpen) CF_STATE.wbOpen = true;
+    CF_STATE.wbShowAnswer = !CF_STATE.wbShowAnswer;
+    renderConceptFocusModal();
+  },
+  openPalette(anchorBtn) {
+    if (!CF_STATE.wbOpen) { CF_STATE.wbOpen = true; renderConceptFocusModal(); }
+    openCfWbWheel(anchorBtn);
+  },
+};

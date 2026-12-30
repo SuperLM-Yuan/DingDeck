@@ -6131,6 +6131,138 @@
     if (rerender && typeof playSfx === 'function') playSfx('flip');
   }
 
+  // Unified M-Pencil Radial Function Wheel bridge for Reading Studio & Writing Zoom
+  window.DingReadingStudioInkBridge = {
+    isWritingZoom() {
+      const ov = document.getElementById('rsWriteZoomOverlay');
+      return Boolean(ov && !ov.hidden);
+    },
+    isActive() {
+      return this.isWritingZoom() || Boolean(STUDIO.fs);
+    },
+    getState() {
+      const wz = this.isWritingZoom();
+      const cw = window.DingColorWheel;
+      if (wz) {
+        const quickColors = cw ? cw.getQuickColors('answer_pen', ANSWER_PALETTE).slice(0, 4) : ANSWER_PALETTE.slice(0, 4);
+        return {
+          surfaceLabel: '放大作文纸 · M-Pencil 圆盘',
+          tool: WZ.tool === 'eraser' ? 'erase' : 'answer',
+          penKind: 'answer',
+          activeColor: STUDIO.answerPenColor || '#1D4ED8',
+          answerColor: STUDIO.answerPenColor || '#1D4ED8',
+          gradeColor: STUDIO.gradePenColor || '#DC2626',
+          hlColor: STUDIO.highlighterColor || '#FACC15',
+          quickColors,
+          canSwap: false,
+          canAnswer: false,
+          canGrade: false,
+          canHl: false,
+          canUndo: STUDIO.paperStrokes.some(s => isStrokeInsideWriting(s)),
+          answerOpen: false,
+          altSlot: { id: 'answer_toggle', icon: '📋', label: WZ.promptOpen ? '收起题干' : '看题干', active: !!WZ.promptOpen },
+        };
+      }
+      const penKind = STUDIO.tool === 'grade-pen' ? 'grade' : (STUDIO.tool === 'highlighter' ? 'hl' : 'answer');
+      const slotKey = penKind === 'grade' ? 'grade_pen' : (penKind === 'hl' ? 'highlighter' : 'answer_pen');
+      const defs = penKind === 'grade' ? GRADE_PALETTE : (penKind === 'hl' ? HIGHLIGHT_PALETTE : ANSWER_PALETTE);
+      const quickColors = cw ? cw.getQuickColors(slotKey, defs).slice(0, 4) : defs.slice(0, 4);
+      const toolMap = { 'answer-pen': 'answer', 'grade-pen': 'grade', 'highlighter': 'hl', 'eraser': 'erase', 'select': 'select' };
+      const answerOpen = Boolean(STUDIO.draftOpen && STUDIO.sideView === 'answers');
+      return {
+        surfaceLabel: '阅读卷手写 · M-Pencil 圆盘',
+        tool: toolMap[STUDIO.tool] || 'answer',
+        penKind,
+        activeColor: penKind === 'grade' ? STUDIO.gradePenColor : (penKind === 'hl' ? (STUDIO.highlighterColor || '#FACC15') : STUDIO.answerPenColor),
+        answerColor: STUDIO.answerPenColor || '#1D4ED8',
+        gradeColor: STUDIO.gradePenColor || '#DC2626',
+        hlColor: STUDIO.highlighterColor || '#FACC15',
+        quickColors,
+        canSwap: true,
+        canAnswer: true,
+        canGrade: true,
+        canHl: true,
+        canUndo: STUDIO.paperStrokes.length > 0,
+        answerOpen,
+        altSlot: { id: 'answer_toggle', icon: '📋', label: answerOpen ? '回草稿' : '对答案', active: answerOpen },
+      };
+    },
+    setTool(kind) {
+      if (this.isWritingZoom()) {
+        if (kind === 'erase') {
+          WZ.tool = 'eraser';
+          document.getElementById('rsWzEraser')?.click();
+        } else {
+          WZ.tool = 'pen';
+          document.getElementById('rsWzPen')?.classList.add('active');
+          document.getElementById('rsWzEraser')?.classList.remove('active');
+        }
+        return;
+      }
+      const map = { answer: 'answer-pen', grade: 'grade-pen', hl: 'highlighter', erase: 'eraser', select: 'select' };
+      const t = map[kind] || 'answer-pen';
+      closeToolSubPopover();
+      setReadingStudioTool(t);
+      if (t === 'grade-pen' && (!STUDIO.draftOpen || STUDIO.sideView !== 'answers')) {
+        openReadingAnswerPane(STUDIO.answerSec || 'A');
+      } else if (t === 'answer-pen' && STUDIO.draftOpen && STUDIO.sideView === 'answers') {
+        closeReadingAnswerPane();
+      }
+    },
+    setColor(hex) {
+      if (!hex) return;
+      const wz = this.isWritingZoom();
+      if (wz) {
+        STUDIO.answerPenColor = hex;
+        WZ.tool = 'pen';
+        document.getElementById('rsWzPen')?.classList.add('active');
+        document.getElementById('rsWzEraser')?.classList.remove('active');
+        updatePenSwatchDots();
+        return;
+      }
+      if (STUDIO.tool === 'grade-pen') {
+        STUDIO.gradePenColor = hex;
+      } else if (STUDIO.tool === 'highlighter') {
+        STUDIO.highlighterColor = hex;
+      } else {
+        STUDIO.answerPenColor = hex;
+        if (STUDIO.tool === 'eraser' || STUDIO.tool === 'select') setReadingStudioTool('answer-pen', true);
+      }
+      updatePenSwatchDots();
+    },
+    undo() {
+      if (this.isWritingZoom()) {
+        document.getElementById('rsWzUndo')?.click();
+        return;
+      }
+      if (STUDIO.paperStrokes.length) {
+        STUDIO.paperStrokes.pop();
+        redrawPaperCanvas();
+        scheduleSaveInk('paper');
+      }
+    },
+    swapSide() {
+      if (this.isWritingZoom()) return;
+      document.getElementById('rsSwapSideBtn')?.click();
+    },
+    toggleAnswer() {
+      if (this.isWritingZoom()) {
+        document.getElementById('rsWzPromptBtn')?.click();
+        return;
+      }
+      toggleReadingAnswerPane(STUDIO.answerSec || 'A');
+    },
+    openPalette(anchorBtn) {
+      if (this.isWritingZoom()) {
+        openPenPalettePopover('answer-pen', anchorBtn);
+        return;
+      }
+      const pk = STUDIO.tool === 'grade-pen' ? 'grade-pen' : (STUDIO.tool === 'highlighter' ? 'highlighter' : 'answer-pen');
+      if (STUDIO.tool === 'eraser' || STUDIO.tool === 'select') setReadingStudioTool('answer-pen', true);
+      openPenPalettePopover(pk, anchorBtn);
+    },
+  };
+
   // Expose public API
   window.enterReadingStudio = enterReadingStudio;
   window.exitReadingStudio = exitReadingStudio;

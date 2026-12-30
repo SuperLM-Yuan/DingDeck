@@ -169,6 +169,8 @@ function haptic(kindOrMs, source = "touch") {
       ok: [18, 34, 24],
       mid: [55, 65, 72],
       no: [95, 55, 110, 55, 145],
+      hold1: [14],
+      hold2: [14, 30, 20],
       flip: [12],
     };
     try { navigator.vibrate(patterns[kind] || [12]); } catch (e) {}
@@ -194,9 +196,14 @@ let state = {
   dark: false,
   sfx: true,
   volKey: true,
-  choiceKeyMode: "binary", // 'binary' (默认·方案二：分组聚焦单击) | 'multitap' (方案一：单多击直选) | 'direct' (仅电脑·方案三：自定义键位直选)
+  choiceKeyMode: "binary", // 'binary' (①系统自动分组·默认) | 'multitap' (②系统不分组) | 'direct' (仅电脑·键位直选)
+  keyOpMode: "hold", // 'hold' (④单按与长按·默认) | 'multitap' (③单、二、三击)
+  holdStage1Ms: 280, // 单按与长按：第1阶长按时长（180–800ms，默认 0.28 秒）
+  holdStage2Ms: 580, // 单按与长按：第2阶长按时长（360–1500ms，默认 0.58 秒）
+  mpencilDoubleTap: "wheel", // M-Pencil 双击手势：'wheel' (功能圆盘·默认) | 'eraser' (快切橡皮) | 'off' (关闭)
+  mpencilWheelSide: "right", // M-Pencil 功能圆盘停靠角：'right' (右下角·默认) | 'left' (左下角)
   choiceDirectKeys: ["a", "b", "c", "d", "e"],
-  choiceConfirmMs: 750, // 方案一选定前蓝光蓄力等待时长（300–2000ms，默认 0.75 秒）
+  choiceConfirmMs: 750, // 不分组 + 单多击 选定前蓝光蓄力等待时长（300–2000ms，默认 0.75 秒）
   silentPeekCalib: true, // 看1阶提示后选秒懂后台记模糊，看完整释义后选秒懂后台记不认识（默认开启）
   deskKeybinds: {
     vocab: { no: "q", mid: "w", ok: "e", hint: "s", prev: "a", next: "d" },
@@ -360,7 +367,7 @@ function renderKatexIn(el) {
 
 function mergeState(saved) {
   if (!saved || typeof saved !== "object") return;
-  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "modeChosen", "defaultScheduleMode", "dailyBriefMeta", "firstInstallDate", "dark", "sfx", "volKey", "choiceKeyMode", "choiceDirectKeys", "choiceConfirmMs", "silentPeekCalib", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
+  for (const k of ["subject", "uiStyle", "autoFocusMode", "onlineCustomBg", "onboardingDone", "modeChosen", "defaultScheduleMode", "dailyBriefMeta", "firstInstallDate", "dark", "sfx", "volKey", "choiceKeyMode", "keyOpMode", "holdStage1Ms", "holdStage2Ms", "mpencilDoubleTap", "mpencilWheelSide", "choiceDirectKeys", "choiceConfirmMs", "silentPeekCalib", "hapticTouch", "hapticVol", "volume", "daily", "briefRevealMs", "slideAnimMs", "cardSlideStyle", "animMaster", "animCardSlide", "animZenMorph", "animBackdrop", "animUiMicro", "autoSpeak", "accent", "listMasked"]) {
     if (saved[k] !== undefined) state[k] = saved[k];
   }
   for (const key of ["readingPaperSide", "readingRailSide", "rsPeekEdge"]) {
@@ -428,6 +435,13 @@ async function initPersistence() {
       }
       if (typeof window.AndroidBridge.setVolumeKeyEnabled === "function") {
         window.AndroidBridge.setVolumeKeyEnabled(!!state.volKey);
+      }
+      if (typeof window.AndroidBridge.setVolOpMode === "function") {
+        const opMode = typeof getKeyOpMode === "function" ? getKeyOpMode() : (state.keyOpMode === "multitap" ? "multitap" : "hold");
+        window.AndroidBridge.setVolOpMode(opMode);
+      }
+      if (typeof window.AndroidBridge.setStylusDoubleTapEnabled === "function") {
+        window.AndroidBridge.setStylusDoubleTapEnabled(state.mpencilDoubleTap !== "off");
       }
       if (typeof window.AndroidBridge.getMediaVolume === "function") {
         state.volume = window.AndroidBridge.getMediaVolume();
@@ -499,6 +513,7 @@ function applyVisualPrefs() {
   setSwitchUI("btnSfxSet", !!state.sfx);
   setSwitchUI("btnVolKey", !!state.volKey);
   if (typeof syncChoiceKeyModeUI === "function") syncChoiceKeyModeUI();
+  if (typeof syncMpencilSettingsUI === "function") syncMpencilSettingsUI();
   setSwitchUI("btnSilentPeekCalib", state.silentPeekCalib !== false);
   setSwitchUI("btnHapticTouch", state.hapticTouch !== false);
   setSwitchUI("btnHapticVol", state.hapticVol !== false);
@@ -3661,7 +3676,7 @@ function renderVocabSubject(data) {
         ${hintBody}
         <div class="hint-foot-row">
           ${item.c ? `<div class="colloc">${esc(item.c)}</div>` : `<div class="colloc">词性：${esc(posTag)}</div>`}
-          <button type="button" class="hint-expand-full-btn" onclick="event.stopPropagation();expandVocabFullMeaning('touch')">展开完整释义 ↓</button>
+          <button type="button" class="hint-expand-full-btn" onclick="event.stopPropagation();expandVocabFullMeaning('touch')">展开完整释义 ↓${!ANDROID_MODE ? `<kbd class="hint-hold-kbd">长按 ${esc(fkNow(kvNow.hint))}</kbd>` : ""}</button>
         </div>
       </div>`;
     } else if (cardMode === "brief") {
@@ -3710,6 +3725,7 @@ function renderVocabSubject(data) {
         </div>`;
     })() : `<div class="prev-word-card empty" id="prevCardDragEl"><span class="drag-badge">上一词区（可点击顶部互换）</span>${inHistory ? "已翻到最早刷过的一词 · 左滑返回较新词" : "上一词释义将固定显示在这里 · 卡片右滑可回看并修改选项"}</div>`;
 
+    const isHoldOp = (typeof getKeyOpMode === "function" ? getKeyOpMode() : "hold") === "hold";
     const dockBlock = (waitingNext && !inHistory) ? `
       <div class="hold-next-wrap" id="dockDragEl">
         <div class="hold-status-row">
@@ -3718,14 +3734,14 @@ function renderVocabSubject(data) {
         </div>
         <button class="hold-next-btn" onclick="confirmWaitingNext()">
           记好了，继续下一词 →
-          <small>${ANDROID_MODE && state.volKey ? '单击音量下键直接切换下一个单词' : '按 空格 / Enter 或点击此按钮继续'}</small>
+          <small>${ANDROID_MODE && state.volKey ? (isHoldOp ? '短按音量下键直接切换下一个单词' : '单击音量下键直接切换下一个单词') : '按 空格 / Enter 或点击此按钮继续'}</small>
         </button>
       </div>` : `
       <div class="dock ${inHistory ? 'in-history' : ''}" id="dockDragEl">
         <span class="drag-badge">⠿ 上下拖动调整三键高度</span>
-        <button class="act-btn btn-no ${chosenLv==='no'?'chosen':''}" onclick="markVocabCard('no')">${chosenLv==='no'?'✓ 不认识':'不认识'}<small>${chosenLv==='no'?'当前已选':(ANDROID_MODE?'常驻记忆 · 3击':'4张后回炉')}</small></button>
-        <button class="act-btn btn-mid ${chosenLv==='mid'?'chosen':''}" onclick="markVocabCard('mid')">${chosenLv==='mid'?'✓ 模糊':'模糊'}<small>${chosenLv==='mid'?'当前已选':(ANDROID_MODE?'常驻记忆 · 2击':'9张后再测')}</small></button>
-        <button class="act-btn btn-ok ${chosenLv==='ok'?'chosen':''}" onclick="markVocabCard('ok')">${chosenLv==='ok'?'✓ 秒懂':'秒懂'}<small>${chosenLv==='ok'?'当前已选':(ANDROID_MODE?'叮！过关 · 1击':'叮！过关')}</small></button>
+        <button class="act-btn btn-no ${chosenLv==='no'?'chosen':''}" onclick="markVocabCard('no')">${chosenLv==='no'?'✓ 不认识':'不认识'}<small>${chosenLv==='no'?'当前已选':(ANDROID_MODE?(isHoldOp?'常驻记忆 · 长按2阶':'常驻记忆 · 3击'):'4张后回炉')}</small></button>
+        <button class="act-btn btn-mid ${chosenLv==='mid'?'chosen':''}" onclick="markVocabCard('mid')">${chosenLv==='mid'?'✓ 模糊':'模糊'}<small>${chosenLv==='mid'?'当前已选':(ANDROID_MODE?(isHoldOp?'常驻记忆 · 长按1阶':'常驻记忆 · 2击'):'9张后再测')}</small></button>
+        <button class="act-btn btn-ok ${chosenLv==='ok'?'chosen':''}" onclick="markVocabCard('ok')">${chosenLv==='ok'?'✓ 秒懂':'秒懂'}<small>${chosenLv==='ok'?'当前已选':(ANDROID_MODE?(isHoldOp?'叮！过关 · 短按':'叮！过关 · 1击'):'叮！过关')}</small></button>
       </div>`;
 
     const backLatestHtml = inHistory ? `
@@ -3735,7 +3751,9 @@ function renderVocabSubject(data) {
       </button>` : "";
 
     const volHintHtml = `<div class="vol-hint-bar">${ANDROID_MODE && state.volKey
-      ? "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1提示/再按释义 · 2上词 · 3下词"
+      ? (isHoldOp
+        ? "音量下：短按秒懂 · 长按模糊→不认识 ｜ 音量上：短按释义 · 长按上词（回看时长按下键前翻）"
+        : "音量下：1秒懂 · 2模糊 · 3不认识 ｜ 音量上：1提示/再按释义 · 2上词 · 3下词")
       : `🎮 ${esc(fkNow(kvNow.no))}不认识 · ${esc(fkNow(kvNow.mid))}模糊 · ${esc(fkNow(kvNow.ok))}秒懂 ｜ ${esc(fkNow(kvNow.hint))}提示/释义 · ${esc(fkNow(kvNow.prev))}/${esc(fkNow(kvNow.next))}翻词 · R读词 · F例句 · Z撤回`}</div>`;
 
     const isInnerTextAnim = enterCls === "card-inner-in-right" || enterCls === "card-inner-in-left";
@@ -4074,6 +4092,7 @@ function renderQuizSubject(data, pickedKey) {
 
 /* ==================== SETTINGS & GLOBAL ACTIONS ==================== */
 window.__closeAnyModal = function () {
+  if (typeof isMpencilWheelOpen === "function" && isMpencilWheelOpen()) { closeMpencilWheel(); return true; }
   if (pendingInkPrompt) { closeInkPrompt(); return true; }
   if (document.getElementById("aiModal").classList.contains("open")) { closeAISetup(); return true; }
   const lab = document.getElementById('curveLab');
@@ -4394,6 +4413,8 @@ function openSettings() {
   updateExamSummary();
   showScheduleSettings();
   if (typeof refreshDeckSeenXpSetting === "function") refreshDeckSeenXpSetting();
+  if (typeof syncChoiceKeyModeUI === "function") syncChoiceKeyModeUI();
+  if (typeof syncMpencilSettingsUI === "function") syncMpencilSettingsUI();
   if (typeof renderDeskKeybindSlots === "function") renderDeskKeybindSlots();
   if (typeof renderSettingsSyncStatus === "function") renderSettingsSyncStatus();
   if (typeof checkDesktopStorageHealth === "function") checkDesktopStorageHealth();
@@ -4566,6 +4587,9 @@ document.addEventListener("keydown", e => {
     const isObj = (q.qtype === "choice" || q.qtype === "single" || q.qtype === "multi");
     if (isObj) {
       const cMode = typeof getChoiceKeyMode === "function" ? getChoiceKeyMode() : "binary";
+      if (!quizAnswered && e.repeat && cMode !== "direct" && (nk === ck.up || nk === ck.down)) {
+        e.preventDefault(); return;
+      }
       if (!quizAnswered && !e.repeat) {
         if (cMode === "direct") {
           if (typeof handleChoiceDirectKey === "function" && handleChoiceDirectKey(k)) { e.preventDefault(); return; }
@@ -4597,6 +4621,9 @@ document.addEventListener("keydown", e => {
   if (effKeyMode === "quiz" && queue.length) {
     const ck = dk.choice;
     const cMode = typeof getChoiceKeyMode === "function" ? getChoiceKeyMode() : "binary";
+    if (!quizAnswered && e.repeat && cMode !== "direct" && (nk === ck.up || nk === ck.down)) {
+      e.preventDefault(); return;
+    }
     if (!quizAnswered && !e.repeat) {
       if (cMode === "direct") {
         if (typeof handleChoiceDirectKey === "function" && handleChoiceDirectKey(k)) { e.preventDefault(); return; }
@@ -4652,8 +4679,13 @@ document.addEventListener("keydown", e => {
     if (e.repeat) return;
     e.preventDefault(); flashActionBtn(".btn-ok"); markVocabCard("ok");
   } else if (nk === vk.hint || (!vkBoundSet.has("space") && e.code === "Space")) {
+    e.preventDefault();
     if (e.repeat) return;
-    e.preventDefault(); onVocabCardTap();
+    if (typeof handleDeskVocabHintDown === "function") {
+      handleDeskVocabHintDown(nk === vk.hint ? nk : "space");
+    } else {
+      onVocabCardTap();
+    }
   } else if (nk === vk.prev || (!vkBoundSet.has("arrowleft") && e.key === "ArrowLeft")) {
     e.preventDefault(); goHistoryBack();
   } else if (nk === vk.next || (!vkBoundSet.has("arrowright") && e.key === "ArrowRight")) {

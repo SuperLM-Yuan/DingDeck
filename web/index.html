@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="calculus.css">
 <link rel="stylesheet" href="concept-demos.css">
 <link rel="stylesheet" href="concept-focus.css">
+<link rel="stylesheet" href="mpencil-wheel.css">
 <link rel="stylesheet" href="textbook.css">
 </head>
 <body>
@@ -389,6 +390,20 @@
           <span class="set-sub" style="display:block">关闭后，点击识别即发送到当前 AI 服务，可能计费。更换连接后重新询问。</span></span>
           <input type="checkbox" id="inkAsk" onchange="setInkReminder(this.checked)">
         </label>
+        <div class="set-row set-row-col" id="rowMpencilDoubleTap">
+          <div class="set-row-top">
+            <div class="set-meta">
+              <div class="set-title">M-Pencil / 手写笔双击手势</div>
+              <div class="set-sub">适配华为 M-Pencil（MatePad 等）笔身双击：快捷调色、切换答题/批改/荧光笔、橡皮、撤销、换边与对答案</div>
+            </div>
+            <button type="button" class="set-pill-btn accent" onclick="previewMpencilWheelFromSettings()">预览圆盘</button>
+          </div>
+          <select id="selMpencilMode" style="width:100%" onchange="setMpencilDoubleTapMode(this.value)">
+            <option value="wheel">显示功能圆盘（推荐 · 调色/功能笔/换边/撤销）</option>
+            <option value="eraser">快速切换橡皮 / 上一支笔</option>
+            <option value="off">关闭手写笔双击响应</option>
+          </select>
+        </div>
       </div>
       <div class="set-group-lbl">冲刺仪表盘</div>
       <div class="set-group">
@@ -507,25 +522,76 @@
         <div class="set-row" id="rowVolKey">
           <div class="set-meta">
             <div class="set-title">音量键单手盲刷</div>
-            <div class="set-sub">下键 1/2/3 标难易 · 上键 1显隐/2上词/3下词</div>
+            <div class="set-sub">下键 短按秒懂 / 长按模糊→不认识 ｜ 上键 短按释义 / 长按上词</div>
           </div>
           <button class="ios-switch on" id="btnVolKey" role="switch" aria-checked="true" onclick="toggleVolKey()"></button>
         </div>
         <div class="set-row set-row-col" id="rowChoiceKeyMode">
           <div class="set-meta">
-            <div class="set-title">选择题按键选答方案</div>
-            <div class="set-sub">方案二(默认)：分组聚焦单击 · 方案一：单多击直选<span class="desk-only-inline"> · 方案三：键位直选</span></div>
+            <div class="set-title">选择题选项方式</div>
+            <div class="set-sub">① 系统自动分组（按上下键高亮对应组）· ② 系统不分组（分割线上下直选 B/A 与 C/D/E）<span class="desk-only-inline"> · ③ 键位直选</span></div>
           </div>
-          <div class="set-seg set-seg-full" id="segChoiceKeyMode" role="group" aria-label="选择题按键选答方案">
-            <button type="button" data-val="multitap" onclick="changeChoiceKeyMode('multitap')">方案一 · 单多击</button>
-            <button type="button" data-val="binary" class="active" onclick="changeChoiceKeyMode('binary')">方案二 · 分组单击</button>
-            <button type="button" class="desk-only-seg" data-val="direct" onclick="changeChoiceKeyMode('direct')">方案三 · 键位直选</button>
+          <div class="set-seg set-seg-full" id="segChoiceKeyMode" role="group" aria-label="选择题选项方式">
+            <button type="button" data-val="binary" class="active" onclick="changeChoiceKeyMode('binary')">系统自动分组</button>
+            <button type="button" data-val="multitap" onclick="changeChoiceKeyMode('multitap')">系统不分组</button>
+            <button type="button" class="desk-only-seg" data-val="direct" onclick="changeChoiceKeyMode('direct')">键位直选</button>
+          </div>
+        </div>
+        <div class="set-row set-row-col" id="rowKeyOpMode">
+          <div class="set-meta">
+            <div class="set-title">按键操作逻辑</div>
+            <div class="set-sub">③ 单、二、三击（连按次数选择）· ④ 单按与长按（按住滑档高亮，松手即选），可与上方选项方式自由搭配</div>
+          </div>
+          <div class="set-seg set-seg-full" id="segKeyOpMode" role="group" aria-label="按键操作逻辑">
+            <button type="button" data-val="multitap" onclick="changeKeyOpMode('multitap')">单、二、三击</button>
+            <button type="button" data-val="hold" class="active" onclick="changeKeyOpMode('hold')">单按与长按</button>
+          </div>
+          <div class="key-combo-summary" id="keyComboSummary"></div>
+        </div>
+        <div class="set-row set-row-col" id="rowKeyHoldTiming">
+          <div class="set-row-top">
+            <div class="set-meta">
+              <div class="set-title">长按触发时长调节</div>
+              <div class="set-sub">手动调整按住多久滑到第 2 档与第 3 档（中间间隔越短越丝滑）</div>
+            </div>
+            <div class="ck-presets" id="holdTimingPresets">
+              <button type="button" class="ck-preset-btn" data-preset="fast" onclick="applyHoldTimingPreset('fast')">极速</button>
+              <button type="button" class="ck-preset-btn active" data-preset="balanced" onclick="applyHoldTimingPreset('balanced')">均衡</button>
+              <button type="button" class="ck-preset-btn" data-preset="relaxed" onclick="applyHoldTimingPreset('relaxed')">从容</button>
+            </div>
+          </div>
+          <div class="hold-timeline-bar" id="holdTimelineBar"></div>
+          <div class="hold-slider-block">
+            <div class="set-row-top">
+              <div class="set-meta">
+                <div class="set-sub" style="color:var(--text);font-weight:700">第 1 阶长按：模糊 / 选项第 2 档（A·D）/ 翻上词 / 回看前翻 / 分组退回</div>
+              </div>
+              <span class="set-val-badge" id="lblHoldStage1Val">0.28 秒</span>
+            </div>
+            <div class="set-slider-row">
+              <span class="set-slider-end">0.18s</span>
+              <input type="range" class="vol-slider set-range" id="rngHoldStage1Ms" min="180" max="800" step="20" value="280" oninput="onHoldStage1Input(this.value)" onchange="onHoldStage1Commit(this.value)">
+              <span class="set-slider-end">0.80s</span>
+            </div>
+          </div>
+          <div class="hold-slider-block">
+            <div class="set-row-top">
+              <div class="set-meta">
+                <div class="set-sub" style="color:var(--text);font-weight:700">第 2 阶长按：不认识 / 5 选项选 E</div>
+              </div>
+              <span class="set-val-badge" id="lblHoldStage2Val">0.58 秒 · +0.30s</span>
+            </div>
+            <div class="set-slider-row">
+              <span class="set-slider-end">0.36s</span>
+              <input type="range" class="vol-slider set-range" id="rngHoldStage2Ms" min="360" max="1500" step="20" value="580" oninput="onHoldStage2Input(this.value)" onchange="onHoldStage2Commit(this.value)">
+              <span class="set-slider-end">1.50s</span>
+            </div>
           </div>
         </div>
         <div class="set-row set-row-col" id="rowChoiceConfirmMs" style="display:none">
           <div class="set-row-top">
             <div class="set-meta">
-              <div class="set-title">方案一选定前等待时长</div>
+              <div class="set-title">不分组单多击选定前等待时长</div>
               <div class="set-sub">停在选项上等底部蓝光蓄满再确认，习惯连按反复切换可适当调长（默认 0.75 秒）</div>
             </div>
             <span class="set-val-badge" id="lblChoiceConfirmVal">0.75 秒</span>
@@ -539,7 +605,7 @@
         <div class="set-row set-row-col" id="rowChoiceKeyMap" style="display:none">
           <div class="set-row-top">
             <div class="set-meta">
-              <div class="set-title">方案三自定义选项键位（仅电脑端）</div>
+              <div class="set-title">键位直选自定义选项键位（仅电脑端）</div>
               <div class="set-sub">点击下方任意槽位后按键盘改键，或一键选用左手快捷键预设</div>
             </div>
             <div class="ck-presets">
@@ -1102,6 +1168,7 @@ docker compose up -d --build</pre>
 <script src="concept-focus.js"></script>
 <aside id="penPane" hidden></aside>
 <script src="handwriting.js"></script>
+<script src="mpencil-wheel.js"></script>
 <script src="quiz-tools.js"></script>
 <script src="daily-brief.js"></script>
 <script src="choice-keys.js"></script>

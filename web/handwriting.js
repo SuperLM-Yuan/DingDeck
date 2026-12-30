@@ -1092,3 +1092,62 @@ async function recognizeHandwriting() {
     if(seq===ink.pending) {ink.busy=false; const azB2=inkEl('inkAnalyze'); if(azB2) azB2.disabled=false;}
   }
 }
+
+// Unified M-Pencil Radial Function Wheel bridge for Universal Handwriting Whiteboard (Scan Ink / Practice Exam / Quiz)
+window.DingHandwritingInkBridge = {
+  isActive() {
+    return Boolean(document.body.classList.contains('ink-work') && ink.key);
+  },
+  canAutoOpen() {
+    return Boolean(!this.isActive() && currentInkKey());
+  },
+  autoOpen() {
+    if (this.isActive()) return true;
+    const isPracticeExam = typeof isVocabSubject === 'function' && !isVocabSubject()
+      && state.quizUI?.[state.subject]?.view === 'exam'
+      && typeof openPracticeExamWhiteboard === 'function';
+    if (isPracticeExam) { openPracticeExamWhiteboard(); return true; }
+    if (typeof openHandwriting === 'function') { openHandwriting(true); return true; }
+    return false;
+  },
+  getState() {
+    const cw = window.DingColorWheel;
+    const spec = getInkPaletteSpec();
+    const quickColors = cw ? cw.getQuickColors(spec.slotKey, spec.defaults).slice(0, 4) : spec.defaults.slice(0, 4);
+    if (!ink.color) syncActiveInkColorFromKind();
+    const tool = ink.erase ? 'erase' : (ink.move ? 'move' : (ink.penKind || 'answer'));
+    return {
+      surfaceLabel: (window.scanInk?.active ? '扫卷手写' : '无界草稿纸') + ' · M-Pencil 圆盘',
+      tool,
+      penKind: ink.penKind || 'answer',
+      activeColor: ink.color || spec.defaults[0],
+      answerColor: ink.answerColor || '#0F172A',
+      gradeColor: ink.gradeColor || '#DC2626',
+      hlColor: ink.hlColor || '#FACC15',
+      quickColors,
+      canSwap: true,
+      canAnswer: true,
+      canGrade: true,
+      canHl: true,
+      canUndo: Array.isArray(ink.lines) && ink.lines.length > 0,
+      answerOpen: Boolean(ink.answerOpen),
+      altSlot: { id: 'answer_toggle', icon: '📋', label: ink.answerOpen ? '收起答案' : '对答案', active: Boolean(ink.answerOpen) },
+    };
+  },
+  setTool(kind) {
+    if (kind === 'answer' || kind === 'grade' || kind === 'hl' || kind === 'erase' || kind === 'move') {
+      penTool(kind);
+    }
+  },
+  setColor(hex) {
+    if (!hex) return;
+    setActiveInkKindColor(hex);
+    ink.move = false;
+    ink.erase = false;
+    penTool('refresh');
+  },
+  undo() { penTool('undo'); },
+  swapSide() { toggleInkHandQuick(); },
+  toggleAnswer() { toggleInkAnswerDrawer(); },
+  openPalette(anchorBtn) { openInkColorWheel(anchorBtn); },
+};

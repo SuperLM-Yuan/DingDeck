@@ -18,10 +18,13 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.tts.TextToSpeech;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
@@ -122,16 +125,29 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private short[] pcmOk, pcmMid, pcmNo, pcmFlip;
 
     // 音量下键 & 音量上键 状态机：
-    //   choiceVolMode = 0: 常规刷词/非选择题（320ms 1/2/3击识别）
-    //   choiceVolMode = 1: 选择题方案一（每次按下 0ms 即时转发 JS，由底部蓝条蓄满确认）
-    //   choiceVolMode = 2: 选择题方案二根节点（按下 0ms 即时框选放大分组）
-    //   choiceVolMode = 3: 选择题方案二分组内（短按松手 0ms 即选，长按 380ms 逐级退回）
+    //   volRawHoldMode = true  (④ 单按与长按): 0ms 转发原始 ACTION_DOWN / ACTION_UP 给 JS 统一按阶段时长实时高亮与松手确认
+    //   volRawHoldMode = false (③ 单、二、三击):
+    //     choiceVolMode = 0: 常规刷词/非选择题（320ms 1/2/3击识别）
+    //     choiceVolMode = 1: 选择题不分组单多击（每次按下 0ms 即时转发 JS，由底部蓝条蓄满确认）
+    //     choiceVolMode = 2: 选择题自动分组根节点（按下 0ms 即时框选放大分组）
+    //     choiceVolMode = 3: 选择题自动分组聚焦内（短按松手 0ms 即选，长按 380ms 逐级退回）
     private volatile boolean volumeKeyEnabled = true;
+    private volatile boolean volRawHoldMode = true;
     private volatile int choiceVolMode = 0;
+    private int rawHoldActiveKey = 0;
     private int choiceHoldActiveKey = 0;
     private boolean choiceHoldTriggered = false;
     private int volDownTapCount = 0;
     private int volUpTapCount = 0;
+
+    // 华为 M-Pencil / 通用手写笔双击适配（HarmonyOS 4.2 MatePad Pro keycode 718 / Android 14 KEYCODE_STYLUS_BUTTON_* / MotionEvent 侧键）
+    private volatile boolean stylusDoubleTapEnabled = true;
+    private long lastStylusDoubleTapAt = 0L;
+    private float lastStylusNormX = -1f;
+    private float lastStylusNormY = -1f;
+    private long lastStylusSeenAt = 0L;
+    private int lastStylusMotionBtns = 0;
+    private volatile String lastStylusDebugInfo = "";
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable choiceHoldBacktrackRunnable = new Runnable() {
         @Override
@@ -338,15 +354,171 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         webView.loadUrl("file:///android_asset/web/index.html");
     }
 
+    private void recordStylusPointer(MotionEvent ev) {
+        if (ev == null || webView == null || ev.getPointerCount() <= 0) return;
+        int tool = ev.getToolType(0);
+        if (tool != MotionEvent.TOOL_TYPE_STYLUS && tool != MotionEvent.TOOL_TYPE_ERASER) return;
+        int w = webView.getWidth();
+        int h = webView.getHeight();
+        if (w <= 0 || h <= 0) return;
+        int[] loc = new int[2];
+        webView.getLocationOnScreen(loc);
+        float nx = (ev.getRawX() - loc[0]) / (float) w;
+        float ny = (ev.getRawY() - loc[1]) / (float) h;
+        lastStylusNormX = Math.max(0f, Math.min(1f, nx));
+        lastStylusNormY = Math.max(0f, Math.min(1f, ny));
+        lastStylusSeenAt = System.currentTimeMillis();
+    }
+
+    private void triggerStylusDoubleTap(final String srcTag) {
+        if (!stylusDoubleTapEnabled || webView == null) return;
+        long now = SystemClock.uptimeMillis();
+        // 华为 M-Pencil 笔身双击（keycode 718）经常在 20~70ms 内连发两次脉冲，300ms 防抖确保 1 次物理双击只触发 1 次！
+        if (now - lastStylusDoubleTapAt < 300L) return;
+        lastStylusDoubleTapAt = now;
+        final boolean hasFreshPos = (System.currentTimeMillis() - lastStylusSeenAt) < 15000L && lastStylusNormX >= 0f && lastStylusNormY >= 0f;
+        final String sx = hasFreshPos ? String.format(Locale.US, "%.4f", lastStylusNormX) : "-1";
+        final String sy = hasFreshPos ? String.format(Locale.US, "%.4f", lastStylusNormY) : "-1";
+        final String safeTag = (srcTag == null ? "stylus" : srcTag.replaceAll("[^a-zA-Z0-9_\\-]", ""));
+        webView.evaluateJavascript(
+                "window.__onStylusDoubleTap && window.__onStylusDoubleTap(" + sx + "," + sy + ",'" + safeTag + "');",
+                null
+        );
+    }
+
+    private boolean isStylusDoubleTapKey(KeyEvent event) {
+        if (event == null) return false;
+        int code = event.getKeyCode();
+        // 绝不拦截系统按键或音量键
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME
+                || code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_APP_SWITCH
+                || code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_CAMERA) {
+            return false;
+        }
+        int scan = event.getScanCode();
+        // 1) 华为 MatePad / HarmonyOS M-Pencil 专属双击码 718（及扩展 719/720）
+        // 2) Android 14+ 标准手写笔按键码 308~311 (KEYCODE_STYLUS_BUTTON_PRIMARY/SECONDARY/TERTIARY/TAIL)
+        // 3) Linux evdev 手写笔侧键扫描码 329/331/332 (BTN_STYLUS3 / BTN_STYLUS / BTN_STYLUS2) 或 718
+        if (code == 718 || code == 719 || code == 720
+                || (code >= 308 && code <= 311)
+                || scan == 718 || scan == 329 || scan == 331 || scan == 332) {
+            return true;
+        }
+        // 4) 来自手写笔设备（SOURCE_STYLUS / SOURCE_BLUETOOTH_STYLUS 或设备名含 pencil/stylus/m-pen）的自定义/F19-F22 键
+        int src = event.getSource();
+        boolean isStylusSrc = ((src & InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS)
+                || ((src & InputDevice.SOURCE_BLUETOOTH_STYLUS) == InputDevice.SOURCE_BLUETOOTH_STYLUS);
+        String devName = "";
+        try {
+            InputDevice dev = event.getDevice();
+            if (dev != null && dev.getName() != null) {
+                devName = dev.getName().toLowerCase(Locale.US);
+                if (devName.contains("pencil") || devName.contains("stylus") || devName.contains("m-pen") || devName.contains("huawei_pen")) {
+                    isStylusSrc = true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (isStylusSrc) {
+            lastStylusDebugInfo = "code=" + code + " scan=" + scan + " src=" + src + " dev=" + devName;
+            if (code == KeyEvent.KEYCODE_UNKNOWN || code >= 700
+                    || (code >= 149 && code <= 152)) { // F19~F22 / custom OEM code
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean handleStylusMotionButtons(MotionEvent ev) {
+        if (ev == null) return false;
+        recordStylusPointer(ev);
+        if (!stylusDoubleTapEnabled) return false;
+        int tool = ev.getPointerCount() > 0 ? ev.getToolType(0) : MotionEvent.TOOL_TYPE_UNKNOWN;
+        if (tool != MotionEvent.TOOL_TYPE_STYLUS && tool != MotionEvent.TOOL_TYPE_ERASER) {
+            lastStylusMotionBtns = 0;
+            return false;
+        }
+        int action = ev.getActionMasked();
+        int btns = ev.getButtonState();
+        final int stylusMask = MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_STYLUS_SECONDARY;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE)) {
+            int ab = ev.getActionButton();
+            if ((ab & stylusMask) != 0) {
+                if (action == MotionEvent.ACTION_BUTTON_PRESS) {
+                    lastStylusDebugInfo = "motion_action_btn=" + ab;
+                    triggerStylusDoubleTap("motion_btn_" + ab);
+                }
+                return true;
+            }
+        }
+        int newlyPressed = (btns & stylusMask) & ~lastStylusMotionBtns;
+        lastStylusMotionBtns = (btns & stylusMask);
+        if (newlyPressed != 0) {
+            lastStylusDebugInfo = "motion_state_btn=" + newlyPressed;
+            triggerStylusDoubleTap("motion_state_" + newlyPressed);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (handleStylusMotionButtons(ev)) return true;
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (handleStylusMotionButtons(ev)) return true;
+        return super.dispatchGenericMotionEvent(ev);
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (stylusDoubleTapEnabled && isStylusDoubleTapKey(event)) {
+            int code = event.getKeyCode();
+            int scan = event.getScanCode();
+            lastStylusDebugInfo = "key=" + code + " scan=" + scan + " act=" + event.getAction();
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                triggerStylusDoubleTap("key_" + code + "_scan_" + scan);
+            }
+            return true;
+        }
         if (volumeKeyEnabled) {
             int code = event.getKeyCode();
             if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) {
                 final String dir = (code == KeyEvent.KEYCODE_VOLUME_UP) ? "up" : "down";
+
+                // 模式 ④：单按与长按 —— 0ms 转发原始按下/松手给 JS 统一驱动滑档高亮、翻词与分组退回
+                if (volRawHoldMode || rawHoldActiveKey == code) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        if (event.getRepeatCount() == 0 && rawHoldActiveKey == 0 && volRawHoldMode) {
+                            rawHoldActiveKey = code;
+                            if (webView != null) {
+                                webView.evaluateJavascript("window.__onVolRawDown && window.__onVolRawDown('" + dir + "');", null);
+                            }
+                        }
+                    } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                        if (rawHoldActiveKey == code) {
+                            rawHoldActiveKey = 0;
+                            final boolean canceled = event.isCanceled();
+                            if (webView != null) {
+                                if (canceled) {
+                                    webView.evaluateJavascript("window.__onVolRawCancel && window.__onVolRawCancel();", null);
+                                } else {
+                                    webView.evaluateJavascript("window.__onVolRawUp && window.__onVolRawUp('" + dir + "');", null);
+                                }
+                            }
+                        }
+                    }
+                    return true;
+                }
+
                 final int mode = choiceVolMode;
 
-                // 模式 3：方案二分层框内 —— 短按松手 0ms 即时选定，长按 380ms 退回上一级
+                // 模式 3：自动分组框内 —— 短按松手 0ms 即时选定，长按 380ms 退回上一级
                 if (mode == 3 || choiceHoldActiveKey == code) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && mode == 3) {
                         mainHandler.removeCallbacks(choiceHoldBacktrackRunnable);
@@ -599,10 +771,37 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         });
     }
 
-    @Override
-    protected void onDestroy() {
+    private void cancelNativeVolumeHold() {
+        mainHandler.removeCallbacks(choiceHoldBacktrackRunnable);
         mainHandler.removeCallbacks(volDownCommitRunnable);
         mainHandler.removeCallbacks(volUpCommitRunnable);
+        volDownTapCount = 0;
+        volUpTapCount = 0;
+        choiceHoldActiveKey = 0;
+        choiceHoldTriggered = false;
+        if (rawHoldActiveKey != 0) {
+            rawHoldActiveKey = 0;
+            if (webView != null) {
+                webView.evaluateJavascript("window.__onVolRawCancel && window.__onVolRawCancel();", null);
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        cancelNativeVolumeHold();
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) cancelNativeVolumeHold();
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelNativeVolumeHold();
         sfxExecutor.shutdownNow();
         if (tts != null) {
             try {
@@ -722,6 +921,34 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         @JavascriptInterface
         public void setVolumeKeyEnabled(boolean enabled) {
             volumeKeyEnabled = enabled;
+            if (!enabled) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() { cancelNativeVolumeHold(); }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public void setVolOpMode(final String mode) {
+            final boolean isHold = "hold".equals(mode);
+            if (volRawHoldMode != isHold) {
+                volRawHoldMode = isHold;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() { cancelNativeVolumeHold(); }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public void setStylusDoubleTapEnabled(boolean enabled) {
+            stylusDoubleTapEnabled = enabled;
+        }
+
+        @JavascriptInterface
+        public String getStylusDebugInfo() {
+            return lastStylusDebugInfo == null ? "" : lastStylusDebugInfo;
         }
 
         @JavascriptInterface
@@ -800,6 +1027,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     // 不认识 / 答错：沉重三段下坠长叹「咚—呜…嗯…」(明显沮丧感)
                     timings = new long[]{0, 95, 55, 110, 55, 145};
                     amps = new int[]{0, 235, 0, 155, 0, 78};
+                } else if ("hold1".equals(kind)) {
+                    // 长按进入第 1 阶（模糊 / 选项第2档 / 翻词）：清脆单棘轮轻触「哒」
+                    timings = new long[]{0, 14};
+                    amps = new int[]{0, 130};
+                } else if ("hold2".equals(kind)) {
+                    // 长按进入第 2 阶（不认识 / 5选项 E）：双棘轮清晰轻触「哒-哒」
+                    timings = new long[]{0, 14, 30, 20};
+                    amps = new int[]{0, 135, 0, 198};
                 } else {
                     // 翻牌 / 切科 / 撤回：极轻短点微触感
                     timings = new long[]{0, 12};

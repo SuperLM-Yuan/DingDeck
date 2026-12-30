@@ -4,6 +4,8 @@
 !/.gitignore
 !/LICENSE
 !/README.md
+!/PRODUCT_VISION.md
+!/AGENTS.md
 !/requirements.txt
 
 !/android/
