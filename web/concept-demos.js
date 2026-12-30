@@ -396,6 +396,109 @@ addLab('自回路','信号返回原节点','自回路增益 L',-.8,.8,.05,.3,L=>
   return diagram(svg,'y = 1 / (1−L) ≈ '+roundDemo(1/(1-L)),'回到同一节点的支路形成自回路。增益为负时，输出会小于输入。');
 });
 
+addLab('向量代数|空间解析几何','向量点积与叉积平行四边形面积','夹角 θ (°)',10,170,5,60,deg=>{
+  const rad=deg*Math.PI/180, ox=95, oy=132, La=115, Lb=88;
+  const ax=ox+La, ay=oy, bx=ox+Lb*Math.cos(rad), by=oy-Lb*Math.sin(rad);
+  const cx=bx+La, cy=by;
+  const dotV=3*2*Math.cos(rad), areaV=3*2*Math.sin(rad);
+  const svg=`<polygon points="${ox},${oy} ${ax},${ay} ${cx},${cy} ${bx},${by}" fill="${demoTeal}" fill-opacity=".16" stroke="${demoTeal}" stroke-dasharray="4 3"/>`+
+    demoLine(ox,oy,ax,ay,demoBlue,3)+demoLine(ox,oy,bx,by,demoOrange,3)+
+    demoDot(ax,ay,demoBlue,4)+demoDot(bx,by,demoOrange,4)+
+    demoText((ox+ax)/2,oy+18,'a (|a|=3)',demoBlue)+demoText(bx-6,by-10,'b (|b|=2)',demoOrange)+
+    demoText(ox+30,oy-12,'θ='+deg+'°');
+  return diagram(svg,'a·b = '+roundDemo(dotV)+'　|a×b| = '+roundDemo(areaV),
+    '夹角为 90° 时点积为 0（垂直）且叉积平行四边形面积最大；共线时面积归零。');
+});
+
+addLab('三重积分|曲面积分','球体按高度 z 切片微元累加','截面高度 z',-.9,.9,.1,.3,z=>{
+  const r=Math.sqrt(Math.max(0,1-z*z)), cx=168, cy=88, R=68;
+  const y=cy-z*R, rx=r*R, ry=Math.max(4,r*18);
+  const svg=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="${demoBlue}" fill-opacity=".10" stroke="${demoBlue}" stroke-width="2"/>`+
+    `<ellipse cx="${cx}" cy="${y}" rx="${rx}" ry="${ry}" fill="${demoOrange}" fill-opacity=".28" stroke="${demoOrange}" stroke-width="2.4"/>`+
+    demoLine(cx,cy-R-12,cx,cy+R+12,'var(--muted)',1)+demoDot(cx,y,demoOrange,4)+
+    demoText(cx+rx+32,y+4,'r='+roundDemo(r),demoOrange)+demoText(cx+18,cy-R-4,'z 轴');
+  return diagram(svg,'截面面积 πr² ≈ '+roundDemo(Math.PI*r*r),'先二后一（切片法）把三维立体沿 z 轴切成无数薄圆片再积分累加。');
+});
+
+addLab('曲线积分|格林公式','闭合环路积分等于围成区域面积','圆半径 R',.4,1.6,.1,1,R=>{
+  const cx=168, cy=88, pxR=R*44;
+  const svg=`<circle cx="${cx}" cy="${cy}" r="${pxR}" fill="${demoTeal}" fill-opacity=".18" stroke="${demoBlue}" stroke-width="2.8"/>`+
+    demoDot(cx+pxR,cy,demoOrange,5)+demoText(cx+pxR+22,cy-12,'↺ 正向 L',demoBlue)+
+    demoText(cx,cy+4,'D: πR²',demoTeal)+demoLine(cx,cy,cx+pxR,cy,demoOrange,2);
+  return diagram(svg,'∮ x dy = ∬ 1 dσ = '+roundDemo(Math.PI*R*R),'逆时针正向闭曲线上，格林公式把边界环路积分转化为内部面积二重积分。');
+});
+
+addLab('向量空间','基变换与过渡矩阵坐标映射','新基夹角 φ (°)',25,145,5,60,deg=>{
+  const rad=deg*Math.PI/180, ox=120, oy=132, L=82;
+  const x1=ox+L, y1=oy, x2=ox+L*Math.cos(rad), y2=oy-L*Math.sin(rad);
+  const px=ox+0.7*L+0.6*L*Math.cos(rad), py=oy-0.6*L*Math.sin(rad);
+  const detC=Math.sin(rad);
+  const svg=demoLine(40,oy,290,oy,'var(--border)',1)+demoLine(ox,20,ox,158,'var(--border)',1)+
+    demoLine(ox,oy,x1,y1,demoBlue,3)+demoLine(ox,oy,x2,y2,demoTeal,3)+
+    demoLine(ox,oy,px,py,demoOrange,2.5)+demoDot(px,py,demoOrange,5)+
+    demoText(x1+14,y1+4,'η₁',demoBlue)+demoText(x2-8,y2-10,'η₂',demoTeal)+demoText(px+16,py,'α');
+  return diagram(svg,'|C| = sin φ ≈ '+roundDemo(detC),'两基向量不共线（|C|≠0）时，任意向量在基下有唯一坐标 y = C⁻¹x。');
+});
+
+addLab('大数定律|中心极限定理','样本均值分布随样本量 n 收缩聚焦','样本量 n',1,100,3,16,n=>{
+  const p=demoPlot(-3.2,3.2,0,2.2), sd=1/Math.sqrt(n);
+  const pdf=x=>Math.min(2.15,(1/(sd*Math.sqrt(2*Math.PI)))*Math.exp(-0.5*(x/sd)*(x/sd))*0.52);
+  const svg=p.base+p.path(pdf,demoBlue,-3.2,3.2)+demoLine(p.X(0),18,p.X(0),148,demoOrange,1.5);
+  return diagram(svg,'标准差 σ/√n ≈ '+roundDemo(sd),'n 越大样本均值越向真值 μ 紧缩聚集（大数定律），标准化后趋近正态（中心极限定理）。');
+});
+
+addLab('抽样分布|参数估计|假设检验','双侧 U 检验拒绝域与观测值决策','观测值 |u|',0,3.2,.1,1.2,u=>{
+  const p=demoPlot(-3.5,3.5,0,.46), crit=1.96, redCol='#dc2626';
+  const phi=x=>Math.exp(-0.5*x*x)/Math.sqrt(2*Math.PI);
+  const rej=u>=crit;
+  const svg=p.base+p.path(phi,demoBlue,-3.5,3.5)+
+    demoLine(p.X(-crit),24,p.X(-crit),148,redCol,1.6,'4 3')+demoLine(p.X(crit),24,p.X(crit),148,redCol,1.6,'4 3')+
+    demoLine(p.X(u),24,p.X(u),148,rej?redCol:demoTeal,2.6)+demoDot(p.X(u),p.Y(phi(u)),rej?redCol:demoTeal,5)+
+    demoText(p.X(crit)+22,34,'u₀.₀₂₅=1.96',redCol);
+  return diagram(svg,'|u|='+roundDemo(u)+' → '+(rej?'拒绝 H₀':'不拒绝 H₀'),
+    'α=0.05 双侧临界值为 ±1.96；统计量落入外侧红线之外即拒绝 H₀。');
+});
+
+addLab('串联校正','无源超前网络最大超前相角 φm(a)','分度系数 a',1.5,10,.5,4,a=>{
+  const p=demoPlot(-1.2,1.2,0,65);
+  const phiM=Math.asin((a-1)/(a+1))*180/Math.PI;
+  const ph=lgw=>{const w=Math.pow(10,lgw), sA=Math.sqrt(a);return (Math.atan(w*sA)-Math.atan(w/sA))*180/Math.PI;};
+  const svg=p.base+p.path(ph,demoBlue,-1.2,1.2)+demoDot(p.X(0),p.Y(phiM),demoOrange,5)+
+    demoText(p.X(0)+38,p.Y(phiM)-6,'φm≈'+roundDemo(phiM)+'°',demoOrange);
+  return diagram(svg,'sin φm = (a−1)/(a+1) → φm ≈ '+roundDemo(phiM)+'°',
+    '在几何中点频率 ωm=1/(T√a) 处获得最大超前相角；a 增大补相更多但高频噪声也增大。');
+});
+
+addLab('相平面法','二阶系统 (x, ẋ) 相轨迹随阻尼比演变','阻尼比 ζ',-.25,.8,.05,.25,z=>{
+  const cx=168, cy=88, redCol='#dc2626';
+  let pts='';
+  for(let i=0;i<=120;i++){
+    const t=i*0.09, r=56*Math.exp(-z*t), x=cx+r*Math.cos(t), y=cy-r*Math.sin(t);
+    if(Math.abs(x-cx)<150&&Math.abs(y-cy)<78) pts+=(pts?' L':'M')+x.toFixed(1)+' '+y.toFixed(1);
+  }
+  const kind=z>0.02?'稳定焦点（螺旋收敛）':z<-0.02?'不稳定焦点（螺旋发散）':'中心点（闭合等幅振荡）';
+  const svg=demoLine(24,cy,312,cy,'var(--muted)',1)+demoLine(cx,14,cx,162,'var(--muted)',1)+
+    `<path d="${pts}" fill="none" stroke="${z<0?redCol:demoBlue}" stroke-width="2.4"/>`+
+    demoDot(cx,cy,demoTeal,4)+demoText(295,cy-8,'x')+demoText(cx+14,22,'ẋ');
+  return diagram(svg,kind,'上半相平面 ẋ>0 轨迹向右，下半相平面向左，且必垂直穿过横轴非奇点。');
+});
+
+addLab('状态空间','状态反馈 u=v−Kx 配置闭环极点','速度反馈 k₂',0,8,.5,4,k2=>{
+  const p=demoPlot(-6,1,-5,5), re=-k2/2, disc=k2*k2-16, redCol='#dc2626';
+  let dots='';
+  if(disc<0){
+    const im=Math.sqrt(-disc)/2;
+    dots=demoDot(p.X(re),p.Y(im),demoBlue,5)+demoDot(p.X(re),p.Y(-im),demoBlue,5)+
+      demoText(p.X(re)-14,p.Y(im)-10,'s='+roundDemo(re)+'±j'+roundDemo(im),demoBlue);
+  }else{
+    const r1=(-k2+Math.sqrt(disc))/2, r2=(-k2-Math.sqrt(disc))/2;
+    dots=demoDot(p.X(r1),p.Y(0),demoTeal,5)+demoDot(p.X(r2),p.Y(0),demoTeal,5);
+  }
+  const svg=p.base+demoLine(p.X(0),14,p.X(0),156,redCol,1.4,'4 3')+dots;
+  return diagram(svg,'特征方程 s² + '+roundDemo(k2)+'s + 4 = 0',
+    '只要系统完全能控，调节反馈增益 K 即可把闭环极点配置到左半平面期望位置。');
+});
+
 // Structured humanities / politics concept cards (cognitive-science dual coding:
 // plain-language essence + directional box/arrow relation diagram + real-life example + exam trap + active-recall cloze).
 const HUMANITIES_CONCEPT_CARDS = [
@@ -578,6 +681,105 @@ const HUMANITIES_CONCEPT_CARDS = [
     example: '接口超时复盘：定 P99<200ms 指标 → 压测定位慢 SQL → 加索引并补自动化回归用例。',
     trapTitle: '⚠️ 常见误区',
     trap: '✕「测试越多质量就越高」；✓ 测试只能发现缺陷，{{规范设计 + 根因修复}}才能真正提升质量。'
+  },
+  {
+    re: /习近平新时代中国特色社会主义思想|十个明确|十四个坚持|六个必须坚持|两个确立/,
+    kind: 'chain',
+    tag: '体系结构 · 习思想导论',
+    title: '习近平新时代中国特色社会主义思想科学体系',
+    essence: '实现马克思主义中国化时代化{{新的飞跃}}，由理论主体、行动方略、历史成就与世界观方法论有机贯通。',
+    steps: [
+      { idx: '①', name: '十个明确', badge: '理论主体', body: '回答新时代「是什么」，是最为核心关键的四梁八柱。', tone: 'blue' },
+      { idx: '②', name: '十四个坚持', badge: '基本方略', body: '回答新时代「怎么办」，是实践层面的行动纲领。', tone: 'teal' },
+      { idx: '③', name: '六个必须坚持', badge: '世界观方法论', body: '人民至上、自信自立、守正创新、问题导向、系统观念、胸怀天下。', tone: 'amber' }
+    ],
+    footer: '↳ 政治保证：深刻领悟「{{两个确立}}」的决定性意义，坚决做到「{{两个维护}}」。',
+    exampleTitle: '📌 考场帽子速记',
+    example: '当代中国马克思主义、二十一世纪马克思主义、中华文化和中国精神的时代精华。',
+    trapTitle: '⚠️ 考场排雷',
+    trap: '✕「十个明确与十四个坚持互换」「马克思主义中国化第一个重大理论成果是习思想（应为毛泽东思想）」。'
+  },
+  {
+    re: /马克思主义中国化|两个结合/,
+    kind: 'dialectic',
+    tag: '根本途径 · 毛中特导论',
+    title: '马克思主义中国化时代化与「两个结合」',
+    essence: '推进马克思主义中国化时代化的必由之路是「{{两个结合}}」：既扎根中国具体实际，又贯通中华优秀传统文化。',
+    left: { title: '第一个结合', body: '把马克思主义基本原理同{{中国具体实际}}相结合。', foot: '1938 年{{六届六中全会}}首次提出中国化命题' },
+    arrows: [{ text: '扎根国情 →', cls: 'fwd' }, { text: '← 思想解放', cls: 'rev' }],
+    right: { title: '第二个结合', body: '把马克思主义基本原理同{{中华优秀传统文化}}相结合。', foot: '定位：{{又一次的思想解放}}' },
+    exampleTitle: '📌 理论谱系',
+    example: '毛泽东思想（第一次飞跃）→ 中特理论体系（邓/三/科）→ 习思想（新的飞跃），一脉相承又与时俱进。',
+    trapTitle: '⚠️ 考场排雷',
+    trap: '✕「第二个结合是同世界文明结合」「毛泽东思想包含在中特理论体系中」；✓ 毛泽东思想是独立的第一大成果。'
+  },
+  {
+    re: /新民主主义革命|毛泽东思想|三大法宝|社会主义改造/,
+    kind: 'chain',
+    tag: '历史逻辑 · 毛概与史纲',
+    title: '新民主主义革命与社会主义改造主线',
+    essence: '革命靠{{三大法宝}}夺取政权（核心是{{无产阶级领导权}}），建国后经{{一化三改}}于 1956 年底正式确立社会主义基本制度。',
+    steps: [
+      { idx: '①', name: '新民革命', badge: '1919–1949', body: '主力军是农民，法宝是{{统一战线、武装斗争、党的建设}}；没收官僚资本、保护民族工商业。', tone: 'blue' },
+      { idx: '②', name: '一化三改', badge: '1953–1956', body: '主体是{{社会主义工业化}}，对资本主义工商业创举是{{和平赎买}}。', tone: 'teal' },
+      { idx: '③', name: '初步探索', badge: '1956–1957', body: '《论十大关系》开篇，中共八大集中发展生产力，民主法处理{{人民内部矛盾}}。', tone: 'amber' }
+    ],
+    footer: '↳ 活的灵魂：{{实事求是}}（精髓）、{{群众路线}}、{{独立自主}}。',
+    exampleTitle: '📌 易错节点',
+    example: '1949 新中国成立进入新民主主义社会；1956 年底三大改造完成才正式确立社会主义基本制度。',
+    trapTitle: '⚠️ 考场排雷',
+    trap: '✕「土地改革是三大法宝」「对民族工商业无偿没收」；✓ 土地改革是基本内容，工商业改造用{{和平赎买}}。'
+  },
+  {
+    re: /全过程人民民主|全面依法治国|以人民为中心|当代世界经济与政治|人生观|核心价值观|马克思主义基本特征|科学社会主义|近代早期探索|中国特色社会主义理论体系/,
+    kind: 'chain',
+    tag: '高频帽子 · 政治必背',
+    title: '核心限定词与排雷要点速览',
+    essence: '政治选择题九成失分源于「帽子张冠李戴」：先锁定主体与唯一限定词，再对照排雷铁律剔除绝对化或错位表述。',
+    steps: [
+      { idx: '①', name: '定板块', badge: '辨来源', body: '先判归属（马原 / 毛中特 / 习思想 / 史纲 / 思修 / 当代）。', tone: 'blue' },
+      { idx: '②', name: '对帽子', badge: '一对一', body: '核对「根本 / 核心 / 首要 / 唯一 / 实质」是否与标准主体精准对应。', tone: 'teal' },
+      { idx: '③', name: '排错项', badge: '查绝对', body: '警惕「取代实体」「同步同等富裕」「法律解决一切」「脱离实践」等典型错项。', tone: 'amber' }
+    ],
+    footer: '↳ 复盘建议：结合下方关联真题与自测题，将易错帽子记入错题本高频回看。',
+    exampleTitle: '📌 常见易混对决',
+    example: '全过程人民民主=本质属性 vs 人大制度=根本政治制度；为人民服务=道德核心 vs 集体主义=道德原则。',
+    trapTitle: '⚠️ 考场排雷',
+    trap: '✕ 凭语感选“看着顺眼”的跨板块混拼项；✓ 严格按{{唯一对应帽子}}核对。'
+  },
+  {
+    re: /英一阅读理解|英一完形填空|英一新题型|英一核心语法/,
+    kind: 'chain',
+    tag: '解题闭环 · 考研英一',
+    title: '考研英语一客观题定位与排雷法',
+    essence: '阅读遵循「{{题文同序}} + {{同义改写}}」，完形靠「逻辑路标 + 固定搭配」，新题型紧盯「词汇复现 / 代词指代 / 逻辑衔接」。',
+    steps: [
+      { idx: '①', name: '先题定位', badge: '题文同序', body: '划人名/专名/数字/核心实词回文定位，不盲目逐词通读全文。', tone: 'blue' },
+      { idx: '②', name: '看转折句', badge: '抓主干', body: '重点盯 `Yet / However / But` 后的作者核心观点句与同义改写。', tone: 'teal' },
+      { idx: '③', name: '八项排雷', badge: '二选一', body: '排除绝对化（only/never）、偷换主语、正反混淆、无中生有比较与就事论事。', tone: 'amber' }
+    ],
+    footer: '↳ 正向特征：正确项常含 {{may / tend to / partly / likely}} 等委婉留余地词。',
+    exampleTitle: '📌 实战例证',
+    example: '原文 `unbundles them into tasks` → 正确项改写为 `breaks jobs down into tasks`；原词照抄常设陷阱。',
+    trapTitle: '⚠️ 考场排雷',
+    trap: '✕ 例证题选复述例子细节的选项；✓ 回看例子前后的{{抽象观点句}}。'
+  },
+  {
+    re: /长难句拆解|英一英译汉|英一小作文写作|英一大作文写作/,
+    kind: 'chain',
+    tag: '三刀拆句 · 翻译与写作',
+    title: '三刀拆句法与英一输出规范',
+    essence: '长难句与英译汉先「{{砍插入语 → 括挂件找唯一谓语 → 盯逻辑路标}}」，再拆译成通顺汉语；写作紧扣三段骨架与实词替换。',
+    steps: [
+      { idx: '①', name: '第一刀', badge: '砍插入语', body: '跳过双逗号 / 双破折号之间的插入补充，先连通主语与谓语。', tone: 'blue' },
+      { idx: '②', name: '第二刀', badge: '括挂件', body: '括起介词短语、非谓语（doing/done/to do）与从句，锁定全句唯一主句谓语。', tone: 'teal' },
+      { idx: '③', name: '顺译输出', badge: '防病句', body: '先译主干再顺译长定语（拆成短句用「这/它」衔接）；作文严控词数并核对时态单复数。', tone: 'amber' }
+    ],
+    footer: '↳ 写作字数红线：小作文 {{100–120 词}}，大作文 {{175–205 词}}，切忌死背模板漏换主题词。',
+    exampleTitle: '📌 真题拆句示范',
+    example: '`Evidence (accumulated over two decades) indicates that ...` → 主干 `Evidence indicates that...`，分词短语作后置定语。',
+    trapTitle: '⚠️ 常见失分点',
+    trap: '✕ 把第一个非谓语 `doing/done` 误当主句谓语，或把长定语硬塞在名词前译成病句。'
   }
 ];
 
@@ -861,7 +1063,9 @@ const demoAliases = [
   [/幂级数|等比级数|收敛半径/,'幂级数'], [/期望值|随机变量的期望/,'数学期望'],
   [/贝叶斯|Bayes/i,'贝叶斯公式'], [/标准差|高斯分布/,'正态分布'],
   [/闭环反馈/,'闭环控制'], [/阶跃响应/,'二阶系统'], [/伯德图|波特图/,'频率特性'],
-  [/劳斯表/,'劳斯判据'], [/奈奎斯特/,'奈奎斯特判据'], [/采样定理/,'香农采样定理']
+  [/劳斯表|赫尔维茨/,'劳斯判据'], [/奈奎斯特/,'奈奎斯特判据'], [/采样定理/,'香农采样定理'],
+  [/离散系统|朱利判据|最少拍|脉冲传递函数/,'映射几何关系及离散系统稳定域。'],
+  [/傅里叶级数/,'幂级数']
 ];
 
 function conceptSpec(item) {
@@ -1130,10 +1334,10 @@ const STEM_CONCEPT_GUIDES = [
     diagram: '蓝线是 1Hz 连续正弦波，橙点是采样点；把采样率拖到 2Hz 以下，橙色虚线连出了一条完全错误的假慢波（混叠）！',
     key: '香农采样定理：ω_s ≥ 2ω_max（工程常取 5~10 倍）；还原连续信号需配零阶保持器与低通滤波器！'
   }],
-  [/映射几何|离散系统稳定域/, {
-    essence: '脉冲映射 z = e^{sT} 把连续 s 平面整个「左半稳定平面」卷进离散 z 平面的「单位圆 |z|<1 内部」，虚轴正好卷成单位圆周！',
-    diagram: '3D 绿色半透明单位圆柱 |z|=1 代表离散稳定边界；拖动连续极点实部 σ=s 跨过 0，亲眼看红点从圆柱内穿出圆柱壁（失稳）！',
-    key: '连续看左半平面 Re(s)<0，离散看单位圆内 |z|<1；离散判稳可用朱利判据或双线性变换回劳斯判据！'
+  [/映射几何|离散系统|朱利判据|最少拍|脉冲传递函数/, {
+    essence: '脉冲映射 z = e^{sT} 把连续 s 平面左半稳定域卷进离散 z 平面的单位圆 |z|<1 内部；离散控制常通过朱利判据判稳、并按最少拍或无波纹条件设计数字控制器 D(z)。',
+    diagram: '3D 绿色半透明单位圆柱 |z|=1 代表离散稳定边界；拖动连续极点实部 σ=s 跨过 0，可直接看到红点从圆柱内穿出圆柱壁进入不稳定区。',
+    key: '离散判稳看闭环极点是否全在单位圆 |z|<1 内；求闭环脉冲传函务必先看采样开关位置，区分 G(z)H(z) 与 GH(z)。'
   }],
   [/描述函数/, {
     essence: '面对非线性环节，把正弦输入产生的非正弦输出只保留基波，等效成随振幅 A 变化的增益 N(A)，用 −1/N(A) 与 G(jω) 交点判自激振荡！',
@@ -1149,6 +1353,56 @@ const STEM_CONCEPT_GUIDES = [
     essence: '信号流图是方框图的精简网络版，梅森增益公式不用反复化简框图就能「一步写出」从输入到输出的总传递函数。',
     diagram: '对比两个反馈回路接触与否对特征式 Δ 的影响；自回路则直接把当前节点信号乘 L 反馈回自身。',
     key: '梅森公式 G = (∑ P_k Δ_k) / Δ，其中 Δ = 1 − ∑Lᵢ + ∑LᵢLⱼ(两两不接触) − …，漏数自回路或漏看公共节点是头号扣分坑！'
+  }],
+  [/向量代数|空间解析几何/, {
+    essence: '点积衡量两向量共线投影与夹角（a·b = |a||b|cosθ），叉积生成垂直于两向量平面的法向量，其模长等于两向量张成的平行四边形面积。',
+    diagram: '拖动夹角 θ 旋转橙色向量 b，观察底边投影（点积）与浅蓝平行四边形面积（叉积模长）如何此消彼长。',
+    key: '垂直判定用点积为 0，平行判定用叉积为零向量；空间平面抓住法向量 n，空间直线抓住方向向量 s。'
+  }],
+  [/三重积分|曲面积分/, {
+    essence: '三重积分把空间区域 Ω 的密度按体积微元 dV 累加；面对球体、圆锥或圆柱对称区域，换用柱面坐标或球面坐标能显著化简上下限。',
+    diagram: '半圆剖面展示球坐标系径向 r 与极角 φ 的分层扫描，拖动半径 R 可见球体积随 R³ 迅速增长。',
+    key: '柱面坐标微元 dV = r dr dθ dz；球面坐标微元 dV = r² sinφ dr dφ dθ，切记核对 φ∈[0,π] 范围。'
+  }],
+  [/曲线积分|格林公式/, {
+    essence: '格林公式把平面闭曲线 L 上的第二类曲线积分转化为内部区域 D 的二重积分，连通了边界环量与内部旋度的关系。',
+    diagram: '圆环路径上若旋度 ∂Q/∂x − ∂P/∂y 为常数，则闭曲线环量与所围面积 πR² 成正比，拖大半径 R 可见面积与环量同步扩大。',
+    key: '用格林公式前先检查区域内一阶偏导是否连续（有奇点要挖洞补小圆）；方向按正向（区域在左侧）取正号。'
+  }],
+  [/向量空间/, {
+    essence: '向量的坐标依赖于所选基底；从自然基切换到新基时，同一几何向量保持不动，但它的坐标按过渡矩阵的逆做相应变换。',
+    diagram: '拖动基向量夹角改变新基底方向，观察固定橙点在同一平面上的基坐标 (c₁, c₂) 如何随之重算。',
+    key: '记清基变换公式 (β₁,…,βₙ) = (α₁,…,αₙ)C，坐标变换反向：Y = C⁻¹X。'
+  }],
+  [/大数定律|中心极限定理/, {
+    essence: '大数定律说明样本均值随样本量 n 增大依概率收敛到总体期望；中心极限定理进一步指出，标准化后的样本和近似服从标准正态分布。',
+    diagram: '增大独立均匀变量求和个数 n，橙色精确分布曲线逐步收拢并贴合蓝色标准正态密度曲线。',
+    key: '独立同分布且方差有限时，(∑Xᵢ − nμ) / (√n·σ) 近似服从 N(0,1)，常用于估计大样本概率。'
+  }],
+  [/抽样分布|参数估计|假设检验/, {
+    essence: '样本统计量自身也是随机变量：正态总体下方差未知时构造 t 统计量，方差齐性与比例检验依托 χ² 与 F 分布，进而给出置信区间与拒绝域。',
+    diagram: '增大自由度 n，橙色 t(n) 分布厚尾逐渐收窄并向蓝色标准正态 N(0,1) 靠拢。',
+    key: '总体方差已知用 Z 检验，未知用 t 检验；双侧检验拒绝域分摊为 α/2，第一类错误 α 即弃真概率。'
+  }],
+  [/串联校正/, {
+    essence: '串联超前校正通过在穿越频率附近提供正相角裕度来加快响应、减小超调；滞后校正利用高频衰减压低穿越频率以换取稳态精度与裕度。',
+    diagram: '拖动分度系数 a 增大，橙色最大超前相角曲线 φₘ = arcsin((a−1)/(a+1)) 抬升，对应最大超前角频率位于两转折频率的几何中点。',
+    key: '超前网络 ωₘ = 1/(T√a)，最大超前角受分度系数 a 限制（通常取 a ≤ 15~20，以免过度放大高频噪声）。'
+  }],
+  [/相平面法/, {
+    essence: '相平面法以位置 x 为横轴、速度 ẋ 为纵轴描绘非线性或二阶系统轨线，无需解析求时间解就能直接看清平衡点稳定性与极限环。',
+    diagram: '拖动阻尼比 ζ 跨过 0：ζ>0 时相轨线顺时针旋入原点（稳定焦点），ζ=0 呈闭合椭圆（中心点），ζ<0 向外发散（不稳定焦点）。',
+    key: '上半相平面 (ẋ>0) 轨线恒向右行，下半相平面 (ẋ<0) 恒向左行；奇点分类由雅可比特征根实虚部决定。'
+  }],
+  [/状态空间/, {
+    essence: '状态空间用一阶向量微分方程 ẋ = Ax + Bu、y = Cx + Du 完整刻画系统内部状态，可通过状态反馈 u = v − Kx 任意配置全部闭环极点（前提是完全能控）。',
+    diagram: '增大速度反馈增益 k₂，蓝色闭环共轭极点整体向左半平面移动，阻尼增强、振荡收敛加快。',
+    key: '能控性看 [B AB … Aⁿ⁻¹B] 满秩，能观性看 [C; CA; …; CAⁿ⁻¹] 满秩；分离定理允许反馈阵 K 与观测器阵 L 独立设计。'
+  }],
+  [/傅里叶级数/, {
+    essence: '周期函数可拆解为直流分量与各次谐波正余弦之和；奇函数仅含正弦项，偶函数仅含余弦项，在间断点处级数收敛到左右极限的平均值。',
+    diagram: '类似级数部分和逐项逼近，在满足狄利克雷条件的连续点处收敛于 f(x)，跳跃间断点收敛于 [f(x⁻)+f(x⁺)]/2。',
+    key: '先利用奇偶性减半计算量；遇到非周期函数在 [0, l] 展开，先看清题目要求做奇延拓（正弦级数）还是偶延拓（余弦级数）。'
   }]
 ];
 
@@ -2715,11 +2969,7 @@ function buildPoliticsVisualLab(q, topics) {
     };
   }
 
-  // 8. Check existing conceptStories by full question text
-  const story = storyLab(src);
-  if (story) return { ...story, tabLabel: '情境推演图' };
-
-  // 9. Smart Question Logic & Option Contrast Visualizer (clean fallback for ANY question)
+  // 8. Smart Question Logic & Option Contrast Visualizer (clean fallback for ANY question)
   const opts = Object.entries(q.options || {}).filter(([k]) => /^[A-Z]$/.test(k));
   const ansStr = String(q.answer || '');
   const okOpts = opts.filter(([k]) => ansStr.includes(k));
@@ -2759,7 +3009,35 @@ function buildPoliticsVisualLab(q, topics) {
     };
   }
 
-  return caseStudyLab({ title: mainTopic, examples: [{ q }] });
+  const steps = [
+    { label: '审题抓点', sub: clip(q.stem, 84) },
+    { label: '核心思路', sub: `${(topics && topics.length ? topics.slice(0, 3).join(' · ') : mainTopic)} — ${clip(q.hint || q.explanation, 76)}` },
+    { label: '参考要点', sub: clip(q.answer || q.explanation || '结合考点分条作答', 84) },
+  ];
+  return {
+    tabLabel: '作答脉络图',
+    title: '三步审题与作答脉络',
+    variable: '拆解步骤', min: 1, max: 3, step: 1, initial: 3,
+    formatVal: v => `${v}/3 ${steps[v - 1].label}`,
+    draw(k) {
+      let svg = '';
+      for (let i = 0; i < 3; i++) {
+        const x = 58 + i * 112, act = k === i + 1, done = k > i + 1;
+        const c = act ? demoOrange : (done ? demoTeal : demoBlue);
+        svg += `<rect x="${x - 45}" y="30" rx="12" width="90" height="104" stroke="${c}" fill="${c}" fill-opacity="${act ? '.13' : '.05'}" stroke-width="${act ? 2.4 : 1.2}"/>`;
+        if (i === 0) {
+          svg += demoLine(x - 18, 56, x + 18, 56, c, 3) + demoLine(x - 18, 68, x + 12, 68, c, 3) + demoLine(x - 18, 80, x + 6, 80, c, 3);
+        } else if (i === 1) {
+          svg += `<circle cx="${x}" cy="66" r="14" fill="none" stroke="${c}" stroke-width="2.4"/>`
+            + demoDot(x, 66, c, 4.5);
+        } else {
+          svg += demoLine(x - 16, 68, x - 5, 79, demoTeal, 3.2) + demoLine(x - 5, 79, x + 16, 56, demoTeal, 3.2);
+        }
+        svg += demoText(x, 114, steps[i].label, c) + (i < 2 ? demoText(x + 56, 82, '→', 'var(--muted)') : '');
+      }
+      return diagram(svg, `第 ${k} 步 · ${steps[k - 1].label}`, steps[k - 1].sub);
+    }
+  };
 }
 
 // ==================== UNIVERSAL DECLARATIVE visualSpec RENDERERS (AI-GENERATED & ZERO-EVAL) ====================

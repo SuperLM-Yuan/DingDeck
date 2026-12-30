@@ -8,6 +8,248 @@ let allDecksTab = "mine"; // "mine" | "store"
 let visualPackStatus = { installed: false, count: 0, sizeBytes: 0 };
 let visualPackDownloading = false;
 let visualPackPollTimer = null;
+let lastRemoteCatalogCheckAt = 0;
+
+/* ==================== INDEXEDDB CLOUD DECK STORE (ZERO localStorage QUOTA LIMIT) ==================== */
+const CLOUD_DECK_DB = "DingDeckCloudDecks";
+const CLOUD_DECK_STORE = "decks";
+
+function openCloudDeckIdb() {
+  return new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open(CLOUD_DECK_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(CLOUD_DECK_STORE)) {
+          db.createObjectStore(CLOUD_DECK_STORE, { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+async function saveCloudDeckToIdb(deckObj) {
+  const db = await openCloudDeckIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CLOUD_DECK_STORE, "readwrite");
+    tx.objectStore(CLOUD_DECK_STORE).put(deckObj);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadCloudDeckFromIdb(deckId) {
+  try {
+    const db = await openCloudDeckIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(CLOUD_DECK_STORE, "readonly");
+      const req = tx.objectStore(CLOUD_DECK_STORE).get(deckId);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function removeCloudDeckFromIdb(deckId) {
+  try {
+    const db = await openCloudDeckIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(CLOUD_DECK_STORE, "readwrite");
+      tx.objectStore(CLOUD_DECK_STORE).delete(deckId);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch (e) {
+    return false;
+  }
+}
+
+window.saveCloudDeckToIdb = saveCloudDeckToIdb;
+window.loadCloudDeckFromIdb = loadCloudDeckFromIdb;
+window.removeCloudDeckFromIdb = removeCloudDeckFromIdb;
+
+function getStoreCloudBaseUrl() {
+  if (typeof syncCfg !== "undefined") {
+    if (syncCfg.useCustomServer && syncCfg.customCloudUrl) return normalizeBaseUrl(syncCfg.customCloudUrl);
+    if (syncCfg.cloudUrl) return normalizeBaseUrl(syncCfg.cloudUrl);
+    if (typeof OFFICIAL_CLOUD_SERVER === "string" && OFFICIAL_CLOUD_SERVER && OFFICIAL_CLOUD_SERVER !== "https://api.dingdeck.app") {
+      return normalizeBaseUrl(OFFICIAL_CLOUD_SERVER);
+    }
+    if (syncCfg.mode === "cloud" && typeof getActiveCloudServerUrl === "function") return getActiveCloudServerUrl();
+  }
+  return "";
+}
+
+function classifyMirrorLabel(url) {
+  const u = String(url || "");
+  if (/raw\.githubusercontent\.com|github\.com/i.test(u)) return "GitHub 源站";
+  if (/jsdelivr\.net/i.test(u)) return "国内加速镜像";
+  if (/oss-|myqcloud\.com|cos\.|cdn\.|pages\.dev|vercel\.app/i.test(u)) return "国内镜像源";
+  return "云服务器源";
+}
+
+function appendCacheBustIfNeeded(url) {
+  const u = String(url || "");
+  // jsDelivr @branch edge cache works best without random query strings; rely on fetch cache:no-store
+  if (/jsdelivr\.net/i.test(u)) return u;
+  return u + (u.includes("?") ? "&" : "?") + "_t=" + Date.now();
+}
+
+function expandUrlToMirrorCandidates(rawUrl, sourceBaseUrl = "") {
+  const out = [];
+  const seen = new Set();
+  const pushUrl = (u, label) => {
+    const clean = String(u || "").trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push({ url: clean, label: label || classifyMirrorLabel(clean) });
+  };
+
+  const raw = String(rawUrl || "").trim();
+  if (!raw) return out;
+
+  // Relative server path (e.g. /assets/packs/math1.json)
+  if (!/^https?:\/\//i.test(raw)) {
+    const base = sourceBaseUrl || getStoreCloudBaseUrl();
+    if (base) {
+      pushUrl(base.replace(/\/+$/, "") + (raw.startsWith("/") ? raw : "/" + raw), "云服务器源");
+    }
+    return out;
+  }
+
+  // Match raw.githubusercontent.com/{owner}/{repo}/{branch}/{path} -> prioritize domestic mirrors first, GitHub last!
+  const gh = raw.match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/i);
+  if (gh) {
+    const [, owner, repo, branch, relPath] = gh;
+    const mirrorBases = (STORE_CATALOG && Array.isArray(STORE_CATALOG.mirrorBaseUrls)) ? STORE_CATALOG.mirrorBaseUrls : [];
+    for (const mb of mirrorBases) {
+      if (mb && /^https?:\/\//i.test(mb)) {
+        pushUrl(mb.replace(/\/+$/, "") + "/" + relPath.replace(/^\/+/, ""), "国内官方镜像");
+      }
+    }
+    pushUrl(`https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/${relPath}`, "国内加速镜像 #1");
+    pushUrl(`https://gcore.jsdelivr.net/gh/${owner}/${repo}@${branch}/${relPath}`, "国内加速镜像 #2");
+    pushUrl(raw, "GitHub 源站");
+    return out;
+  }
+
+  pushUrl(raw, classifyMirrorLabel(raw));
+  return out;
+}
+
+function resolveDeckDownloadCandidates(meta) {
+  if (!meta) return [];
+  const out = [];
+  const seen = new Set();
+  const addList = (list) => {
+    for (const item of list) {
+      if (!item || !item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push(item);
+    }
+  };
+
+  // 1) Explicit per-deck mirrors (e.g. OSS / COS / custom CDN) come first
+  if (Array.isArray(meta.mirrorUrls)) {
+    for (const mu of meta.mirrorUrls) {
+      addList(expandUrlToMirrorCandidates(mu, meta._sourceBaseUrl));
+    }
+  }
+  // 2) Relative cloudRelPath on user's server
+  if (meta.cloudRelPath) {
+    addList(expandUrlToMirrorCandidates(meta.cloudRelPath, meta._sourceBaseUrl));
+  }
+  // 3) Primary downloadUrl (auto-expanded to domestic mirrors -> GitHub fallback if GitHub Raw)
+  if (meta.downloadUrl) {
+    addList(expandUrlToMirrorCandidates(meta.downloadUrl, meta._sourceBaseUrl));
+  }
+  // 4) Optional explicit fallbackUrl
+  if (meta.fallbackUrl) {
+    addList(expandUrlToMirrorCandidates(meta.fallbackUrl, meta._sourceBaseUrl));
+  }
+  return out;
+}
+
+function resolveDeckDownloadUrl(meta) {
+  const list = resolveDeckDownloadCandidates(meta);
+  return list.length ? list[0].url : "";
+}
+
+async function fetchJsonWithMirrorFallback(candidates, opts = {}) {
+  const timeoutMs = Number(opts.timeoutMs) || 12000;
+  const onAttempt = typeof opts.onAttempt === "function" ? opts.onAttempt : null;
+  const errors = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i];
+    if (onAttempt) {
+      try { onAttempt(i, candidates.length, cand); } catch (e) {}
+    }
+    try {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const tm = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      const reqUrl = appendCacheBustIfNeeded(cand.url);
+      const r = await fetch(reqUrl, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
+      if (tm) clearTimeout(tm);
+      if (!r.ok) {
+        errors.push(`${cand.label}: HTTP ${r.status}`);
+        continue;
+      }
+      const data = await r.json();
+      return { data, url: cand.url, label: cand.label, attempt: i + 1, total: candidates.length };
+    } catch (e) {
+      errors.push(`${cand.label}: ${e && e.name === "AbortError" ? "超时" : (e?.message || "连接失败")}`);
+    }
+  }
+  throw new Error("所有下载源均连接失败（" + errors.slice(0, 3).join("；") + "）");
+}
+
+function getInstalledDeckVersion(deckId) {
+  const cm = state.cloudDeckMeta && state.cloudDeckMeta[deckId];
+  if (cm && (cm.version || cm.updated)) return String(cm.version || cm.updated);
+  const custom = (state.customDecks || []).find(d => d.id === deckId);
+  if (custom && (custom.version || custom.updated)) return String(custom.version || custom.updated);
+  const bv = STORE_CATALOG && STORE_CATALOG.builtinVersions && STORE_CATALOG.builtinVersions[deckId];
+  return bv ? String(bv) : "";
+}
+
+function getInstalledDeckTotal(deckId) {
+  const cm = state.cloudDeckMeta && state.cloudDeckMeta[deckId];
+  if (cm && Number(cm.total) > 0) return Number(cm.total);
+  const custom = (state.customDecks || []).find(d => d.id === deckId);
+  if (custom) return (custom.questions || custom.vocab || []).length;
+  const builtin = SUBJECT_LIST.find(s => s.id === deckId);
+  return builtin ? Number(builtin.total) || 0 : 0;
+}
+
+function hasRemoteDeckUpdate(meta) {
+  if (!meta || !meta._fromRemote) return false;
+  if (!resolveDeckDownloadUrl(meta)) return false;
+  const remoteVer = String(meta.version || meta.updated || "").trim();
+  const localVer = getInstalledDeckVersion(meta.id);
+  const remoteCount = Number(meta.questionCount || meta.wordCount || 0);
+  const localCount = getInstalledDeckTotal(meta.id);
+  if (remoteVer && localVer && remoteVer !== localVer) {
+    const rDate = remoteVer.split("@")[0];
+    const lDate = localVer.split("@")[0];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rDate) && /^\d{4}-\d{2}-\d{2}$/.test(lDate)) {
+      if (rDate > lDate) return true;
+      if (rDate < lDate) return false;
+      if (remoteVer.includes("@") && remoteVer !== localVer) return true;
+    } else if (remoteVer > localVer) {
+      return true;
+    }
+  }
+  if (remoteCount > 0 && localCount > 0 && remoteCount !== localCount) {
+    return true;
+  }
+  return false;
+}
 
 function formatBytes(b) {
   const n = Number(b) || 0;
@@ -31,34 +273,96 @@ async function loadStoreCatalog(forceRemote = false) {
     } catch (e) {}
   }
   if (!STORE_CATALOG) {
-    STORE_CATALOG = { catalogVersion: "2.2.1", visualPack: {}, decks: [] };
+    STORE_CATALOG = { catalogVersion: "2.8.6", visualPack: {}, decks: [], builtinVersions: {} };
   }
 
   if (forceRemote) {
-    const candidates = [];
-    if (typeof syncCfg !== "undefined" && syncCfg.cloudUrl) {
-      candidates.push(normalizeBaseUrl(syncCfg.cloudUrl) + "/api/store/catalog");
+    lastRemoteCatalogCheckAt = Date.now();
+    const privateCandidates = [];
+    if (typeof syncCfg !== "undefined" && syncCfg.mode === "lan" && syncCfg.lanUrl) {
+      privateCandidates.push({ url: normalizeBaseUrl(syncCfg.lanUrl) + "/api/store/catalog", label: "局域网主机" });
+    }
+    const cloudBase = getStoreCloudBaseUrl();
+    if (cloudBase) {
+      privateCandidates.push({ url: cloudBase + "/api/store/catalog", label: "云服务器源" });
+    }
+
+    // Build public mirror chain: custom domestic mirrorBaseUrls -> remoteCatalogUrls (jsDelivr mirrors -> GitHub raw) -> remoteCatalogUrl
+    const publicCandidates = [];
+    const seenPub = new Set();
+    const addPub = (u, lbl) => {
+      const clean = String(u || "").trim();
+      if (!clean || seenPub.has(clean)) return;
+      seenPub.add(clean);
+      publicCandidates.push({ url: clean, label: lbl || classifyMirrorLabel(clean) });
+    };
+    if (Array.isArray(STORE_CATALOG.mirrorBaseUrls)) {
+      STORE_CATALOG.mirrorBaseUrls.forEach(mb => {
+        if (mb && /^https?:\/\//i.test(mb)) addPub(mb.replace(/\/+$/, "") + "/data/store_catalog.json", "国内官方镜像");
+      });
+    }
+    if (Array.isArray(STORE_CATALOG.remoteCatalogUrls)) {
+      STORE_CATALOG.remoteCatalogUrls.forEach(u => addPub(u));
     }
     if (STORE_CATALOG.remoteCatalogUrl) {
-      candidates.push(STORE_CATALOG.remoteCatalogUrl);
+      expandUrlToMirrorCandidates(STORE_CATALOG.remoteCatalogUrl).forEach(c => addPub(c.url, c.label));
     }
-    for (const u of candidates) {
+
+    let anyRefreshed = false;
+    let firstSource = "";
+    let firstLabel = "";
+    const mergedDeckMap = new Map((STORE_CATALOG.decks || []).map(d => [d.id, d]));
+    const mergedDictMap = new Map((STORE_CATALOG.dictPacks || []).map(p => [p.id, p]));
+    const lockedDeckIds = new Set();
+    const lockedDictIds = new Set();
+
+    const applyRemoteCatalog = (remote, u, label) => {
+      if (!remote || (!Array.isArray(remote.decks) && !Array.isArray(remote.dictPacks))) return false;
+      const origin = (() => { try { return new URL(u).origin; } catch (e) { return ""; } })();
+      if (Array.isArray(remote.mirrorBaseUrls) && remote.mirrorBaseUrls.length) {
+        STORE_CATALOG.mirrorBaseUrls = remote.mirrorBaseUrls;
+      }
+      (remote.decks || []).forEach(d => {
+        if (!d || !d.id || lockedDeckIds.has(d.id)) return;
+        const prev = mergedDeckMap.get(d.id) || {};
+        mergedDeckMap.set(d.id, Object.assign({}, prev, d, { _fromRemote: true, _sourceBaseUrl: origin }));
+        lockedDeckIds.add(d.id);
+      });
+      (remote.dictPacks || []).forEach(p => {
+        if (!p || !p.id || lockedDictIds.has(p.id)) return;
+        const prev = mergedDictMap.get(p.id) || {};
+        mergedDictMap.set(p.id, Object.assign({}, prev, p, { _fromRemote: true, _sourceBaseUrl: origin }));
+        lockedDictIds.add(p.id);
+      });
+      if (remote.visualPack && typeof remote.visualPack === "object" && !anyRefreshed) {
+        STORE_CATALOG.visualPack = Object.assign({}, STORE_CATALOG.visualPack || {}, remote.visualPack);
+      }
+      if (remote.catalogVersion && !anyRefreshed) STORE_CATALOG.catalogVersion = remote.catalogVersion;
+      anyRefreshed = true;
+      if (!firstSource) { firstSource = u; firstLabel = label || classifyMirrorLabel(u); }
+      return true;
+    };
+
+    // Layer A: User's own LAN / Cloud server (highest priority)
+    for (const c of privateCandidates) {
       try {
-        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
-        const r = await fetch(u, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
-        if (t) clearTimeout(t);
-        if (r.ok) {
-          const remote = await r.json();
-          if (remote && Array.isArray(remote.decks)) {
-            // Merge remote catalog entries while preserving built-in entries
-            const mergedMap = new Map((STORE_CATALOG.decks || []).map(d => [d.id, d]));
-            remote.decks.forEach(d => { if (d && d.id) mergedMap.set(d.id, d); });
-            STORE_CATALOG = Object.assign({}, STORE_CATALOG, remote, { decks: Array.from(mergedMap.values()) });
-            return { refreshed: true, source: u };
-          }
-        }
+        const res = await fetchJsonWithMirrorFallback([c], { timeoutMs: 4500 });
+        applyRemoteCatalog(res.data, res.url, res.label);
       } catch (e) {}
+    }
+
+    // Layer B: Public mirrors (domestic CDN priority -> GitHub fallback, stop on first working mirror!)
+    if (publicCandidates.length) {
+      try {
+        const res = await fetchJsonWithMirrorFallback(publicCandidates, { timeoutMs: 5000 });
+        applyRemoteCatalog(res.data, res.url, res.label);
+      } catch (e) {}
+    }
+
+    if (anyRefreshed) {
+      STORE_CATALOG.decks = Array.from(mergedDeckMap.values());
+      if (mergedDictMap.size) STORE_CATALOG.dictPacks = Array.from(mergedDictMap.values());
+      return { refreshed: true, source: firstSource, label: firstLabel };
     }
     return { refreshed: false };
   }
@@ -283,19 +587,35 @@ async function openAllDecksModal(initialTab) {
   if (document.getElementById("allDecksModal")?.classList.contains("open")) {
     renderAllDecksModal();
   }
+  // Auto-check cloud server / remote catalog silently when viewing Download Center (throttled to 60s)
+  if (allDecksTab === "store" && Date.now() - lastRemoteCatalogCheckAt > 60000) {
+    loadStoreCatalog(true).then(res => {
+      if (res && res.refreshed && document.getElementById("allDecksModal")?.classList.contains("open")) {
+        renderAllDecksModal();
+      }
+    }).catch(() => {});
+  }
 }
 
 function switchAllDecksTab(tab) {
   allDecksTab = tab;
   renderAllDecksModal();
+  if (tab === "store" && Date.now() - lastRemoteCatalogCheckAt > 60000) {
+    loadStoreCatalog(true).then(res => {
+      if (res && res.refreshed && document.getElementById("allDecksModal")?.classList.contains("open")) {
+        renderAllDecksModal();
+      }
+    }).catch(() => {});
+  }
 }
 
 function isOfficialDeckInstalled(deckId) {
-  if ((state.customDecks || []).some(d => d.id === deckId)) return true;
   if (SUBJECT_LIST.some(s => s.id === deckId)) {
     const hidden = Array.isArray(state.hiddenBuiltinDecks) ? state.hiddenBuiltinDecks : [];
     return !hidden.includes(deckId);
   }
+  if (state.cloudDeckMeta && state.cloudDeckMeta[deckId]) return true;
+  if ((state.customDecks || []).some(d => d.id === deckId)) return true;
   return false;
 }
 
@@ -360,24 +680,46 @@ function renderAllDecksModal() {
     return;
   }
 
-  // Tab 2: Official Download Center ("官方下载中心") — includes all official built-in decks (removable & restorable) + expandable decks
+  // Tab 2: Official Download Center ("官方下载中心") — supports built-in decks (removable, restorable & cloud hot-updatable) + cloud-published vocab & quiz decks
   const catalogDecks = (STORE_CATALOG && STORE_CATALOG.decks) || [];
-  const builtinEntries = SUBJECT_LIST.map(s => ({
-    id: s.id,
-    name: s.label,
-    ico: s.ico,
-    color: s.color,
-    sizeLabel: `官方内置 · ${s.tag}`,
-    badge: s.type === "vocab" ? "官方内置词库" : "官方内置题库",
-    desc: s.desc || "",
-    isBuiltinOfficial: true,
-    isQuiz: s.type === "quiz",
-    status: "available",
-  }));
-  const decks = [...builtinEntries, ...catalogDecks.filter(d => !SUBJECT_LIST.some(s => s.id === d.id))];
+  const remoteById = new Map(catalogDecks.map(d => [d.id, d]));
+  const builtinEntries = SUBJECT_LIST.map(s => {
+    const remoteMeta = remoteById.get(s.id);
+    const localMeta = state.cloudDeckMeta && state.cloudDeckMeta[s.id];
+    return Object.assign({
+      id: s.id,
+      name: (localMeta && localMeta.name) || s.label,
+      ico: s.ico,
+      color: s.color,
+      type: s.type,
+      sizeLabel: (localMeta && localMeta.tag) ? `云端已更新 · ${localMeta.tag}` : `官方内置 · ${s.tag}`,
+      badge: s.type === "vocab" ? "官方内置词库" : "官方内置题库",
+      desc: (localMeta && localMeta.desc) || s.desc || "",
+      isBuiltinOfficial: true,
+      isQuiz: s.type === "quiz",
+      status: "available",
+    }, remoteMeta ? {
+      version: remoteMeta.version,
+      updated: remoteMeta.updated,
+      questionCount: remoteMeta.questionCount,
+      wordCount: remoteMeta.wordCount,
+      downloadUrl: remoteMeta.downloadUrl,
+      cloudRelPath: remoteMeta.cloudRelPath,
+      mirrorUrls: remoteMeta.mirrorUrls,
+      fallbackUrl: remoteMeta.fallbackUrl,
+      _fromRemote: remoteMeta._fromRemote,
+      _sourceBaseUrl: remoteMeta._sourceBaseUrl,
+      remoteSizeLabel: remoteMeta.sizeLabel,
+      remoteDesc: remoteMeta.desc,
+    } : {});
+  });
+  const extraDecks = catalogDecks
+    .filter(d => !SUBJECT_LIST.some(s => s.id === d.id))
+    .map(d => Object.assign({}, d, { isQuiz: d.type === "quiz" || Boolean(d.questionCount) }));
+  const decks = [...builtinEntries, ...extraDecks];
   listEl.innerHTML = `
     <div class="store-top-bar">
-      <span>官方内置库可随时移除或一键添回（经验永久保留）</span>
+      <span>支持免发版在线上新与热更新词库/题库（进度与经验永久保留）</span>
       <button class="sync-mini-btn" id="btnRefreshStore" onclick="onRefreshStoreCatalog()">↻ 检查更新</button>
     </div>
     ${decks.map(d => {
@@ -417,31 +759,41 @@ function renderAllDecksModal() {
           </div>`;
       }
       const installed = isOfficialDeckInstalled(d.id);
+      const hasUpdate = installed && hasRemoteDeckUpdate(d);
       const actLabel = d.isQuiz ? "立即刷题" : "立即刷词";
+      const dlNoun = d.isQuiz ? "题库" : "词库";
       const dlBtnHtml = d.isBuiltinOfficial
         ? `<button class="sync-mini-btn primary" onclick="restoreBuiltinDeck('${esc(d.id)}')">⬇ 添回我的库</button>`
-        : `<button class="sync-mini-btn primary" id="btnDlDeck_${esc(d.id)}" onclick="downloadOfficialDeck('${esc(d.id)}')">⬇ 下载词库</button>`;
+        : `<button class="sync-mini-btn primary" id="btnDlDeck_${esc(d.id)}" onclick="downloadOfficialDeck('${esc(d.id)}')">⬇ 下载${dlNoun}</button>`;
+      const updateBtnHtml = hasUpdate
+        ? `<button class="sync-mini-btn primary" id="btnDlDeck_${esc(d.id)}" onclick="downloadOfficialDeck('${esc(d.id)}',{forceRemote:true})">⬆ 更新${dlNoun}</button>`
+        : "";
       const uninstBtnHtml = d.isBuiltinOfficial
         ? `<button class="ad-del" onclick="removeBuiltinDeck('${esc(d.id)}')">移除</button>`
         : `<button class="ad-del" onclick="deleteCustomDeck('${esc(d.id)}')">卸载</button>`;
+      const displayMeta = hasUpdate && d.remoteSizeLabel ? `${d.sizeLabel} → 新版：${d.remoteSizeLabel}` : d.sizeLabel;
+      const badgeHtml = hasUpdate
+        ? `<span class="badge rev">发现新版 · 可热更新</span>`
+        : `<span class="badge new">${esc(d.badge || (d.isQuiz ? '云端题库' : '云端词库'))}</span>`;
       return `
         <div class="store-card" id="storeCard_${esc(d.id)}">
           <div class="store-card-top">
-            <div class="ad-ico" style="background:${esc(d.color || '#0284C7')}">${esc(d.ico || '词')}</div>
+            <div class="ad-ico" style="background:${esc(d.color || '#0284C7')}">${esc(d.ico || (d.isQuiz ? '题' : '词'))}</div>
             <div class="ad-body">
               <div class="ad-title">${esc(d.name)}</div>
-              <div class="ad-meta">${esc(d.sizeLabel)}</div>
+              <div class="ad-meta">${esc(displayMeta || '')}</div>
             </div>
           </div>
           <div class="store-card-act-row">
-            <span class="badge new">${esc(d.badge)}</span>
+            ${badgeHtml}
             ${installed ? `
               <div class="store-card-acts">
-                <button class="sync-mini-btn primary" onclick="openDownloadedOfficialDeck('${esc(d.id)}')">${actLabel}</button>
+                ${updateBtnHtml}
+                <button class="sync-mini-btn ${hasUpdate ? '' : 'primary'}" onclick="openDownloadedOfficialDeck('${esc(d.id)}')">${actLabel}</button>
                 ${uninstBtnHtml}
               </div>` : dlBtnHtml}
           </div>
-          <div class="store-desc">${esc(d.desc)}</div>
+          <div class="store-desc">${esc(hasUpdate && d.remoteDesc ? d.remoteDesc : (d.desc || ''))}</div>
           <div class="store-prog" id="progDeck_${esc(d.id)}" style="display:none">
             <div class="bar"><div class="bar-fill" id="progFill_${esc(d.id)}" style="width:0%"></div></div>
             <div class="store-prog-txt" id="progTxt_${esc(d.id)}">准备下载…</div>
@@ -533,13 +885,15 @@ async function downloadOfflineDictPack(packId) {
   const btn = document.getElementById("btnDlDict_" + packId);
   if (btn) { btn.disabled = true; btn.textContent = "下载中…"; }
   try {
-    if (!p.downloadUrl) throw new Error("该语种云端词典包正在制作中，可点右侧「导入 JSON」导入自定义离线词典");
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const tm = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
-    const r = await fetch(p.downloadUrl, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
-    if (tm) clearTimeout(tm);
-    if (!r.ok) throw new Error(`该语种官方词典包尚未上线 (HTTP ${r.status})，可先用「免 Key 免费在线翻译」或点击「导入 JSON」`);
-    const obj = await r.json();
+    const candidates = resolveDeckDownloadCandidates(p);
+    if (!candidates.length) throw new Error("该语种云端词典包正在制作中，可点右侧「导入 JSON」导入自定义离线词典");
+    const res = await fetchJsonWithMirrorFallback(candidates, {
+      timeoutMs: 15000,
+      onAttempt: (i, total, cand) => {
+        if (btn && i > 0) btn.textContent = `切换源(${i + 1}/${total})…`;
+      },
+    });
+    const obj = res.data;
     const entries = obj?.entries || obj;
     if (!entries || typeof entries !== "object" || !Object.keys(entries).length) throw new Error("词典包格式无效");
     const packObj = { id: p.id, lang: p.lang || "other", name: p.name, entries, count: Object.keys(entries).length, updatedAt: Date.now() };
@@ -547,7 +901,7 @@ async function downloadOfflineDictPack(packId) {
     if (typeof registerExtraOfflineDictPack === "function") registerExtraOfflineDictPack(packObj.lang, entries);
     downloadedDictPackIds.add(p.id);
     playSfx("ok");
-    showKeyToast(`已下载「${p.name}」（${packObj.count} 词条）！`, "ok");
+    showKeyToast(`已通过${res.label}下载「${p.name}」（${packObj.count} 词条）！`, "ok");
     renderAllDecksModal();
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = "⬇ 下载"; }
@@ -589,26 +943,49 @@ async function onRefreshStoreCatalog() {
   const res = await loadStoreCatalog(true);
   await refreshVisualPackStatus();
   renderAllDecksModal();
-  showKeyToast(res.refreshed ? "已从云端刷新官方词库目录！" : "当前已是最新官方词库目录", res.refreshed ? "ok" : "");
+  const updCount = ((STORE_CATALOG && STORE_CATALOG.decks) || []).filter(d => isOfficialDeckInstalled(d.id) && hasRemoteDeckUpdate(d)).length;
+  const srcNote = res && res.label ? `（${res.label}）` : "";
+  const msg = res.refreshed
+    ? (updCount > 0 ? `已刷新目录${srcNote}：发现 ${updCount} 个库可热更新！` : `已刷新官方词库与题库目录${srcNote}！`)
+    : "当前已是最新官方目录（离线模式）";
+  showKeyToast(msg, res.refreshed ? "ok" : "");
 }
 
-async function downloadOfficialDeck(deckId) {
+async function downloadOfficialDeck(deckId, opts = {}) {
   const meta = ((STORE_CATALOG && STORE_CATALOG.decks) || []).find(d => d.id === deckId);
   if (!meta) return;
+  const forceRemote = !!(opts && opts.forceRemote) || hasRemoteDeckUpdate(meta);
   const btn = document.getElementById("btnDlDeck_" + deckId);
   const progBox = document.getElementById("progDeck_" + deckId);
   const progFill = document.getElementById("progFill_" + deckId);
   const progTxt = document.getElementById("progTxt_" + deckId);
-  if (btn) { btn.disabled = true; btn.textContent = "下载中…"; }
+  if (btn) { btn.disabled = true; btn.textContent = forceRemote ? "更新中…" : "下载中…"; }
   if (progBox) progBox.style.display = "block";
   if (progFill) progFill.style.width = "22%";
-  if (progTxt) progTxt.textContent = "正在下载词库与专属背景图索引…";
+  if (progTxt) progTxt.textContent = forceRemote ? "正在拉取最新版内容…" : "正在下载词库/题库内容…";
 
   try {
     let deckObj = null;
-    // 1) If bundled locally via dataKey, install instantaneously with zero network wait;
-    //    otherwise (future cloud-only decks) download directly from meta.downloadUrl!
-    if (meta.dataKey) {
+    let usedMirrorLabel = "";
+    const remoteCandidates = resolveDeckDownloadCandidates(meta);
+    const onMirrorAttempt = (i, total, cand) => {
+      if (progTxt) {
+        progTxt.textContent = i === 0
+          ? `正在连接${cand.label}${forceRemote ? "拉取新版" : "下载"}…`
+          : `主源不可达，自动切换备用源 (${i + 1}/${total} · ${cand.label})…`;
+      }
+      if (progFill) progFill.style.width = Math.min(60, 20 + i * 12) + "%";
+    };
+
+    // 1) For hot-updates or remote-first decks, fetch via domestic mirror priority -> GitHub fallback
+    if (forceRemote && remoteCandidates.length) {
+      const res = await fetchJsonWithMirrorFallback(remoteCandidates, { timeoutMs: 20000, onAttempt: onMirrorAttempt });
+      deckObj = res.data;
+      usedMirrorLabel = res.label;
+    }
+
+    // 2) If not hot-updating and bundled locally via dataKey, install instantaneously with zero network wait
+    if (!deckObj && meta.dataKey && !forceRemote) {
       try {
         if (ANDROID_MODE && typeof window.AndroidBridge.readData === "function") {
           const raw = window.AndroidBridge.readData(meta.dataKey);
@@ -623,63 +1000,144 @@ async function downloadOfficialDeck(deckId) {
         deckObj = null;
       }
     }
-    if (!deckObj && meta.downloadUrl && /^https?:\/\//i.test(meta.downloadUrl)) {
-      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const tm = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-      const r = await fetch(meta.downloadUrl, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
-      if (tm) clearTimeout(tm);
-      if (!r.ok) throw new Error("词库下载失败 (HTTP " + r.status + ")");
-      deckObj = await r.json();
-    }
-    if (!deckObj || !Array.isArray(deckObj.vocab) || !deckObj.vocab.length) {
-      throw new Error("词库下载失败或格式无效，请检查网络连接");
+
+    // 3) Fallback / cloud-only remote download via multi-mirror auto-fallback
+    if (!deckObj && remoteCandidates.length) {
+      const res = await fetchJsonWithMirrorFallback(remoteCandidates, { timeoutMs: 20000, onAttempt: onMirrorAttempt });
+      deckObj = res.data;
+      usedMirrorLabel = res.label;
     }
 
-    // Preload bespoke per-word images with real progress feedback!
-    const imgs = deckObj.vocab.map(x => x.img).filter(Boolean);
-    if (imgs.length) {
-      let loaded = 0;
-      await Promise.all(imgs.map(src => new Promise(resolve => {
-        const im = new Image();
-        const done = () => {
-          loaded++;
-          const pct = Math.round(25 + (loaded / imgs.length) * 70);
-          if (progFill) progFill.style.width = pct + "%";
-          if (progTxt) progTxt.textContent = `正在缓存专属高清配图 (${loaded}/${imgs.length})…`;
-          resolve();
-        };
-        im.onload = done;
-        im.onerror = done;
-        im.src = src;
-        setTimeout(done, 1500);
-      })));
+    const isQuiz = !!(deckObj && Array.isArray(deckObj.questions) && deckObj.questions.length);
+    const isVocab = !!(deckObj && Array.isArray(deckObj.vocab) && deckObj.vocab.length);
+    if (!isQuiz && !isVocab) {
+      throw new Error("内容格式无效（需包含 vocab 或 questions 列表），请检查服务器文件");
     }
 
-    if (progFill) progFill.style.width = "100%";
-    if (progTxt) progTxt.textContent = "安装完成！";
+    // Preload bespoke per-word images if present
+    if (isVocab) {
+      const imgs = deckObj.vocab.map(x => x.img).filter(Boolean);
+      if (imgs.length) {
+        let loaded = 0;
+        await Promise.all(imgs.map(src => new Promise(resolve => {
+          const im = new Image();
+          const done = () => {
+            loaded++;
+            const pct = Math.round(25 + (loaded / imgs.length) * 70);
+            if (progFill) progFill.style.width = pct + "%";
+            if (progTxt) progTxt.textContent = `正在缓存专属高清配图 (${loaded}/${imgs.length})…`;
+            resolve();
+          };
+          im.onload = done;
+          im.onerror = done;
+          im.src = src;
+          setTimeout(done, 1500);
+        })));
+      }
+    }
+
+    if (progFill) progFill.style.width = "88%";
+    if (progTxt) progTxt.textContent = "正在写入本地离线存储…";
+
+    // Auto-derive qtypes for quiz decks if missing
+    if (isQuiz && (!Array.isArray(deckObj.qtypes) || !deckObj.qtypes.length)) {
+      const seenQt = Array.from(new Set(deckObj.questions.map(q => q.qtype || "choice")));
+      const labelMap = { single: "单选题", multi: "多选题", choice: "选择题", fill: "填空题", short: "简答题", big: "综合大题", plot: "画图题" };
+      deckObj.qtypes = seenQt.map(qt => ({ id: qt, label: labelMap[qt] || qt }));
+    }
+
+    const total = isQuiz ? deckObj.questions.length : deckObj.vocab.length;
+    const isBuiltin = SUBJECT_LIST.some(s => s.id === meta.id);
+    const builtinRef = isBuiltin ? SUBJECT_LIST.find(s => s.id === meta.id) : null;
+    const verStr = String(meta.version || meta.updated || deckObj.version || deckObj.updated || new Date().toISOString().slice(0, 10));
 
     const cleanDeck = Object.assign({}, deckObj, {
       id: meta.id,
-      type: "vocab",
+      name: deckObj.name || meta.name || (builtinRef && builtinRef.label) || meta.id,
+      type: isQuiz ? "quiz" : "vocab",
       isOfficialPack: true,
-      ico: meta.ico || (deckObj.name || "词").slice(0, 1),
-      color: meta.color || deckObj.color || "#0284C7",
+      ico: meta.ico || (builtinRef && builtinRef.ico) || (deckObj.name || meta.name || "库").slice(0, 1),
+      color: meta.color || (builtinRef && builtinRef.color) || deckObj.color || (isQuiz ? "#0D9488" : "#0284C7"),
+      version: verStr,
+      updated: deckObj.updated || meta.updated || verStr,
     });
 
-    if (!Array.isArray(state.customDecks)) state.customDecks = [];
-    state.customDecks = state.customDecks.filter(x => x.id !== cleanDeck.id);
-    state.customDecks.push(cleanDeck);
-    if (!state.vocabUI[cleanDeck.id]) state.vocabUI[cleanDeck.id] = { day: "d1", sub: "all", mode: "card" };
-    if (!state.vocabProg[cleanDeck.id]) state.vocabProg[cleanDeck.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {} };
+    // Persist full payload into IndexedDB (zero localStorage quota blowup!)
+    let storedInIdb = false;
+    try {
+      await saveCloudDeckToIdb(cleanDeck);
+      storedInIdb = true;
+    } catch (idbErr) {
+      storedInIdb = false;
+    }
+
+    if (!state.cloudDeckMeta || typeof state.cloudDeckMeta !== "object") state.cloudDeckMeta = {};
+    if (storedInIdb) {
+      state.cloudDeckMeta[cleanDeck.id] = {
+        id: cleanDeck.id,
+        name: cleanDeck.name,
+        ico: cleanDeck.ico,
+        color: cleanDeck.color,
+        type: cleanDeck.type,
+        total,
+        tag: isQuiz ? `${total}题·云端同步` : `${total}词·云端同步`,
+        desc: meta.desc || cleanDeck.meta || "",
+        version: verStr,
+        updated: cleanDeck.updated,
+        isBuiltinOverride: isBuiltin,
+        isOfficialPack: true,
+        downloadedAt: Date.now(),
+      };
+      // Remove any legacy duplicate from state.customDecks to keep localStorage tiny
+      if (Array.isArray(state.customDecks)) {
+        state.customDecks = state.customDecks.filter(x => x.id !== cleanDeck.id);
+      }
+    } else if (!isBuiltin) {
+      // Fallback only if IndexedDB is unavailable in an exotic webview
+      if (!Array.isArray(state.customDecks)) state.customDecks = [];
+      state.customDecks = state.customDecks.filter(x => x.id !== cleanDeck.id);
+      state.customDecks.push(cleanDeck);
+    }
+
+    // Unhide if it was a hidden built-in deck
+    if (isBuiltin && Array.isArray(state.hiddenBuiltinDecks)) {
+      state.hiddenBuiltinDecks = state.hiddenBuiltinDecks.filter(x => x !== cleanDeck.id);
+    }
+
+    // Initialize UI & progress containers WITHOUT wiping existing user progress!
+    if (isQuiz) {
+      if (typeof initializeQuizDeck === "function" && !state.quizUI[cleanDeck.id]) {
+        initializeQuizDeck(cleanDeck);
+      } else {
+        if (!state.quizUI[cleanDeck.id]) state.quizUI[cleanDeck.id] = { day: "d1", view: "plan", types: {}, setFilter: "all" };
+        if (!state.quizUI[cleanDeck.id].types) state.quizUI[cleanDeck.id].types = {};
+        cleanDeck.qtypes.forEach(t => {
+          if (state.quizUI[cleanDeck.id].types[t.id] === undefined) state.quizUI[cleanDeck.id].types[t.id] = true;
+        });
+        if (!state.quizProg[cleanDeck.id]) state.quizProg[cleanDeck.id] = { done: {}, wrong: {}, srs: {} };
+      }
+    } else {
+      if (!state.vocabUI[cleanDeck.id]) state.vocabUI[cleanDeck.id] = { day: "d1", sub: "all", mode: "card" };
+      if (!state.vocabProg[cleanDeck.id]) state.vocabProg[cleanDeck.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
+    }
+
     DATA_CACHE[cleanDeck.id] = cleanDeck;
+    if (progFill) progFill.style.width = "100%";
+    if (progTxt) progTxt.textContent = forceRemote ? "已热更新至最新版！" : "安装完成！";
+
     saveState();
     buildBottomCarousel();
     renderDesktopSidebarSubjects();
+    if (state.subject === cleanDeck.id) {
+      try { rebuildCurrentQueue(false); } catch (e) {}
+    }
     playSfx("ok");
-    showKeyToast(`已下载「${cleanDeck.name}」（含 ${cleanDeck.vocab.length} 张专属一词一图）！`, "ok");
+    const unit = isQuiz ? "题" : "词";
+    const via = usedMirrorLabel ? `（${usedMirrorLabel}）` : "";
+    showKeyToast(`${forceRemote ? "已更新" : "已下载"}「${cleanDeck.name}」${via}：共 ${total} ${unit}，原有进度完整保留！`, "ok");
     setTimeout(() => renderAllDecksModal(), 260);
   } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = "重试下载"; }
+    if (btn) { btn.disabled = false; btn.textContent = forceRemote ? "重试更新" : "重试下载"; }
     if (progTxt) progTxt.textContent = "✕ " + (e.message || "下载失败");
   }
 }

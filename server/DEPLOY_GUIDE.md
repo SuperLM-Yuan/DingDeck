@@ -109,3 +109,28 @@ sync.yourdomain.com {
 1. 打开叮卡软件 → 进入 **「设置 → 数据管理与帮助 → 自建服务器连接」**。
 2. 填入你的私有服务器地址（例如 `http://你的服务器IP:18770` 或 `https://sync.yourdomain.com`），点 **「测试连接」**。
 3. 保存后即可使用私有云节点注册/登录，随时也可一键恢复默认官方服务器。
+
+---
+
+## 七、免发版在线上新与热更新题库/词库（下载中心实时生效）
+
+从 **v2.8.6** 起，无需重新打包或发布新版 `.exe` / `.apk`，即可通过服务器或 GitHub 随时向所有用户的「官方下载中心」推送**全新词库、全新题库**，以及**热更新已有内置题库/词库**（完整保留原有学习进度与成就墙经验，数据存入 IndexedDB 不受 `localStorage` 容量限制）：
+
+### 方式 A：上传到你自己的云服务器（最推荐，免改目录文件）
+`dingdeck_server.py` 会自动实时扫描 `server/packs/*.json` 并合成 `/api/store/catalog` 目录：
+1. **直接丢文件即可生效**：通过宝塔/SFTP/SCP 把新的或更新后的 `.json`（词库含 `vocab`、题库含 `questions`，且建议在 JSON 内写好 `id`、`name`、`updated`）放到服务器的 `DingDeck/server/packs/` 目录，无需重启服务端。
+   - **上新库**：如上传 `29_math1.json`，用户打开「下载中心」即刻看到「⬇ 下载题库」。
+   - **热更新已有库**：如上传更新后的 `math1.json`（提高 `updated` 日期或题量变化），用户打开「下载中心」会自动出现 **「发现新版 · 可热更新」** 与 **「⬆ 更新题库」** 按钮，一键覆写到本地离线存储。
+2. **（可选）命令行远程上传**：在服务器启动环境变量中设置 `DINGDECK_ADMIN_TOKEN=你的管理密钥` 后，本地电脑可直接一行推送：
+   ```bash
+   curl -X POST "https://api.yourdomain.com/api/admin/packs/upload?filename=math1.json" \
+     -H "X-Admin-Token: 你的管理密钥" \
+     -H "Content-Type: application/json" \
+     --data-binary "@data/math1.json"
+   ```
+   > 未配置 `DINGDECK_ADMIN_TOKEN` 时该上传接口默认关闭（返回 403），不影响安全。
+
+### 方式 B：静态托管 / GitHub 仓库 + 国内多镜像自动回退（零服务器运维）
+客户端下载中心已内置**「国内镜像源优先 → 失败自动回退 GitHub 源站」**多源切换引擎：
+1. 若你有国内对象存储（阿里云 OSS / 腾讯云 COS）或 Cloudflare Pages 自定义域名（如 `https://cdn.yourdomain.com`），只需将其填入 `data/store_catalog.json` 的 `"mirrorBaseUrls": ["https://cdn.yourdomain.com"]`，并同步上传 `data/*.json`；客户端会**最优先走你的国内域名**。
+2. 即使暂未配置自己的镜像域名，所有 `raw.githubusercontent.com` 链接也会自动按 **国内加速镜像 (`fastly.jsdelivr.net` → `gcore.jsdelivr.net`) → GitHub 源站** 依次尝试，任意节点不可达或超时会自动无缝切到下一个源。

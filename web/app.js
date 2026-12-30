@@ -3,10 +3,11 @@ const STORAGE_KEY = "examsprint_state_v1";
 const SUBJECT_LIST = [
   { id: "cet6_merged_full", label: "六级卷听全量", ico: "六", color: "#1F4E79", total: 12803, tag: "12803词·卷听合并", desc: "1990–2026 六级99套卷面+103套听力无删减精洗合并（含1次词与真题专名）", type: "vocab", fullMode: true },
   { id: "cet4_merged_full", label: "四级卷听全量", ico: "四", color: "#0891B2", total: 9754, tag: "9754词·卷听合并", desc: "1989–2026 四级100套卷面+42套听力无删减精洗合并（含1次词与真题专名）", type: "vocab", fullMode: true },
-  { id: "kaoyan_en1_full", label: "考研英一全量", ico: "英", color: "#4F46E5", total: 8447, tag: "8447词·41年全量", desc: "1986–2026 考研英一41年全真真题无删减精洗全量（含1次词+50僻义）", type: "vocab", fullMode: true },
-  { id: "math1", label: "考研数一", ico: "数", color: "#0D9488", total: 66, tag: "66题·选/填/大题", desc: "3套全真母题卷 · 100%验算 · 题型自由开关", type: "quiz" },
-  { id: "control816", label: "自控原理816", ico: "控", color: "#D97706", total: 63, tag: "63题·选/简/绘图", desc: "重交816 3套卷 · 含13张高清工程配图与公式卡", type: "quiz" },
-  { id: "politics", label: "考研政治", ico: "政", color: "#DC2626", total: 114, tag: "114题·单/多/分析", desc: "3套冲刺卷含2025时政 · 单选/多选/大题开关", type: "quiz" },
+  { id: "kaoyan_en1_full", label: "考研英一全量", ico: "英", color: "#4F46E5", total: 8806, tag: "8806词·41年+926词族", desc: "1986–2026 考研英一41年全量 + 28考研926核心词族与写作增补（含50僻义）", type: "vocab", fullMode: true },
+  { id: "kaoyan_en1_quiz", label: "考研英一特训", ico: "译", color: "#6366F1", total: 130, tag: "130题·完形/阅读/译/写", desc: "28考研英一语法长难句 + 12篇范文 + 2套全真100分模考卷", type: "quiz" },
+  { id: "math1", label: "考研数一", ico: "数", color: "#0D9488", total: 171, tag: "171题·23册+3套母题", desc: "3套150分母题卷 + 28考研23册全章系统精练 · 100%SymPy验算", type: "quiz" },
+  { id: "control816", label: "自控原理816", ico: "控", color: "#D97706", total: 153, tag: "153题·1–9章+3套卷", desc: "重交816 3套卷 + 28考研1–9章全书系统精练与高频避坑", type: "quiz" },
+  { id: "politics", label: "考研政治", ico: "政", color: "#DC2626", total: 214, tag: "214题·26册+3套卷", desc: "3套冲刺卷 + 28考研六大板块26册系统精练与帽子排雷", type: "quiz" },
 ];
 
 let DATA_CACHE = {};
@@ -37,6 +38,20 @@ let zenAnimSeq = 0;
 
 function getAllSubjects() {
   const hidden = new Set(Array.isArray(state.hiddenBuiltinDecks) ? state.hiddenBuiltinDecks : []);
+  const cloudMeta = (state.cloudDeckMeta && typeof state.cloudDeckMeta === "object") ? state.cloudDeckMeta : {};
+  const builtinIds = new Set(SUBJECT_LIST.map(s => s.id));
+  const customIds = new Set((state.customDecks || []).map(d => d.id));
+  const builtins = SUBJECT_LIST.filter(s => !hidden.has(s.id)).map(s => {
+    const cm = cloudMeta[s.id];
+    if (!cm) return s;
+    return Object.assign({}, s, {
+      label: cm.name || s.label,
+      total: Number(cm.total) || s.total,
+      tag: cm.tag || s.tag,
+      desc: cm.desc || s.desc,
+      cloudVersion: cm.version || cm.updated || "",
+    });
+  });
   const custom = (state.customDecks || []).map(d => ({
     id: d.id,
     label: d.name,
@@ -49,8 +64,23 @@ function getAllSubjects() {
     isCustom: true,
     isOfficialPack: !!d.isOfficialPack,
   }));
-  const builtins = SUBJECT_LIST.filter(s => !hidden.has(s.id));
-  const combined = [...builtins, ...custom];
+  const cloudExtras = Object.values(cloudMeta)
+    .filter(m => m && m.id && !builtinIds.has(m.id) && !customIds.has(m.id))
+    .map(m => ({
+      id: m.id,
+      label: m.name || m.id,
+      ico: m.ico || (m.name || "库").slice(0, 1),
+      color: m.color || "#0284C7",
+      total: Number(m.total) || 0,
+      tag: m.tag || (m.type === "quiz" ? `${m.total || 0}题·官方云端` : `${m.total || 0}词·官方云端`),
+      desc: m.desc || "官方下载中心云端扩展库",
+      type: m.type === "quiz" ? "quiz" : "vocab",
+      isCustom: true,
+      isOfficialPack: true,
+      isCloudDeck: true,
+      cloudVersion: m.version || m.updated || "",
+    }));
+  const combined = [...builtins, ...custom, ...cloudExtras];
   return combined.length ? combined : [SUBJECT_LIST[0]];
 }
 
@@ -233,6 +263,7 @@ let state = {
   conceptFocusData: {},
   hiddenBuiltinDecks: [],
   customDecks: [],
+  cloudDeckMeta: {},
   vocabUI: {
     cet6: { day: "d1", sub: "all", mode: "card" },
     cet6_merged_full: { day: "d1", sub: "all", mode: "card" },
@@ -256,11 +287,13 @@ let state = {
     kaoyan_en2_full: { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} },
   },
   quizUI: {
+    kaoyan_en1_quiz: { view: "practice", setFilter: "all", types: { choice: true, short: true, big: false } },
     math1: { view: "practice", setFilter: "all", types: { choice: true, fill: true, big: false } },
     control816: { view: "practice", setFilter: "all", types: { choice: true, short: true, big: false, plot: false } },
     politics: { view: "practice", setFilter: "all", types: { single: true, multi: true, big: false } },
   },
   quizProg: {
+    kaoyan_en1_quiz: { done: {}, wrong: {} },
     math1: { done: {}, wrong: {} },
     control816: { done: {}, wrong: {} },
     politics: { done: {}, wrong: {} },
@@ -404,6 +437,19 @@ function mergeState(saved) {
   }
   if (saved.deskZenLayout && typeof saved.deskZenLayout === "object") {
     state.deskZenLayout = Object.assign({ x: 9, y: 10, w: 82, h: 78 }, saved.deskZenLayout);
+  }
+  if (saved.cloudDeckMeta && typeof saved.cloudDeckMeta === "object" && !Array.isArray(saved.cloudDeckMeta)) {
+    state.cloudDeckMeta = Object.assign({}, saved.cloudDeckMeta);
+    Object.values(state.cloudDeckMeta).forEach(m => {
+      if (!m || !m.id) return;
+      if (m.type === "quiz") {
+        if (!state.quizUI[m.id]) state.quizUI[m.id] = { day: "d1", view: "plan", types: { single: true, multi: true, choice: true, fill: true, short: true, big: true, plot: true }, setFilter: "all" };
+        if (!state.quizProg[m.id]) state.quizProg[m.id] = { done: {}, wrong: {}, srs: {} };
+      } else {
+        if (!state.vocabUI[m.id]) state.vocabUI[m.id] = { day: "d1", sub: "all", mode: "card" };
+        if (!state.vocabProg[m.id]) state.vocabProg[m.id] = { mastered: {}, wrong: {}, fuzzy: {}, dayDone: {}, history: {} };
+      }
+    });
   }
   if (Array.isArray(saved.customDecks)) {
     state.customDecks = saved.customDecks;
@@ -610,6 +656,15 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && loc
 
 async function loadSubjectData(id) {
   if (DATA_CACHE[id]) return DATA_CACHE[id];
+  if (state.cloudDeckMeta && state.cloudDeckMeta[id] && typeof loadCloudDeckFromIdb === "function") {
+    try {
+      const idbDeck = await loadCloudDeckFromIdb(id);
+      if (idbDeck && (Array.isArray(idbDeck.vocab) || Array.isArray(idbDeck.questions))) {
+        DATA_CACHE[id] = idbDeck;
+        return idbDeck;
+      }
+    } catch (e) {}
+  }
   const custom = (state.customDecks || []).find(d => d.id === id);
   if (custom) {
     DATA_CACHE[id] = custom;
@@ -735,7 +790,14 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   listSearch = "";
   listLimit = 60;
   if (isVocabSubject()) ensureVocabState(id);
-  else if (!state.quizUI[id]) initializeQuizDeck(state.customDecks.find(d => d.id === id));
+  else if (!state.quizUI[id]) {
+    const foundQuiz = (state.customDecks || []).find(d => d.id === id) || DATA_CACHE[id];
+    if (foundQuiz && foundQuiz.questions) initializeQuizDeck(foundQuiz);
+    else {
+      state.quizUI[id] = { day: "d1", view: "plan", types: { single: true, multi: true, choice: true, fill: true, short: true, big: true, plot: true }, setFilter: "all" };
+      if (!state.quizProg[id]) state.quizProg[id] = { done: {}, wrong: {}, srs: {} };
+    }
+  }
   saveState();
   updateBottomCarouselActive(scrollCarousel, instant);
   const stEl = document.getElementById("stage");
@@ -752,6 +814,15 @@ async function switchSubject(id, scrollCarousel = true, instant = false) {
   try {
     await loadSubjectData(id);
     if (state.subject !== id) return;
+    if (DATA_CACHE[id]?.questions && Array.isArray(DATA_CACHE[id].qtypes)) {
+      if (!state.quizUI[id]) initializeQuizDeck(DATA_CACHE[id]);
+      else {
+        if (!state.quizUI[id].types) state.quizUI[id].types = {};
+        DATA_CACHE[id].qtypes.forEach(t => {
+          if (state.quizUI[id].types[t.id] === undefined) state.quizUI[id].types[t.id] = true;
+        });
+      }
+    }
     if (stEl) stEl.style.minHeight = "";
     applyDailyFirstOpenBehavior(id, DATA_CACHE[id]);
     rebuildCurrentQueue(false);
@@ -5097,12 +5168,21 @@ function deleteCustomDeck(id) {
     showKeyToast("至少需要保留 1 个学科或词库哦！", "");
     return;
   }
-  if (!confirm("确定删除这个自定义库吗？\n\n已识别的知识点与攒下的经验值会永久保留在「成就墙」中，后续新导入含同名知识点的题库可继续累加。")) return;
+  const isCloud = !!(state.cloudDeckMeta && state.cloudDeckMeta[id] && !SUBJECT_LIST.some(s => s.id === id));
+  const label = isCloud ? (state.cloudDeckMeta[id].name || id) : "这个自定义库";
+  const promptMsg = isCloud
+    ? `确定卸载云端库「${label}」吗？\n\n已识别的知识点与攒下的经验值会永久保留在「成就墙」中，随时可在「官方下载中心」重新下载。`
+    : "确定删除这个自定义库吗？\n\n已识别的知识点与攒下的经验值会永久保留在「成就墙」中，后续新导入含同名知识点的题库可继续累加。";
+  if (!confirm(promptMsg)) return;
   const deckObj = (state.customDecks || []).find(d => d.id === id) || DATA_CACHE[id] || null;
   if (typeof archiveDeckToKnowledgeVault === "function") {
     try { archiveDeckToKnowledgeVault(id, deckObj); } catch (e) {}
   }
   state.customDecks = (state.customDecks || []).filter(d => d.id !== id);
+  if (state.cloudDeckMeta && state.cloudDeckMeta[id]) {
+    delete state.cloudDeckMeta[id];
+    if (typeof removeCloudDeckFromIdb === "function") removeCloudDeckFromIdb(id);
+  }
   delete state.vocabUI[id];
   delete state.vocabProg[id];
   delete state.quizUI[id];

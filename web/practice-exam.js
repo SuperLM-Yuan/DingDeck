@@ -255,6 +255,76 @@ const PRACTICE_SHOWCASES = {
       },
     ],
   },
+
+  kaoyan_en1_quiz: {
+    key: 'kaoyan_en1_quiz',
+    title: '语法长难句、阅读排雷与英译汉综合体验卷',
+    tag: '考研英一特训 · 官方体验卷',
+    questions: [
+      {
+        qnum: 1, qtype: 'single', topic: '英一核心语法',
+        stem: 'Evidence ______ over two decades indicates that early exposure to varied texts correlates with stronger comprehension.',
+        options: [
+          { letter: 'A', text: 'accumulating' },
+          { letter: 'B', text: 'accumulated' },
+          { letter: 'C', text: 'to accumulate' },
+          { letter: 'D', text: 'has accumulated' },
+        ],
+        answer: 'B',
+        explanation: '全句真正主句谓语是 indicates，空白处需用非谓语作后置定语；evidence 与 accumulate 为被动关系，故填过去分词 accumulated。',
+      },
+      {
+        qnum: 2, qtype: 'single', topic: '英一核心语法',
+        stem: 'Only when the incentives are aligned with long-term goals ______ sustain the reform.',
+        options: [
+          { letter: 'A', text: 'can institutions' },
+          { letter: 'B', text: 'institutions can' },
+          { letter: 'C', text: 'institutions could' },
+          { letter: 'D', text: 'did institutions to' },
+        ],
+        answer: 'A',
+        explanation: 'Only 修饰时间状语从句置于句首时，主句须发生部分倒装（情态动词 can 提到主语 institutions 前）。',
+      },
+      {
+        qnum: 3, qtype: 'single', topic: '英一完形填空',
+        stem: 'Research shows that when the brain is not ______ in a demanding external task, it activates the default mode network.',
+        options: [
+          { letter: 'A', text: 'engaged' },
+          { letter: 'B', text: 'devoted' },
+          { letter: 'C', text: 'committed' },
+          { letter: 'D', text: 'attached' },
+        ],
+        answer: 'A',
+        explanation: 'be engaged in sth. 为考研高频固定搭配（专注于、从事于）；devoted / committed / attached 均搭配介词 to。',
+      },
+      {
+        qnum: 4, qtype: 'single', topic: '英一阅读理解',
+        stem: '在考研英语一阅读 Part A 遇到例证题（mention ... to illustrate）时，最核心的排雷原则是（ ）。',
+        options: [
+          { letter: 'A', text: '优先选原词复现例子细节最多的选项' },
+          { letter: 'B', text: '排除“就事论事”的细节项，回看例子前后的抽象观点句' },
+          { letter: 'C', text: '优先选含 only / never / completely 等极端词的选项' },
+          { letter: 'D', text: '只凭生活常识推断，不必定位原文' },
+        ],
+        answer: 'B',
+        explanation: '例证题的铁律是“例子本身不是答案，例子证明的论点才是答案”，应排除只复述例子具体细节的干扰项。',
+      },
+      {
+        qnum: 5, qtype: 'calc', topic: '长难句拆解',
+        stem: '【英译汉】用三刀拆句法翻译下句：What makes the argument compelling is not the volume of data but the rigor of the method.',
+        answer: '使这一论点有说服力的不是数据量，而是方法的严谨性。',
+        keyPoints: ['What... 主语从句译为“使这一论点有说服力的”', 'not A but B 结构译为“不是……而是……”', 'the volume of data（数据量）与 the rigor of the method（方法的严谨性）'],
+        explanation: '主语从句 What makes the argument compelling + 系动词 is + not A but B 表语结构。参考译文：使这一论点有说服力的不是数据量，而是方法的严谨性。',
+      },
+      {
+        qnum: 6, qtype: 'calc', topic: '英一小作文写作',
+        stem: '【小作文提纲实战】外籍好友 Alex 准备在校园文化节做中国传统节日主题短演讲，写信向你咨询建议。请写出你的三段式英文写作提纲要点（推荐节日 + 两条具体建议）。',
+        answer: '段1寒暄切题；段2推荐中秋节及理由 + 配图简洁幻灯片/出声排练把控语速两条建议；段3鼓励并愿协助排练。',
+        keyPoints: ['格式正确：Dear Alex / Yours, Li Ming', '覆盖双要点：推荐具体节日及理由 + 至少两条演讲准备建议', '控制字数在 100-120 词'],
+        explanation: '建议信三段骨架：第一段热情回应并切题；第二段推荐一个具有普世共鸣的节日（如中秋节）并给出两条可落地的演讲准备建议；第三段礼貌收尾并表达随时乐意协助排练。',
+      },
+    ],
+  },
 };
 
 function buildShowcasePracticeExam(sid, data) {
@@ -262,7 +332,8 @@ function buildShowcasePracticeExam(sid, data) {
   const preset = PRACTICE_SHOWCASES[id]
     || (id.includes('math') ? PRACTICE_SHOWCASES.math1
       : id.includes('control') ? PRACTICE_SHOWCASES.control816
-      : id.includes('polit') ? PRACTICE_SHOWCASES.politics : null);
+      : id.includes('polit') ? PRACTICE_SHOWCASES.politics
+      : id.includes('en1_quiz') ? PRACTICE_SHOWCASES.kaoyan_en1_quiz : null);
   if (preset) {
     return {
       id: 'pe_showcase_' + preset.key,

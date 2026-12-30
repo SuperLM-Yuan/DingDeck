@@ -36,13 +36,137 @@ if __package__:
 else:
     from study_merge import smart_merge_states
 
-SERVER_VERSION = "2.2.0"
+SERVER_VERSION = "2.8.6"
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 DATA_DIR = pathlib.Path(os.environ.get("DINGDECK_DATA_DIR", str(BASE_DIR / "data")))
 WORD_SCENES_DIR = pathlib.Path(os.environ.get("DINGDECK_WORD_SCENES_DIR", str(BASE_DIR / "word_scenes")))
 PACKS_DIR = pathlib.Path(os.environ.get("DINGDECK_PACKS_DIR", str(BASE_DIR / "packs")))
+ADMIN_TOKEN = os.environ.get("DINGDECK_ADMIN_TOKEN", "").strip()
 WEB_DIR = BASE_DIR.parent / "web"
 DB_LOCK = threading.Lock()
+
+
+def _format_pack_size(nbytes: int) -> str:
+    if nbytes < 1024:
+        return f"{nbytes} B"
+    if nbytes < 1024 * 1024:
+        return f"{nbytes / 1024:.1f} KB"
+    return f"{nbytes / (1024 * 1024):.2f} MB"
+
+
+def build_packs_catalog() -> dict | None:
+    """Build live store catalog from server/packs/ (merges optional store_catalog.json + auto-scanned *.json decks/dicts)."""
+    base_cat = {}
+    cat_file = PACKS_DIR / "store_catalog.json"
+    if cat_file.exists() and cat_file.is_file():
+        try:
+            loaded = json.loads(cat_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                base_cat = loaded
+        except Exception:
+            base_cat = {}
+
+    decks_by_id: dict[str, dict] = {}
+    deck_order: list[str] = []
+    for d in (base_cat.get("decks") or []):
+        if isinstance(d, dict) and d.get("id"):
+            decks_by_id[d["id"]] = dict(d)
+            deck_order.append(d["id"])
+
+    dicts_by_id: dict[str, dict] = {}
+    dict_order: list[str] = []
+    for p in (base_cat.get("dictPacks") or []):
+        if isinstance(p, dict) and p.get("id"):
+            dicts_by_id[p["id"]] = dict(p)
+            dict_order.append(p["id"])
+
+    if PACKS_DIR.exists() and PACKS_DIR.is_dir():
+        for fp in sorted(PACKS_DIR.glob("*.json")):
+            if fp.name == "store_catalog.json" or fp.name.startswith("."):
+                continue
+            try:
+                raw_bytes = fp.read_bytes()
+                obj = json.loads(raw_bytes.decode("utf-8"))
+            except Exception:
+                continue
+            if not isinstance(obj, dict):
+                continue
+
+            st = fp.stat()
+            size_str = _format_pack_size(len(raw_bytes))
+            mtime_date = time.strftime("%Y-%m-%d", time.localtime(st.st_mtime))
+            rel_url = f"/assets/packs/{urllib.parse.quote(fp.name)}"
+
+            # 1) Offline dictionary pack (*.json with entries dict)
+            if fp.stem.startswith("offline_dict_") or (isinstance(obj.get("entries"), dict) and not obj.get("vocab") and not obj.get("questions")):
+                pid = str(obj.get("id") or fp.stem)
+                entries = obj.get("entries") if isinstance(obj.get("entries"), dict) else obj
+                cnt = len(entries)
+                existing = dict(dicts_by_id.get(pid) or {})
+                lang = str(obj.get("lang") or existing.get("lang") or (pid.split("_")[-1] if "_" in pid else "other"))
+                auto_dict = {
+                    "id": pid,
+                    "lang": lang,
+                    "name": str(obj.get("name") or existing.get("name") or pid),
+                    "ico": str(existing.get("ico") or lang[:1].upper()),
+                    "color": str(existing.get("color") or "#2563EB"),
+                    "wordCount": cnt,
+                    "sizeLabel": f"{size_str} · {cnt:,}词条",
+                    "badge": str(existing.get("badge") or "服务器离线词典"),
+                    "builtin": bool(existing.get("builtin", False)),
+                    "downloadUrl": rel_url,
+                    "desc": str(obj.get("desc") or existing.get("desc") or "从你的服务器按需下载的离线词典包。"),
+                }
+                existing.update(auto_dict)
+                dicts_by_id[pid] = existing
+                if pid not in dict_order:
+                    dict_order.append(pid)
+                continue
+
+            # 2) Quiz or Vocab deck JSON
+            qs = obj.get("questions") if isinstance(obj.get("questions"), list) else None
+            vs = obj.get("vocab") if isinstance(obj.get("vocab"), list) else None
+            if not qs and not vs:
+                continue
+            is_quiz = bool(qs)
+            did = str(obj.get("id") or fp.stem)
+            count = len(qs) if is_quiz else len(vs)
+            dname = str(obj.get("name") or did)
+            ver = str(obj.get("version") or obj.get("updated") or mtime_date)
+            existing = dict(decks_by_id.get(did) or {})
+            auto_entry = {
+                "id": did,
+                "name": existing.get("name") or dname,
+                "type": "quiz" if is_quiz else "vocab",
+                "ico": existing.get("ico") or obj.get("ico") or dname[:1],
+                "color": existing.get("color") or obj.get("color") or ("#0D9488" if is_quiz else "#0284C7"),
+                "updated": str(obj.get("updated") or existing.get("updated") or mtime_date),
+                "version": str(existing.get("version") or ver),
+                "sizeLabel": f"{size_str} · {count}{'题' if is_quiz else '词'}",
+                "badge": existing.get("badge") or ("云端题库 · 免发版更新" if is_quiz else "云端词库 · 免发版更新"),
+                "desc": existing.get("desc") or str(obj.get("meta") or obj.get("desc") or f"服务器在线发布的{'题库' if is_quiz else '词库'}，支持下载中心一键获取与热更新。"),
+                "downloadUrl": rel_url,
+                "status": "available",
+            }
+            if is_quiz:
+                auto_entry["questionCount"] = count
+            else:
+                auto_entry["wordCount"] = count
+            existing.update(auto_entry)
+            decks_by_id[did] = existing
+            if did not in deck_order:
+                deck_order.append(did)
+
+    if not base_cat and not deck_order and not dict_order:
+        return None
+
+    out = dict(base_cat)
+    out["ok"] = True
+    out["catalogVersion"] = str(base_cat.get("catalogVersion") or SERVER_VERSION)
+    out["decks"] = [decks_by_id[k] for k in deck_order]
+    if dict_order:
+        out["dictPacks"] = [dicts_by_id[k] for k in dict_order]
+    return out
 
 # Per-user SSE subscriber queues: user_id -> set[queue.Queue]
 SSE_LOCK = threading.Lock()
@@ -172,8 +296,18 @@ def make_handler(serve_web: bool):
 
         def _cors_headers(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Token")
+
+        def _is_admin(self) -> bool:
+            if not ADMIN_TOKEN:
+                return False
+            hdr = self.headers.get("X-Admin-Token", "").strip()
+            if not hdr:
+                auth = self.headers.get("Authorization", "")
+                if auth.lower().startswith("bearer "):
+                    hdr = auth[7:].strip()
+            return bool(hdr) and hmac.compare_digest(hdr, ADMIN_TOKEN)
 
         def _send_json(self, obj: dict, code: int = 200):
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -311,9 +445,9 @@ def make_handler(serve_web: bool):
                 return
 
             if path == "/api/store/catalog":
-                cat = PACKS_DIR / "store_catalog.json"
-                if cat.exists():
-                    return self._send_json(json.loads(cat.read_text(encoding="utf-8")))
+                cat_obj = build_packs_catalog()
+                if cat_obj is not None:
+                    return self._send_json(cat_obj)
                 return self._send_json({"ok": False, "error": "no_remote_catalog"}, 404)
 
             if path.startswith("/assets/packs/"):
@@ -323,10 +457,11 @@ def make_handler(serve_web: bool):
                     return self._send_json({"ok": False, "error": "not_found"}, 404)
                 raw = fp.read_bytes()
                 ctype = "application/zip" if fname.endswith(".zip") else ("application/json; charset=utf-8" if fname.endswith(".json") else "application/octet-stream")
+                cache_ctl = "no-cache" if fname.endswith(".json") else "public, max-age=3600"
                 self.send_response(200)
                 self._cors_headers()
                 self.send_header("Content-Type", ctype)
-                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Cache-Control", cache_ctl)
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
@@ -491,6 +626,67 @@ def make_handler(serve_web: bool):
                     "state": final_state if did_merge else None,
                 })
 
+            if path == "/api/admin/packs/upload":
+                if not ADMIN_TOKEN:
+                    return self._send_json({"ok": False, "error": "admin_upload_disabled"}, 403)
+                if not self._is_admin():
+                    return self._send_json({"ok": False, "error": "forbidden"}, 403)
+                qs = urllib.parse.parse_qs(parsed.query)
+                body = self._read_json_body(max_bytes=32 * 1024 * 1024)
+                if not isinstance(body, dict):
+                    return self._send_json({"ok": False, "error": "invalid_json_body"}, 400)
+                fname = ""
+                payload = body
+                if "filename" in body and isinstance(body.get("content"), dict):
+                    fname = str(body["filename"]).strip()
+                    payload = body["content"]
+                elif qs.get("filename"):
+                    fname = str(qs["filename"][0]).strip()
+                elif body.get("id"):
+                    fname = str(body["id"]).strip() + ".json"
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}\.json", fname):
+                    return self._send_json({"ok": False, "error": "invalid_filename"}, 400)
+                is_valid_pack = (
+                    (isinstance(payload.get("vocab"), list) and len(payload["vocab"]) > 0)
+                    or (isinstance(payload.get("questions"), list) and len(payload["questions"]) > 0)
+                    or isinstance(payload.get("entries"), dict)
+                    or isinstance(payload.get("decks"), list)
+                )
+                if not is_valid_pack:
+                    return self._send_json({"ok": False, "error": "payload_must_contain_vocab_questions_entries_or_decks"}, 400)
+                PACKS_DIR.mkdir(parents=True, exist_ok=True)
+                target = PACKS_DIR / fname
+                tmp = PACKS_DIR / f".{fname}.tmp.{secrets.token_hex(4)}"
+                raw_out = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                tmp.write_bytes(raw_out)
+                os.replace(tmp, target)
+                cat = build_packs_catalog() or {}
+                return self._send_json({
+                    "ok": True,
+                    "filename": fname,
+                    "sizeBytes": len(raw_out),
+                    "downloadUrl": f"/assets/packs/{urllib.parse.quote(fname)}",
+                    "deckCount": len(cat.get("decks") or []),
+                })
+
+            return self._send_json({"ok": False, "error": "not_found"}, 404)
+
+        def do_DELETE(self):
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            if path.startswith("/api/admin/packs/"):
+                if not ADMIN_TOKEN:
+                    return self._send_json({"ok": False, "error": "admin_upload_disabled"}, 403)
+                if not self._is_admin():
+                    return self._send_json({"ok": False, "error": "forbidden"}, 403)
+                fname = os.path.basename(urllib.parse.unquote(path[len("/api/admin/packs/"):]))
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}\.json", fname):
+                    return self._send_json({"ok": False, "error": "invalid_filename"}, 400)
+                target = PACKS_DIR / fname
+                if not target.exists():
+                    return self._send_json({"ok": False, "error": "not_found"}, 404)
+                target.unlink()
+                return self._send_json({"ok": True, "deleted": fname})
             return self._send_json({"ok": False, "error": "not_found"}, 404)
 
     return CloudHandler

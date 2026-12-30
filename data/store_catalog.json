@@ -1,6 +1,21 @@
 {
-  "catalogVersion": "2.7.2",
+  "catalogVersion": "2.8.6",
+  "mirrorBaseUrls": [],
+  "remoteCatalogUrls": [
+    "https://fastly.jsdelivr.net/gh/SuperLM-Yuan/DingDeck@main/data/store_catalog.json",
+    "https://gcore.jsdelivr.net/gh/SuperLM-Yuan/DingDeck@main/data/store_catalog.json",
+    "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/store_catalog.json"
+  ],
   "remoteCatalogUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/store_catalog.json",
+  "builtinVersions": {
+    "cet6_merged_full": "2026-12-23",
+    "cet4_merged_full": "2026-12-23",
+    "kaoyan_en1_full": "2026-12-30",
+    "kaoyan_en1_quiz": "2026-12-30",
+    "math1": "2026-12-30",
+    "control816": "2026-12-30",
+    "politics": "2026-12-30"
+  },
   "visualPack": {
     "id": "official_visual_pack_v1",
     "name": "官方一词一图 · 高清视觉记忆资源包",
@@ -11,6 +26,81 @@
     "cloudRelPath": "/assets/packs/official-visual-pack.zip"
   },
   "decks": [
+    {
+      "id": "kaoyan_en1_full",
+      "name": "考研英一全量",
+      "type": "vocab",
+      "ico": "英",
+      "color": "#4F46E5",
+      "wordCount": 8806,
+      "updated": "2026-12-30",
+      "sizeLabel": "8806词 · 41年真题+926核心词族",
+      "badge": "官方内置词库",
+      "desc": "1986–2026 年考研英语一 41 年全真真题词频 + 28考研 926 核心词族与写作增补（共 8,806 词 + 50 熟词僻义）。",
+      "dataKey": "kaoyan_en1_full",
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/kaoyan_en1_full.json",
+      "status": "available"
+    },
+    {
+      "id": "kaoyan_en1_quiz",
+      "name": "考研英一特训",
+      "type": "quiz",
+      "ico": "译",
+      "color": "#6366F1",
+      "questionCount": 130,
+      "updated": "2026-12-30",
+      "sizeLabel": "130题 · 完形/阅读/长难句/翻译/写作",
+      "badge": "官方内置题库",
+      "desc": "28考研英语一系统精练（语法与阅读干扰项排雷、12长难句精析、真题英译汉、大小作文12范文）+ 2套全真模考卷。",
+      "dataKey": "kaoyan_en1_quiz",
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/kaoyan_en1_quiz.json",
+      "status": "available"
+    },
+    {
+      "id": "math1",
+      "name": "考研数一",
+      "type": "quiz",
+      "ico": "数",
+      "color": "#0D9488",
+      "questionCount": 171,
+      "updated": "2026-12-30",
+      "sizeLabel": "171题 · 高数/线代/概率全23册+3套母题",
+      "badge": "官方内置题库",
+      "desc": "高数01–09 + 线代01–06 + 概率01–08 全册系统精练（105题）+ 3套全真母题卷（66题），配 18 组 3D 交互图解。",
+      "dataKey": "math1",
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/math1.json",
+      "status": "available"
+    },
+    {
+      "id": "control816",
+      "name": "自控原理816",
+      "type": "quiz",
+      "ico": "控",
+      "color": "#D97706",
+      "questionCount": 153,
+      "updated": "2026-12-30",
+      "sizeLabel": "153题 · 胡寿松8版第1–9章+陷阱专练",
+      "badge": "官方内置题库",
+      "desc": "自动控制原理 816 全章系统精练（90题，覆盖校正/离散最少拍/相平面/状态空间与高频陷阱）+ 3套母题卷（63题）。",
+      "dataKey": "control816",
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/control816.json",
+      "status": "available"
+    },
+    {
+      "id": "politics",
+      "name": "考研政治",
+      "type": "quiz",
+      "ico": "政",
+      "color": "#DC2626",
+      "questionCount": 214,
+      "updated": "2026-12-30",
+      "sizeLabel": "214题 · 新考纲六模块26册+帽子排雷",
+      "badge": "官方内置题库",
+      "desc": "马原/毛中特/习思想/史纲/思修/当代新考纲全26册精练 + 高频帽子与排雷专练（100题）+ 3套冲刺卷（114题）。",
+      "dataKey": "politics",
+      "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/politics.json",
+      "status": "available"
+    },
     {
       "id": "kaoyan_en2_full",
       "name": "考研英二全量词频（含1次词）",
@@ -45,7 +135,7 @@
       "wordCount": 800,
       "sizeLabel": "0.30 MB · 精选800词+50僻义",
       "badge": "官方精选 · 短期冲刺",
-      "desc": "1986–2026 年考研英语一最高频 800 核心词 + 50 熟词僻义（内置已有 8447 词全量版，此为考前极速冲刺精简版）。",
+      "desc": "1986–2026 年考研英语一最高频 800 核心词 + 50 熟词僻义（内置已有 8806 词全量版含 926 词族增补，此为考前极速冲刺精简版）。",
       "dataKey": "kaoyan_en1",
       "downloadUrl": "https://raw.githubusercontent.com/SuperLM-Yuan/DingDeck/main/data/kaoyan_en1.json",
       "status": "available"

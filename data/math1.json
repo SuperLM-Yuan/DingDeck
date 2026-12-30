@@ -2,7 +2,7 @@
   "id": "math1",
   "type": "quiz",
   "name": "考研数一",
-  "meta": "3套150分全真母题卷 · 66题100%Python验算",
+  "meta": "3套150分母题卷 + 28考研23册全章系统精练 · 171题100%SymPy验算",
   "updated": "2026-12",
   "qtypes": [
     {
@@ -1851,7 +1851,2376 @@
       "answer": "",
       "explanation": "#### 【标准答案】\n（1）矩估计量 $\\hat{\\theta}_M = 2\\bar{X}$，最大似然估计量 $\\hat{\\theta}_L = M = \\max(X_1, X_2, \\dots, X_n)$；\n（2）$M$ 的概率密度为 $f_M(y) = \\begin{cases} \\frac{n y^{n-1}}{\\theta^n}, & 0 < y < \\theta, \\\\ 0, & \\text{其他}, \\end{cases}$ 无偏系数 $c = \\frac{n + 1}{n}$；\n（3）使均方误差最小的系数为 $k = \\frac{n + 2}{n + 1}$，最小均方误差为 $\\frac{\\theta^2}{(n + 1)^2}$。\n\n#### 【背题核心套路】\n1. **矩估计**：令总体期望 $E(X) = \\bar{X}$，反解出 $\\theta$。\n2. **均匀分布最大似然估计（特殊！）**：写出 $L(\\theta) = \\theta^{-n}$（条件是 $\\theta \\ge \\max(x_1, \\dots, x_n)$），**不求导**，直接用单调递减性在左端点 $\\theta = M$ 处取最大值。\n3. **次序统计量 $M$ 的分布与矩**：$F_M(y) = [F_X(y)]^n = \\left(\\frac{y}{\\theta}\\right)^n \\implies$ 求导得 $f_M(y) = \\frac{ny^{n-1}}{\\theta^n} \\implies$ 积分算出 $E(M) = \\frac{n}{n+1}\\theta$、$E(M^2) = \\frac{n}{n+2}\\theta^2$。\n4. **最小均方误差**：展开成关于 $k$ 的二次函数 $g(k) = k^2 E(M^2) - 2k\\theta E(M) + \\theta^2$，求导令 $g'(k) = 0$ 解出 $k$ 并代回求最小值。\n\n#### 【零基础逐行详解】\n总体 $X \\sim U(0, \\theta)$（$\\theta > 0$），其概率密度与分布函数分别为：\n$$f(x; \\theta) = \\begin{cases} \\frac{1}{\\theta}, & 0 \\le x \\le \\theta, \\\\ 0, & \\text{其他}, \\end{cases} \\qquad F_X(x) = \\begin{cases} 0, & x < 0, \\\\ \\frac{x}{\\theta}, & 0 \\le x \\le \\theta, \\\\ 1, & x > \\theta. \\end{cases}$$\n\n**（1）求 $\\theta$ 的矩估计量 $\\hat{\\theta}_M$ 与最大似然估计量 $\\hat{\\theta}_L$。**\n\n1. **矩估计量**：\n   总体数学期望为：\n   $$E(X) = \\frac{0 + \\theta}{2} = \\frac{\\theta}{2}.$$\n   令总体一阶矩等于样本一阶矩 $\\bar{X} = \\frac{1}{n}\\sum_{i=1}^{n} X_i$：\n   $$\\frac{\\theta}{2} = \\bar{X} \\implies \\hat{\\theta}_M = 2\\bar{X}.$$\n\n2. **最大似然估计量**：\n   设样本观测值为 $x_1, x_2, \\dots, x_n$（满足 $x_i \\ge 0$）。写出似然函数：\n   $$L(\\theta) = \\prod_{i=1}^{n} f(x_i; \\theta).$$\n   注意：只要有一个 $x_i > \\theta$，乘积里就会出现因子 $0$，整个似然函数就变成 $0$；只有当所有的 $x_i$ 都满足 $0 \\le x_i \\le \\theta$（这等价于最大值 $\\max(x_1, \\dots, x_n) \\le \\theta$）时，每个因子才等于 $\\frac{1}{\\theta}$。因此：\n   $$L(\\theta) = \\begin{cases} \\frac{1}{\\theta^n}, & \\theta \\ge \\max(x_1, \\dots, x_n), \\\\ 0, & \\text{其他}. \\end{cases}$$\n   在区间 $[\\max(x_1, \\dots, x_n), +\\infty)$ 上，$L(\\theta) = \\theta^{-n}$ 是关于 $\\theta$ 的**严格单调递减函数**（分母越大，分数越小）。\n   因此当 $\\theta$ 取到允许范围内的**最小值**（左端点）$\\theta = \\max(x_1, \\dots, x_n)$ 时，$L(\\theta)$ 达到最大值！\n   将观测值换回随机变量，得 $\\theta$ 的最大似然估计量为：\n   $$\\hat{\\theta}_L = \\max(X_1, X_2, \\dots, X_n) = M.$$\n\n**（2）求 $M$ 的概率密度 $f_M(y)$ 与无偏系数 $c$。**\n\n1. **求 $M$ 的分布函数与概率密度**：\n   因为“$n$ 个数的最大值不超过 $y$”等价于“每一个数都不超过 $y$”，且 $X_1, \\dots, X_n$ 相互独立同分布，所以：\n   $$F_M(y) = P\\{M \\le y\\} = P\\{X_1 \\le y, X_2 \\le y, \\dots, X_n \\le y\\} = \\prod_{i=1}^{n} P\\{X_i \\le y\\} = [F_X(y)]^n.$$\n   分三段写出 $F_M(y)$：\n   $$F_M(y) = \\begin{cases} 0, & y < 0, \\\\ \\left(\\frac{y}{\\theta}\\right)^n, & 0 \\le y \\le \\theta, \\\\ 1, & y > \\theta. \\end{cases}$$\n   对 $F_M(y)$ 求导，即得 $M$ 的概率密度：\n   $$f_M(y) = F_M'(y) = \\begin{cases} \\frac{n y^{n-1}}{\\theta^n}, & 0 < y < \\theta, \\\\ 0, & \\text{其他}. \\end{cases}$$\n\n2. **计算 $E(M)$ 并求无偏系数 $c$**：\n   $$E(M) = \\int_{-\\infty}^{+\\infty} y f_M(y)\\,dy = \\int_0^\\theta y \\cdot \\frac{n y^{n-1}}{\\theta^n}\\,dy = \\frac{n}{\\theta^n} \\int_0^\\theta y^n\\,dy$$\n   $$= \\frac{n}{\\theta^n} \\left. \\frac{y^{n+1}}{n + 1} \\right|_0^\\theta = \\frac{n}{\\theta^n} \\cdot \\frac{\\theta^{n+1}}{n + 1} = \\frac{n}{n + 1}\\theta.$$\n\n   要使 $\\hat{\\theta}_1 = cM$ 为 $\\theta$ 的无偏估计量，必须满足 $E(cM) = \\theta$：\n   $$E(cM) = c E(M) = c \\cdot \\frac{n}{n + 1}\\theta = \\theta.$$\n   两边同除以 $\\theta > 0$，解得：\n   $$c = \\frac{n + 1}{n}.$$\n\n**（3）求使均方误差 $\\mathrm{MSE}(kM)$ 最小的 $k$ 及最小均方误差。**\n\n1. **先计算二阶原点矩 $E(M^2)$**：\n   $$E(M^2) = \\int_0^\\theta y^2 \\cdot \\frac{n y^{n-1}}{\\theta^n}\\,dy = \\frac{n}{\\theta^n} \\int_0^\\theta y^{n+1}\\,dy$$\n   $$= \\frac{n}{\\theta^n} \\left. \\frac{y^{n+2}}{n + 2} \\right|_0^\\theta = \\frac{n}{\\theta^n} \\cdot \\frac{\\theta^{n+2}}{n + 2} = \\frac{n}{n + 2}\\theta^2.$$\n\n2. **将均方误差展开成关于 $k$ 的一元二次函数**：\n   $$g(k) = \\mathrm{MSE}(kM) = E[(kM - \\theta)^2] = E(k^2 M^2 - 2k\\theta M + \\theta^2)$$\n   $$= k^2 E(M^2) - 2k\\theta E(M) + \\theta^2$$\n   $$= k^2 \\cdot \\frac{n}{n + 2}\\theta^2 - 2k\\theta \\cdot \\frac{n}{n + 1}\\theta + \\theta^2$$\n   $$= \\left(\\frac{n}{n + 2} k^2 - \\frac{2n}{n + 1} k + 1\\right)\\theta^2.$$\n\n3. **求导找最小值点 $k$**：\n   因为二次项系数 $\\frac{n}{n + 2}\\theta^2 > 0$，抛物线开口向上，唯一驻点即为全局最小值点。对 $k$ 求导并令其为 $0$：\n   $$g'(k) = \\left(\\frac{2n}{n + 2} k - \\frac{2n}{n + 1}\\right)\\theta^2 = 0.$$\n   两边同除以 $2n\\theta^2 > 0$：\n   $$\\frac{k}{n + 2} - \\frac{1}{n + 1} = 0 \\implies k = \\frac{n + 2}{n + 1}.$$\n\n4. **将 $k = \\frac{n + 2}{n + 1}$ 代回 $g(k)$ 计算最小均方误差**：\n   $$g\\left(\\frac{n + 2}{n + 1}\\right) = \\left[\\frac{n}{n + 2} \\cdot \\frac{(n + 2)^2}{(n + 1)^2} - \\frac{2n}{n + 1} \\cdot \\frac{n + 2}{n + 1} + 1\\right]\\theta^2$$\n   $$= \\left[\\frac{n(n + 2)}{(n + 1)^2} - \\frac{2n(n + 2)}{(n + 1)^2} + 1\\right]\\theta^2$$\n   $$= \\left[1 - \\frac{n(n + 2)}{(n + 1)^2}\\right]\\theta^2 = \\frac{(n^2 + 2n + 1) - (n^2 + 2n)}{(n + 1)^2}\\theta^2 = \\frac{\\theta^2}{(n + 1)^2}.$$\n\n（趣味洞察：最优均方误差估计量 $\\frac{n+2}{n+1}M$ 虽然是有偏估计，但它的均方误差 $\\frac{\\theta^2}{(n+1)^2}$ 严格小于无偏估计量 $\\frac{n+1}{n}M$ 的方差 $\\frac{\\theta^2}{n(n+2)}$！）\n\n#### 【考场踩分与避坑提醒】\n- **采分点拆解（满分 12 分）**：\n  - 第（1）问：矩估计 $\\hat{\\theta}_M = 2\\bar{X}$（2 分），最大似然估计 $\\hat{\\theta}_L = M$ 及单调性说明（2 分）；\n  - 第（2）问：求出 $f_M(y)$（2 分），算出 $E(M) = \\frac{n}{n+1}\\theta$ 并解出 $c = \\frac{n+1}{n}$（2 分）；\n  - 第（3）问：算出 $E(M^2) = \\frac{n}{n+2}\\theta^2$（1 分），写出 $\\mathrm{MSE}(kM)$ 表达式并求导解出 $k = \\frac{n+2}{n+1}$（2 分），算出最小均方误差 $\\frac{\\theta^2}{(n+1)^2}$（1 分）。\n- **高频扣分坑**：\n  1. 写概率密度 $f_M(y)$ 时必须写清分段范围（$0 < y < \\theta$ 和“其他为 $0$”），漏写范围会扣 1 分！\n  2. 均匀分布求最大似然估计是数一经典坑：**绝对不能用 $\\frac{d\\ln L}{d\\theta} = 0$**，一定要写清区间 $\\theta \\ge \\max(x_1, \\dots, x_n)$ 和单调递减性！\n  3. 算 $E(M)$ 和 $E(M^2)$ 时，背好规律：$E(M^r) = \\frac{n}{n + r}\\theta^r$（$r = 1$ 得 $\\frac{n}{n+1}\\theta$，$r = 2$ 得 $\\frac{n}{n+2}\\theta^2$），一秒校验不出错！",
       "figures": []
+    },
+    {
+      "id": "m1_28_gs01_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数01-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算极限：$$\\lim_{x\\to 0}\\frac{\\ln(1+x)-\\sin x}{x^2} = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数01｜$0/0$ 型未定式极限、泰勒展开（加减相消不可直接等价替换）\n**【关键公式】** $\\ln(1+x)=x-\\frac{x^2}{2}+o(x^2)$，$\\sin x=x+o(x^2)$。\n**【解题提示】** 分子中 $\\ln(1+x)$ 与 $\\sin x$ 的一阶项 $x$ 相互抵消，按「上下同阶」原则展开到 $x^2$ 项即可。",
+      "answer": "-1/2",
+      "explanation": "**【标准答案】** $-\\dfrac{1}{2}$\n\n**【分步解析】**\n1. 当 $x\\to 0$ 时，分母为 $x^2$，分子为加减结构，不能直接把 $\\ln(1+x)$ 和 $\\sin x$ 都替换成 $x$。\n2. 将分子按泰勒公式展开到 $x^2$ 阶：\n$$\\ln(1+x)=x-\\frac{x^2}{2}+o(x^2),\\qquad \\sin x=x+o(x^2)$$\n3. 相减得 $\\ln(1+x)-\\sin x = -\\dfrac{x^2}{2}+o(x^2)$。\n4. 代入原极限得\n$$\\lim_{x\\to 0}\\frac{-\\frac{1}{2}x^2+o(x^2)}{x^2}=-\\frac{1}{2}.$$\n\n**【易错提醒】** 乘除因子可用等价无穷小直接替换，但加减结构若导致主部相消，必须使用泰勒展开或洛必达法则。",
+      "figures": [],
+      "topics": [
+        "泰勒展开",
+        "极限",
+        "等价无穷小"
+      ]
+    },
+    {
+      "id": "m1_28_gs01_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数01-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算极限：$$\\lim_{x\\to 0}(1+2x)^{\\frac{3}{x}} = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数01｜$1^\\infty$ 型未定式极限与第二个重要极限\n**【关键公式】** 当 $f(x)\\to 1,\\;g(x)\\to\\infty$ 时，$\\lim f(x)^{g(x)}=e^{\\lim g(x)[f(x)-1]}$。\n**【解题提示】** 确认底数趋于 $1$、指数趋于 $\\infty$ 后，直接求指数上 $\\frac{3}{x}\\cdot 2x$ 的极限。",
+      "answer": "e^6",
+      "explanation": "**【标准答案】** $e^6$\n\n**【分步解析】**\n1. 当 $x\\to 0$ 时，底数 $1+2x\\to 1$，指数 $\\dfrac{3}{x}\\to\\infty$，属于标准 $1^\\infty$ 型未定式。\n2. 应用 $1^\\infty$ 型公式：\n$$\\lim_{x\\to 0}(1+2x)^{\\frac{3}{x}} = \\exp\\left(\\lim_{x\\to 0}\\frac{3}{x}\\cdot[(1+2x)-1]\\right) = \\exp\\left(\\lim_{x\\to 0}\\frac{3}{x}\\cdot 2x\\right) = e^6.$$",
+      "figures": [],
+      "topics": [
+        "极限"
+      ]
+    },
+    {
+      "id": "m1_28_gs01_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数01-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算数列和的极限：$$\\lim_{n\\to\\infty}\\frac{1}{n}\\sum_{i=1}^{n}\\ln\\left(1+\\frac{i}{n}\\right) = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数01｜定积分定义求 $n$ 项和极限\n**【关键公式】** $\\lim_{n\\to\\infty}\\frac{1}{n}\\sum_{i=1}^n f\\!\\left(\\frac{i}{n}\\right)=\\int_0^1 f(x)\\,\\mathrm{d}x$。\n**【解题提示】** 令 $x=\\frac{i}{n}$，转化为 $\\int_0^1 \\ln(1+x)\\,\\mathrm{d}x$，再用分部积分计算。",
+      "answer": "2ln2 - 1",
+      "explanation": "**【标准答案】** $2\\ln 2 - 1$\n\n**【分步解析】**\n1. 由定积分定义（黎曼和），将 $\\dfrac{1}{n}$ 视为 $\\mathrm{d}x$、$\\dfrac{i}{n}$ 视为 $x$，原极限等于：\n$$I = \\int_0^1 \\ln(1+x)\\,\\mathrm{d}x.$$\n2. 用分部积分（凑 $\\mathrm{d}(1+x)$ 更不易错）：\n$$I = \\Big[(1+x)\\ln(1+x)-(1+x)\\Big]_0^1 = (2\\ln 2 - 2) - (0 - 1) = 2\\ln 2 - 1.$$",
+      "figures": [],
+      "topics": [
+        "极限",
+        "定积分",
+        "分部积分法"
+      ]
+    },
+    {
+      "id": "m1_28_gs01_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数01-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设数列 $\\{x_n\\}$ 满足 $x_1 = 1$，且递推关系为 $$x_{n+1} = \\frac{1}{2}\\left(x_n + \\frac{2}{x_n}\\right) \\quad (n=1,2,\\dots).$$ 证明数列 $\\{x_n\\}$ 收敛，并求其极限 $\\lim_{n\\to\\infty} x_n$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数01｜递推数列极限与单调有界收敛准则\n**【关键公式】** 均值不等式 $\\frac{a+b}{2}\\ge\\sqrt{ab}$；单调递减且有下界的数列必收敛。\n**【解题提示】** 注意 $x_1=1<\\sqrt{2}$，但从 $n\\ge 2$ 起都满足 $x_n\\ge\\sqrt{2}$！先证下界，再作差 $x_{n+1}-x_n$ 证单调递减，最后对递推式两边取极限。",
+      "answer": "收敛，极限为 √2",
+      "explanation": "**【标准答案】** 数列 $\\{x_n\\}$ 收敛，且 $\\lim_{n\\to\\infty} x_n = \\sqrt{2}$。\n\n**【分步证明】**\n1. **正性与下界（$n\\ge 2$）**：显然由 $x_1=1>0$ 归纳可得 $x_n>0$。对任意 $n\\ge 1$，由算术-几何均值不等式：\n$$x_{n+1}=\\frac{1}{2}\\left(x_n+\\frac{2}{x_n}\\right)\\ge \\sqrt{x_n\\cdot\\frac{2}{x_n}}=\\sqrt{2}.$$\n因此从 $n\\ge 2$ 起数列有下界 $\\sqrt{2}$。\n2. **单调性（$n\\ge 2$）**：对任意 $n\\ge 2$，\n$$x_{n+1}-x_n = \\frac{1}{2}\\left(\\frac{2}{x_n}-x_n\\right)=\\frac{2-x_n^2}{2x_n}\\le 0,$$\n故数列从第 2 项起单调递减。\n3. **求极限**：由单调有界准则，$\\lim_{n\\to\\infty} x_n = A$ 存在且 $A\\ge\\sqrt{2}>0$。对递推式两边取极限得：\n$$A = \\frac{1}{2}\\left(A+\\frac{2}{A}\\right) \\implies A^2=2 \\implies A=\\sqrt{2}.$$\n\n**【易错提醒】** 绝不能直接设极限存在去解方程；此外 $x_1=1$ 并不大于 $\\sqrt{2}$，需说明从 $n\\ge 2$ 起单调递减（有限项不影响收敛性）。",
+      "figures": [],
+      "topics": [
+        "极限"
+      ]
+    },
+    {
+      "id": "m1_28_gs01_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数01-5",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "关于函数 $$f(x)=\\frac{1}{1-e^{\\frac{x}{x-1}}}$$ 的间断点及其类型，下列结论正确的是（ ）。",
+      "options": {
+        "A": "$x=0$ 为可去间断点，$x=1$ 为跳跃间断点",
+        "B": "$x=0$ 为无穷间断点，$x=1$ 为跳跃间断点",
+        "C": "$x=0$ 为跳跃间断点，$x=1$ 为无穷间断点",
+        "D": "$x=0$ 与 $x=1$ 均为无穷间断点"
+      },
+      "hint": "**【考点与分值定位】** 高数01｜间断点分类（第一类可去/跳跃，第二类无穷/振荡）\n**【关键公式】** 找无定义点：分母为 $0$ 或指数分母为 $0$，即 $x=0$ 与 $x=1$。\n**【解题提示】** 分别求 $x\\to 0$、$x\\to 1^-$ 与 $x\\to 1^+$ 时的单侧极限，注意 $e^{-\\infty}=0$ 与 $e^{+\\infty}=+\\infty$。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n函数的无定义点（可疑间断点）为 $x=0$（此时 $e^0=1$ 使分母为 $0$）和 $x=1$（指数 $\\frac{x}{x-1}$ 分母为 $0$）：\n1. **$x=0$ 处**：当 $x\\to 0$ 时，$\\dfrac{x}{x-1}\\to 0$，$e^{\\frac{x}{x-1}}\\to 1$，分母 $1-e^{\\frac{x}{x-1}}\\to 0$，故 $\\lim_{x\\to 0}f(x)=\\infty$，因此 $x=0$ 是**无穷间断点**（第二类）。\n2. **$x=1$ 处**：\n   - 左极限 $x\\to 1^-$ 时，$\\dfrac{x}{x-1}\\to -\\infty$，$e^{\\frac{x}{x-1}}\\to 0$，故 $f(1^-)=\\dfrac{1}{1-0}=1$；\n   - 右极限 $x\\to 1^+$ 时，$\\dfrac{x}{x-1}\\to +\\infty$，$e^{\\frac{x}{x-1}}\\to +\\infty$，故 $f(1^+)=0$。\n   左右极限均存在但不相等，故 $x=1$ 是**跳跃间断点**（第一类）。",
+      "figures": [],
+      "topics": [
+        "连续性",
+        "极限"
+      ]
+    },
+    {
+      "id": "m1_28_gs02_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数02-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设分段函数 $$f(x)=\\begin{cases} x^2\\sin\\dfrac{1}{x}, & x\\ne 0, \\\\ 0, & x=0, \\end{cases}$$ 则在 $x=0$ 处，函数 $f(x)$ 的连续性与可导性为（ ）。",
+      "options": {
+        "A": "在 $x=0$ 处不连续，也不可导",
+        "B": "在 $x=0$ 处连续，但不可导",
+        "C": "在 $x=0$ 处可导且 $f'(0)=0$，但导函数 $f'(x)$ 在 $x=0$ 处不连续",
+        "D": "在 $x=0$ 处一阶连续可导"
+      },
+      "hint": "**【考点与分值定位】** 高数02｜分段点连续性、导数定义及导函数连续性辨析\n**【关键公式】** $f'(0)=\\lim_{x\\to 0}\\frac{f(x)-f(0)}{x-0}$；有界量乘无穷小仍为无穷小。\n**【解题提示】** 用定义计算 $f'(0)$，再求 $x\\ne 0$ 时的 $f'(x)$ 检查 $\\lim_{x\\to 0}f'(x)$ 是否存在。",
+      "answer": "C",
+      "explanation": "**【标准答案】** (C)\n\n**【分步解析】**\n1. **连续性**：$|x^2\\sin\\frac{1}{x}|\\le x^2\\to 0\\;(x\\to 0)$，等于 $f(0)=0$，故 $f(x)$ 在 $x=0$ 处连续。\n2. **可导性**：由导数定义\n$$f'(0)=\\lim_{x\\to 0}\\frac{x^2\\sin\\frac{1}{x}-0}{x}=\\lim_{x\\to 0}x\\sin\\frac{1}{x}=0,$$\n故 $f(x)$ 在 $x=0$ 处可导且 $f'(0)=0$。\n3. **导函数是否连续**：当 $x\\ne 0$ 时，$f'(x)=2x\\sin\\frac{1}{x}-\\cos\\frac{1}{x}$。当 $x\\to 0$ 时 $\\cos\\frac{1}{x}$ 振荡无极限，故 $f'(x)$ 在 $x=0$ 处**不连续**（这是「可导但导函数不连续」的经典反例）。",
+      "figures": [],
+      "topics": [
+        "导数",
+        "连续性"
+      ]
+    },
+    {
+      "id": "m1_28_gs02_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数02-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设曲线由参数方程 $\\begin{cases}x=\\ln t,\\\\ y=t^2+1\\end{cases}\\;(t>0)$ 确定，则二阶导数 $\\dfrac{\\mathrm{d}^2y}{\\mathrm{d}x^2} = \\underline{\\hspace{3em}}$（用 $t$ 表示）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数02｜参数方程的一阶与二阶导数公式\n**【关键公式】** $\\frac{\\mathrm{d}y}{\\mathrm{d}x}=\\frac{y'(t)}{x'(t)}$，$\\frac{\\mathrm{d}^2y}{\\mathrm{d}x^2}=\\frac{\\mathrm{d}}{\\mathrm{d}t}\\left(\\frac{\\mathrm{d}y}{\\mathrm{d}x}\\right)\\cdot\\frac{1}{x'(t)}$。\n**【解题提示】** 切忌写成 $y''(t)/x''(t)$，二阶导必须把一阶导结果再对 $t$ 求导后除以 $x'(t)$。",
+      "answer": "4t^2",
+      "explanation": "**【标准答案】** $4t^2$\n\n**【分步解析】**\n1. 计算一阶导数：\n$$\\frac{\\mathrm{d}y}{\\mathrm{d}x}=\\frac{y'(t)}{x'(t)}=\\frac{2t}{1/t}=2t^2.$$\n2. 计算二阶导数：\n$$\\frac{\\mathrm{d}^2y}{\\mathrm{d}x^2}=\\frac{\\mathrm{d}(2t^2)/\\mathrm{d}t}{\\mathrm{d}x/\\mathrm{d}t}=\\frac{4t}{1/t}=4t^2.$$",
+      "figures": [],
+      "topics": [
+        "导数"
+      ]
+    },
+    {
+      "id": "m1_28_gs02_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数02-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "用泰勒公式计算极限：$$\\lim_{x\\to 0}\\frac{\\cos x - e^{-\\frac{x^2}{2}}}{x^4} = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数02｜高阶泰勒展开求 $0/0$ 型极限\n**【关键公式】** $\\cos x=1-\\frac{x^2}{2}+\\frac{x^4}{24}+o(x^4)$，$e^u=1+u+\\frac{u^2}{2}+o(u^2)$。\n**【解题提示】** 令 $u=-\\frac{x^2}{2}$ 展开 $e^u$ 到 $x^4$ 项，注意 $u^2/2 = x^4/8$。",
+      "answer": "-1/12",
+      "explanation": "**【标准答案】** $-\\dfrac{1}{12}$\n\n**【分步解析】**\n将分子两项分别展开至 $x^4$ 阶：\n$$\\cos x = 1 - \\frac{x^2}{2} + \\frac{x^4}{24} + o(x^4),$$\n$$e^{-\\frac{x^2}{2}} = 1 + \\left(-\\frac{x^2}{2}\\right) + \\frac{1}{2}\\left(-\\frac{x^2}{2}\\right)^2 + o(x^4) = 1 - \\frac{x^2}{2} + \\frac{x^4}{8} + o(x^4).$$\n两式相减：\n$$\\cos x - e^{-\\frac{x^2}{2}} = \\left(\\frac{1}{24}-\\frac{1}{8}\\right)x^4 + o(x^4) = -\\frac{1}{12}x^4 + o(x^4).$$\n故原极限为 $-\\dfrac{1}{12}$。",
+      "figures": [],
+      "topics": [
+        "泰勒展开",
+        "极限"
+      ]
+    },
+    {
+      "id": "m1_28_gs02_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数02-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "利用导数的单调性证明：当 $x > 0$ 时，恒有 $$\\ln(1+x) > \\frac{x}{1+x}.$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数02｜利用一阶导数单调性证明不等式\n**【关键公式】** 构造差函数 $F(x)=\\text{左}-\\text{右}$，验证 $F(0)=0$ 且 $F'(x)>0\\;(x>0)$。\n**【解题提示】** 注意 $\\left(\\frac{x}{1+x}\\right)'=\\left(1-\\frac{1}{1+x}\\right)'=\\frac{1}{(1+x)^2}$。",
+      "answer": "构造 F(x)=ln(1+x)-x/(1+x)，F(0)=0 且 F'(x)=x/(1+x)^2>0 得证",
+      "explanation": "**【标准证明】**\n1. 构造辅助函数 $F(x)=\\ln(1+x)-\\dfrac{x}{1+x}\\;(x\\ge 0)$。\n2. 在端点 $x=0$ 处：$F(0)=\\ln 1 - 0 = 0$。\n3. 求导得（对任意 $x>0$）：\n$$F'(x) = \\frac{1}{1+x} - \\frac{(1+x)-x}{(1+x)^2} = \\frac{1}{1+x} - \\frac{1}{(1+x)^2} = \\frac{x}{(1+x)^2} > 0.$$\n4. 故 $F(x)$ 在 $[0,+\\infty)$ 上严格单调递增，因此当 $x>0$ 时 $F(x)>F(0)=0$，即 $\\ln(1+x)>\\dfrac{x}{1+x}$。",
+      "figures": [],
+      "topics": [
+        "导数",
+        "中值定理"
+      ]
+    },
+    {
+      "id": "m1_28_gs02_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数02-5",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "曲线 $y = \\dfrac{x^2}{x+1}$ 的全部渐近线为（ ）。",
+      "options": {
+        "A": "仅有一条斜渐近线 $y=x-1$",
+        "B": "垂直渐近线 $x=-1$ 与斜渐近线 $y=x-1$",
+        "C": "垂直渐近线 $x=-1$ 与斜渐近线 $y=x+1$",
+        "D": "垂直渐近线 $x=-1$、水平渐近线 $y=0$ 与斜渐近线 $y=x-1$"
+      },
+      "hint": "**【考点与分值定位】** 高数02｜曲线的垂直、水平与斜渐近线\n**【关键公式】** 先多项式除法拆成 $y=x-1+\\frac{1}{x+1}$，垂直渐近线找分母零点，斜渐近线看多项式商。\n**【解题提示】** 有理分式分子次数比分母高 1 时，直接长除法一眼看出斜渐近线，且存在斜渐近线就不存在水平渐近线。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. **垂直渐近线**：当 $x\\to -1$ 时，$\\lim_{x\\to -1}\\dfrac{x^2}{x+1}=\\infty$，故有垂直渐近线 $x=-1$。\n2. **水平与斜渐近线**：利用多项式除法将函数改写为\n$$y = \\frac{x^2-1+1}{x+1} = x - 1 + \\frac{1}{x+1}.$$\n当 $x\\to\\infty$ 时，$\\dfrac{1}{x+1}\\to 0$，故有斜渐近线 $y=x-1$（同时无水平渐近线）。",
+      "figures": [],
+      "topics": [
+        "渐近线"
+      ]
+    },
+    {
+      "id": "m1_28_gs03_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数03-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "不定积分 $\\displaystyle\\int \\frac{\\mathrm{d}x}{x^2+2x+5}$ 等于（ ）。",
+      "options": {
+        "A": "$\\dfrac{1}{2}\\arctan\\dfrac{x+1}{2} + C$",
+        "B": "$\\arctan\\dfrac{x+1}{2} + C$",
+        "C": "$\\dfrac{1}{4}\\arctan\\dfrac{x+1}{2} + C$",
+        "D": "$\\dfrac{1}{2}\\ln(x^2+2x+5) + C$"
+      },
+      "hint": "**【考点与分值定位】** 高数03｜二次分母配方与凑微分求不定积分\n**【关键公式】** $\\int\\frac{\\mathrm{d}u}{u^2+a^2}=\\frac{1}{a}\\arctan\\frac{u}{a}+C$。\n**【解题提示】** 将分母配成 $(x+1)^2+2^2$，注意系数 $\\frac{1}{a}=\\frac{1}{2}$ 不能漏掉。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n将分母配方：$x^2+2x+5 = (x+1)^2 + 2^2$。\n套用公式 $\\int\\dfrac{\\mathrm{d}u}{u^2+a^2}=\\dfrac{1}{a}\\arctan\\dfrac{u}{a}+C$（取 $u=x+1,\\;a=2$）：\n$$\\int\\frac{\\mathrm{d}x}{(x+1)^2+2^2} = \\frac{1}{2}\\arctan\\frac{x+1}{2} + C.$$",
+      "figures": [],
+      "topics": [
+        "换元积分法"
+      ]
+    },
+    {
+      "id": "m1_28_gs03_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数03-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算定积分：$$\\int_0^{\\frac{\\pi}{2}} \\sin^3 x \\cos^2 x\\,\\mathrm{d}x = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数03｜三角函数定积分（奇次幂凑微分法）\n**【关键公式】** $\\sin^3 x\\,\\mathrm{d}x = -(1-\\cos^2 x)\\,\\mathrm{d}(\\cos x)$。\n**【解题提示】** 哪一项是奇数次幂，就拆出一个一次因子凑到微分号里！本题 $\\sin x$ 为奇次幂，故令 $u=\\cos x$（而非 $u=\\sin x$）。",
+      "answer": "2/15",
+      "explanation": "**【标准答案】** $\\dfrac{2}{15}$\n\n**【分步解析】**\n1. $\\sin^3 x$ 为奇数次幂，拆出一个 $\\sin x$ 凑入微分号，令 $u=\\cos x$，则 $\\mathrm{d}u=-\\sin x\\,\\mathrm{d}x$，且 $x=0\\to u=1$，$x=\\frac{\\pi}{2}\\to u=0$。\n2. 换元并调整上下限：\n$$\\int_0^{\\frac{\\pi}{2}} (1-\\cos^2 x)\\cos^2 x\\sin x\\,\\mathrm{d}x = \\int_0^1 (1-u^2)u^2\\,\\mathrm{d}u = \\left[\\frac{u^3}{3}-\\frac{u^5}{5}\\right]_0^1 = \\frac{1}{3}-\\frac{1}{5} = \\frac{2}{15}.$$\n（也可拆成 $\\int_0^{\\pi/2}\\sin^3 x\\,\\mathrm{d}x - \\int_0^{\\pi/2}\\sin^5 x\\,\\mathrm{d}x = \\frac{2}{3}-\\frac{8}{15}=\\frac{2}{15}$，与华里士公式完全吻合。）",
+      "figures": [],
+      "topics": [
+        "定积分",
+        "换元积分法"
+      ]
+    },
+    {
+      "id": "m1_28_gs03_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数03-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设变限积分函数 $F(x)=\\displaystyle\\int_0^x (t^2-1)e^{-t^2}\\,\\mathrm{d}t$，则关于 $F(x)$ 的极值点，下列说法正确的是（ ）。",
+      "options": {
+        "A": "$x=-1$ 为极大值点，$x=1$ 为极小值点",
+        "B": "$x=-1$ 为极小值点，$x=1$ 为极大值点",
+        "C": "$x=-1$ 与 $x=1$ 均为极小值点",
+        "D": "$x=0$ 为唯一极值点"
+      },
+      "hint": "**【考点与分值定位】** 高数03｜变限积分求导与极值第一充分条件\n**【关键公式】** $F'(x)=(x^2-1)e^{-x^2}$，其中 $e^{-x^2}>0$ 恒成立，导数符号完全由 $x^2-1$ 决定。\n**【解题提示】** 画出 $x^2-1$ 在 $(-\\infty,-1)$、$(-1,1)$、$(1,+\\infty)$ 上的正负号，左正右负为极大、左负右正为极小。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n1. 由变限积分求导公式：$F'(x)=(x^2-1)e^{-x^2}$。\n2. 令 $F'(x)=0$，因 $e^{-x^2}>0$，得驻点 $x=-1$ 和 $x=1$。\n3. 检查一阶导数符号：\n   - $x<-1$ 时 $F'(x)>0$；\n   - $-1<x<1$ 时 $F'(x)<0$；\n   - $x>1$ 时 $F'(x)>0$。\n4. 因此 $x=-1$ 左增右减为**极大值点**，$x=1$ 左减右增为**极小值点**。",
+      "figures": [],
+      "topics": [
+        "变限积分求导",
+        "极值"
+      ]
+    },
+    {
+      "id": "m1_28_gs03_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数03-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "无穷区间反常积分 $\\displaystyle\\int_1^{+\\infty} \\frac{\\ln x}{x^p}\\,\\mathrm{d}x$ 收敛的充分必要条件是（ ）。",
+      "options": {
+        "A": "$p \\ge 1$",
+        "B": "$p > 1$",
+        "C": "$p > 2$",
+        "D": "$0 < p < 1$"
+      },
+      "hint": "**【考点与分值定位】** 高数03｜无穷区间反常积分的敛散性判别\n**【关键公式】** 令 $t=\\ln x$（即 $x=e^t$），将原积分转化为 $\\int_0^{+\\infty} t e^{(1-p)t}\\,\\mathrm{d}t$。\n**【解题提示】** 当 $p=1$ 时积分退化为 $\\int_0^{+\\infty} t\\,\\mathrm{d}t$ 显然发散；当 $p>1$ 时指数衰减压倒多项式 $t$，收敛。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. 作变量替换 $t=\\ln x$，则 $x=e^t$，$\\mathrm{d}x=e^t\\,\\mathrm{d}t$，积分限 $1\\to 0$，$+\\infty\\to +\\infty$。\n2. 原积分化为\n$$\\int_0^{+\\infty} t e^{(1-p)t}\\,\\mathrm{d}t.$$\n3. 分类讨论：\n   - 当 $p>1$ 时，$1-p<0$，由分部积分直接算得该反常积分收敛且值为 $\\dfrac{1}{(p-1)^2}$；\n   - 当 $p\\le 1$ 时，$e^{(1-p)t}\\ge 1$，被积函数 $\\ge t$，积分发散。\n故收敛的充要条件为 $p>1$。",
+      "figures": [],
+      "topics": [
+        "定积分",
+        "换元积分法"
+      ]
+    },
+    {
+      "id": "m1_28_gs03_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数03-5",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "求曲线 $y = \\ln x$ 在区间 $[1, e]$ 上的弧长 $L$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数03｜定积分的几何应用（平面曲线弧长）\n**【关键公式】** $L=\\int_a^b \\sqrt{1+(y')^2}\\,\\mathrm{d}x$。\n**【解题提示】** 代入 $y'=1/x$ 得 $\\int_1^e\\frac{\\sqrt{x^2+1}}{x}\\,\\mathrm{d}x$，令 $u=\\sqrt{x^2+1}$ 去根号再拆部分分式。",
+      "answer": "√(e²+1) - √2 + ln[e(1+√2)/(1+√(e²+1))]",
+      "explanation": "**【标准答案】** $L = \\sqrt{e^2+1}-\\sqrt{2}+\\ln\\dfrac{e(1+\\sqrt{2})}{1+\\sqrt{e^2+1}}$（约 $2.0035$）\n\n**【分步解析】**\n1. 由弧长公式，$y'=\\dfrac{1}{x}$，故\n$$L=\\int_1^e\\sqrt{1+\\frac{1}{x^2}}\\,\\mathrm{d}x = \\int_1^e\\frac{\\sqrt{x^2+1}}{x}\\,\\mathrm{d}x.$$\n2. 令 $u=\\sqrt{x^2+1}$，则 $x^2=u^2-1$，$x\\,\\mathrm{d}x=u\\,\\mathrm{d}u$，且 $x=1\\to u=\\sqrt{2}$，$x=e\\to u=\\sqrt{e^2+1}$：\n$$L = \\int_{\\sqrt{2}}^{\\sqrt{e^2+1}}\\frac{u^2}{u^2-1}\\,\\mathrm{d}u = \\int_{\\sqrt{2}}^{\\sqrt{e^2+1}}\\left(1+\\frac{1}{u^2-1}\\right)\\mathrm{d}u = \\left[u+\\frac{1}{2}\\ln\\frac{u-1}{u+1}\\right]_{\\sqrt{2}}^{\\sqrt{e^2+1}}.$$\n3. 注意 $\\dfrac{u-1}{u+1}=\\dfrac{(u-1)^2}{u^2-1}=\\dfrac{(u-1)^2}{x^2}$，化简对数项得：\n$$L = \\sqrt{e^2+1}-\\sqrt{2}+\\ln\\frac{e(1+\\sqrt{2})}{1+\\sqrt{e^2+1}}.$$",
+      "figures": [],
+      "topics": [
+        "定积分",
+        "换元积分法"
+      ]
+    },
+    {
+      "id": "m1_28_gs04_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数04-1",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "求一阶齐次微分方程 $$y' = \\frac{y}{x} + \\sqrt{1 + \\frac{y^2}{x^2}} \\quad (x>0)$$ 的通解。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数04｜一阶齐次微分方程的换元求解\n**【关键公式】** 令 $u=\\frac{y}{x}$，即 $y=ux$，$y'=u+x\\frac{\\mathrm{d}u}{\\mathrm{d}x}$；$\\int\\frac{\\mathrm{d}u}{\\sqrt{1+u^2}}=\\ln(u+\\sqrt{1+u^2})+C$。\n**【解题提示】** 代换后 $u$ 自动消去，直接分离变量并对两边积分即可。",
+      "answer": "y + √(x²+y²) = Cx² (C>0)",
+      "explanation": "**【标准答案】** $y+\\sqrt{x^2+y^2}=Cx^2$（$C>0$ 为任意常数）\n\n**【分步解析】**\n1. 方程右端只含 $\\dfrac{y}{x}$，为标准一阶齐次方程。令 $u=\\dfrac{y}{x}$，则 $y'=u+x\\dfrac{\\mathrm{d}u}{\\mathrm{d}x}$。\n2. 代入原方程消去 $u$：\n$$x\\frac{\\mathrm{d}u}{\\mathrm{d}x}=\\sqrt{1+u^2} \\implies \\frac{\\mathrm{d}u}{\\sqrt{1+u^2}}=\\frac{\\mathrm{d}x}{x}.$$\n3. 两边积分：\n$$\\ln\\left(u+\\sqrt{1+u^2}\\right) = \\ln x + \\ln C \\implies u+\\sqrt{1+u^2}=Cx.$$\n4. 将 $u=\\dfrac{y}{x}\\;(x>0)$ 回代并两边同乘 $x$，得通解 $y+\\sqrt{x^2+y^2}=Cx^2$。",
+      "figures": [],
+      "topics": [
+        "微分方程"
+      ]
+    },
+    {
+      "id": "m1_28_gs04_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数04-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "微分方程 $xy' + 2y = x^2 y'$ 满足初始条件 $y(2)=1$ 的特解为 $y = \\underline{\\hspace{4em}}$（$x>1$）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数04｜可分离变量微分方程与部分分式积分\n**【关键公式】** $\\frac{2}{x(x-1)}=\\frac{2}{x-1}-\\frac{2}{x}$。\n**【解题提示】** 先移项合并 $y'$ 得 $(x^2-x)y'=2y$，分离变量积分后代入 $y(2)=1$ 定常数。",
+      "answer": "4(x-1)^2 / x^2",
+      "explanation": "**【标准答案】** $y = \\dfrac{4(x-1)^2}{x^2}$\n\n**【分步解析】**\n1. 整理方程：$2y = (x^2-x)y'$。\n2. 分离变量（$x>1,\\;y\\ne 0$）：\n$$\\frac{\\mathrm{d}y}{y} = \\frac{2}{x(x-1)}\\,\\mathrm{d}x = \\left(\\frac{2}{x-1}-\\frac{2}{x}\\right)\\mathrm{d}x.$$\n3. 两边积分：$\\ln|y| = 2\\ln(x-1)-2\\ln x + C_1$，即 $y = C\\dfrac{(x-1)^2}{x^2}$。\n4. 代入 $x=2,\\;y=1$：$1 = C\\cdot\\dfrac{1}{4}\\implies C=4$，故特解为 $y=\\dfrac{4(x-1)^2}{x^2}$。",
+      "figures": [],
+      "topics": [
+        "微分方程"
+      ]
+    },
+    {
+      "id": "m1_28_gs04_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数04-3",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "求二阶常系数非齐次线性微分方程 $$y'' + 4y = \\cos 2x$$ 的通解。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数04｜二阶常系数非齐次线性微分方程（共振型特解）\n**【关键公式】** 特征方程 $r^2+4=0\\implies r=\\pm 2i$；右端 $\\alpha\\pm i\\beta=\\pm 2i$ 恰为特征根，特解须乘 $x$。\n**【解题提示】** 设特解 $y^*=x(A\\cos 2x + B\\sin 2x)$，求二阶导代入对比系数即可。",
+      "answer": "y = C1 cos 2x + C2 sin 2x + (x/4) sin 2x",
+      "explanation": "**【标准答案】** $y = C_1\\cos 2x + C_2\\sin 2x + \\dfrac{x}{4}\\sin 2x$\n\n**【分步解析】**\n1. **齐次通解**：特征方程 $r^2+4=0$ 的根为 $r=\\pm 2i$，故齐次通解 $Y=C_1\\cos 2x+C_2\\sin 2x$。\n2. **特解形式**：自由项 $\\cos 2x$ 对应 $\\alpha\\pm i\\beta = \\pm 2i$，恰为特征方程的单复根（$k=1$），设\n$$y^* = x(A\\cos 2x + B\\sin 2x).$$\n3. **求导代入**：\n$$(y^*)' = (A\\cos 2x+B\\sin 2x) + x(-2A\\sin 2x+2B\\cos 2x),$$\n$$(y^*)'' = (-4A\\sin 2x+4B\\cos 2x) - 4x(A\\cos 2x+B\\sin 2x).$$\n代入 $(y^*)''+4y^* = \\cos 2x$ 得 $-4A\\sin 2x + 4B\\cos 2x = \\cos 2x$，解得 $A=0,\\;B=\\dfrac{1}{4}$。\n4. 合并得通解 $y = C_1\\cos 2x + C_2\\sin 2x + \\dfrac{x}{4}\\sin 2x$。",
+      "figures": [],
+      "topics": [
+        "微分方程"
+      ]
+    },
+    {
+      "id": "m1_28_gs04_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数04-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "欧拉方程 $x^2 y'' + 3xy' + y = 0\\;(x>0)$ 的通解为（ ）。",
+      "options": {
+        "A": "$y = C_1 x^{-1} + C_2 x^{-2}$",
+        "B": "$y = (C_1 + C_2 x)e^{-x}$",
+        "C": "$y = \\dfrac{C_1 + C_2\\ln x}{x}$",
+        "D": "$y = x(C_1 + C_2\\ln x)$"
+      },
+      "hint": "**【考点与分值定位】** 高数04｜欧拉方程（数一专属必会）\n**【关键公式】** 令 $x=e^t$，记 $D=\\frac{\\mathrm{d}}{\\mathrm{d}t}$，则 $xy'=Dy$，$x^2y''=D(D-1)y$。\n**【解题提示】** 代入后化成常系数齐次方程 $(D^2+2D+1)y=0$，注意有二重根 $r=-1$，最后把 $t=\\ln x$ 回代。",
+      "answer": "C",
+      "explanation": "**【标准答案】** (C)\n\n**【分步解析】**\n1. 令 $x=e^t$（即 $t=\\ln x$），记微分算子 $D=\\dfrac{\\mathrm{d}}{\\mathrm{d}t}$，则 $xy'=Dy$，$x^2y''=D(D-1)y$。\n2. 原方程化为：\n$$[D(D-1)+3D+1]y = (D^2+2D+1)y = (D+1)^2 y = 0.$$\n3. 特征根为二重实根 $r_1=r_2=-1$，故 $y=(C_1+C_2 t)e^{-t}$。\n4. 回代 $t=\\ln x,\\;e^{-t}=\\dfrac{1}{x}$ 得通解 $y=\\dfrac{C_1+C_2\\ln x}{x}$。",
+      "figures": [],
+      "topics": [
+        "微分方程"
+      ]
+    },
+    {
+      "id": "m1_28_gs04_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数04-5",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "已知平面上一条曲线过点 $(1, 0)$，且其上任一点 $(x,y)$ 处的切线斜率等于该点横坐标的平方，则该曲线方程为 $y = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数04｜微分方程的几何建模与初值问题\n**【关键公式】** 切线斜率即 $y'$，列方程 $y'=x^2$ 并配初值 $y(1)=0$。\n**【解题提示】** 直接积分一次并代入点 $(1,0)$ 确定常数 $C$。",
+      "answer": "(x^3 - 1)/3",
+      "explanation": "**【标准答案】** $y = \\dfrac{x^3 - 1}{3}$\n\n**【分步解析】**\n1. 由题意建立初值问题：$y'=x^2$，$y(1)=0$。\n2. 直接积分得 $y = \\dfrac{x^3}{3} + C$。\n3. 代入 $x=1,\\;y=0$ 得 $C=-\\dfrac{1}{3}$，故所求曲线方程为 $y=\\dfrac{x^3-1}{3}$。",
+      "figures": [],
+      "topics": [
+        "微分方程",
+        "切线"
+      ]
+    },
+    {
+      "id": "m1_28_gs05_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数05-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设空间向量 $\\boldsymbol a=(1, 2, -1)$，$\\boldsymbol b=(2, -1, 3)$，则以 $\\boldsymbol a,\\boldsymbol b$ 为邻边的平行四边形面积为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数05｜向量的向量积（叉积）及其几何意义\n**【关键公式】** 平行四边形面积 $S=|\\boldsymbol a\\times\\boldsymbol b|$，其中 $\\boldsymbol a\\times\\boldsymbol b=\\begin{vmatrix}\\boldsymbol i&\\boldsymbol j&\\boldsymbol k\\\\a_x&a_y&a_z\\\\b_x&b_y&b_z\\end{vmatrix}$。\n**【解题提示】** 计算三阶符号行列式求出叉积向量，再求其模长。",
+      "answer": "5√3",
+      "explanation": "**【标准答案】** $5\\sqrt{3}$\n\n**【分步解析】**\n1. 计算叉积：\n$$\\boldsymbol a\\times\\boldsymbol b = \\begin{vmatrix}\\boldsymbol i&\\boldsymbol j&\\boldsymbol k\\\\1&2&-1\\\\2&-1&3\\end{vmatrix} = (2\\cdot 3-(-1)(-1),\\; (-1)\\cdot 2-1\\cdot 3,\\; 1\\cdot(-1)-2\\cdot 2) = (5, -5, -5).$$\n2. 所求平行四边形面积为其模长：\n$$S = |\\boldsymbol a\\times\\boldsymbol b| = \\sqrt{5^2+(-5)^2+(-5)^2} = 5\\sqrt{3}.$$\n（顺附点积验证：$\\boldsymbol a\\cdot\\boldsymbol b = 1\\times 2+2\\times(-1)+(-1)\\times 3 = -3$。）",
+      "figures": [],
+      "topics": [
+        "向量代数",
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_gs05_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数05-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "过空间三点 $A(1,0,0)$、$B(0,1,0)$、$C(0,0,1)$ 的平面方程为 $\\underline{\\hspace{4em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数05｜空间平面方程（截距式 / 点法式）\n**【关键公式】** 截距式 $\\frac{x}{a}+\\frac{y}{b}+\\frac{z}{c}=1$，或用法向量 $\\boldsymbol n=\\overrightarrow{AB}\\times\\overrightarrow{AC}$ 写点法式。\n**【解题提示】** 三点正好分别落在 $x,y,z$ 三条坐标轴上，截距均为 $1$。",
+      "answer": "x + y + z = 1",
+      "explanation": "**【标准答案】** $x + y + z = 1$\n\n**【分步解析】**\n- **方法一（截距式）**：三点分别在 $x,y,z$ 轴上的截距为 $a=1,\\;b=1,\\;c=1$，直接写出平面方程 $x+y+z=1$。\n- **方法二（向量法）**：$\\overrightarrow{AB}=(-1,1,0)$，$\\overrightarrow{AC}=(-1,0,1)$，法向量 $\\boldsymbol n=\\overrightarrow{AB}\\times\\overrightarrow{AC}=(1,1,1)$，点法式 $1(x-1)+1(y-0)+1(z-0)=0$，整理得 $x+y+z=1$。",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "过三点 A,B,C 的空间平面 x+y+z=1（3D）",
+        "caption": "蓝色三角片为过 A(1,0,0)、B(0,1,0)、C(0,0,1) 的平面 x+y+z=1，红箭头为法向量 n=(1,1,1)。",
+        "domain": [
+          -0.3,
+          1.6
+        ],
+        "camera": {
+          "yaw": 42,
+          "pitch": 24
+        },
+        "objects": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "color": "blue",
+            "alpha": 0.35,
+            "label": "平面 x+y+z=1"
+          },
+          {
+            "kind": "point",
+            "pos": [
+              1,
+              0,
+              0
+            ],
+            "color": "teal",
+            "label": "A(1,0,0)"
+          },
+          {
+            "kind": "point",
+            "pos": [
+              0,
+              1,
+              0
+            ],
+            "color": "teal",
+            "label": "B(0,1,0)"
+          },
+          {
+            "kind": "point",
+            "pos": [
+              0,
+              0,
+              1
+            ],
+            "color": "teal",
+            "label": "C(0,0,1)"
+          },
+          {
+            "kind": "vector",
+            "from": [
+              0.33,
+              0.33,
+              0.33
+            ],
+            "to": [
+              1.05,
+              1.05,
+              1.05
+            ],
+            "color": "red",
+            "label": "法向量 n=(1,1,1)"
+          }
+        ]
+      },
+      "topics": [
+        "空间解析几何",
+        "向量代数"
+      ]
+    },
+    {
+      "id": "m1_28_gs05_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数05-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "关于空间直线 $L:\\;\\dfrac{x-1}{2}=\\dfrac{y-2}{1}=\\dfrac{z}{-1}$ 与平面 $\\Pi:\\;x-y+z-2=0$ 的位置关系，下列说法正确的是（ ）。",
+      "options": {
+        "A": "直线与平面相交于一点，夹角不为 $0$",
+        "B": "直线平行于平面但不在平面内，无交点且夹角为 $0$",
+        "C": "直线完全落在平面内",
+        "D": "直线垂直于平面"
+      },
+      "hint": "**【考点与分值定位】** 高数05｜空间直线与平面的位置关系与夹角\n**【关键公式】** 方向向量 $\\boldsymbol s=(2,1,-1)$，法向量 $\\boldsymbol n=(1,-1,1)$，夹角满足 $\\sin\\varphi=\\frac{|\\boldsymbol s\\cdot\\boldsymbol n|}{|\\boldsymbol s||\\boldsymbol n|}$。\n**【解题提示】** 先算 $\\boldsymbol s\\cdot\\boldsymbol n$ 判断是否平行，再把直线上一点 $(1,2,0)$ 代入平面方程判断是否在平面内。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. 直线的方向向量 $\\boldsymbol s=(2,1,-1)$，平面的法向量 $\\boldsymbol n=(1,-1,1)$。\n2. 计算点积：$\\boldsymbol s\\cdot\\boldsymbol n = 2\\times 1 + 1\\times(-1) + (-1)\\times 1 = 0$，说明 $\\boldsymbol s\\perp\\boldsymbol n$，直线与平面平行或在平面内（夹角 $\\varphi=0$）。\n3. 取直线上一点 $M_0(1,2,0)$ 代入平面左端：$1 - 2 + 0 - 2 = -3 \\ne 0$，故直线不在平面内，而是**严格平行于平面**（无交点）。",
+      "figures": [],
+      "topics": [
+        "空间解析几何",
+        "向量代数"
+      ]
+    },
+    {
+      "id": "m1_28_gs05_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数05-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "将 $xOy$ 平面上的圆周 $\\begin{cases}x^2+y^2=a^2,\\\\ z=0\\end{cases}\\;(a>0)$ 绕 $x$ 轴旋转一周，所得旋转曲面的方程为（ ）。",
+      "options": {
+        "A": "$x^2 + y^2 + z^2 = a^2$",
+        "B": "$x^2 + y^2 - z^2 = a^2$",
+        "C": "$(x^2 + z^2) + y^2 = 2a^2$",
+        "D": "$x^2 + 2y^2 + 2z^2 = a^2$"
+      },
+      "hint": "**【考点与分值定位】** 高数05｜旋转曲面方程的构造方法\n**【关键公式】** 坐标面曲线绕哪条轴转，那个坐标不变，另一个坐标的平方换成另外两个坐标平方和（绕 $x$ 轴：$x$ 不变，$y^2\\to y^2+z^2$）。\n**【解题提示】** 圆周绕其直径（$x$ 轴）旋转一周，几何上显然得到一个半径为 $a$ 的球面。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n$xOy$ 平面上的曲线 $f(x,y)=0$ 绕 $x$ 轴旋转时，保持 $x$ 不变，将 $y$ 替换为 $\\pm\\sqrt{y^2+z^2}$（即 $y^2\\to y^2+z^2$）。\n代入 $x^2+y^2=a^2$ 即得旋转曲面方程：\n$$x^2 + y^2 + z^2 = a^2,$$\n几何上为球心在原点、半径为 $a$ 的球面。",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "圆周绕 x 轴旋转生成的球面 x²+y²+z²=a²（3D）",
+        "caption": "取半径 a=2，圆周绕 x 轴旋转形成球面；拖动滑块观察垂直于 x 轴的旋转截面圆。",
+        "domain": [
+          -2.4,
+          2.4
+        ],
+        "camera": {
+          "yaw": 38,
+          "pitch": 22
+        },
+        "slider": {
+          "label": "截平面位置 x",
+          "min": -1.8,
+          "max": 1.8,
+          "step": 0.2,
+          "initial": 0.6
+        },
+        "objects": [
+          {
+            "kind": "revolution",
+            "axis": "z",
+            "rExpr": "sqrt(max(0, 4 - z^2))",
+            "zRange": [
+              -2,
+              2
+            ],
+            "color": "blue",
+            "alpha": 0.22,
+            "label": "球面 x²+y²+z²=4"
+          },
+          {
+            "kind": "curve",
+            "xExpr": "s",
+            "yExpr": "sqrt(max(0, 4 - s^2))*cos(t)",
+            "zExpr": "sqrt(max(0, 4 - s^2))*sin(t)",
+            "tRange": [
+              0,
+              6.2832
+            ],
+            "color": "orange",
+            "width": 3.0,
+            "label": "截面圆 x=s"
+          },
+          {
+            "kind": "curve",
+            "xExpr": "2*cos(t)",
+            "yExpr": "2*sin(t)",
+            "zExpr": "0",
+            "tRange": [
+              0,
+              6.2832
+            ],
+            "color": "teal",
+            "width": 2.4,
+            "label": "母线圆 z=0"
+          }
+        ]
+      },
+      "topics": [
+        "空间解析几何"
+      ]
+    },
+    {
+      "id": "m1_28_gs05_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数05-5",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "点 $P(1, 2, 3)$ 到空间直线 $\\dfrac{x}{1}=\\dfrac{y-1}{2}=\\dfrac{z+1}{-1}$ 的距离 $d = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数05｜点到空间直线的距离公式\n**【关键公式】** $d = \\dfrac{|\\overrightarrow{M_0 P}\\times\\boldsymbol s|}{|\\boldsymbol s|}$，其中 $M_0$ 为直线上任一点，$\\boldsymbol s$ 为方向向量。\n**【解题提示】** 取 $M_0(0,1,-1)$、$\\boldsymbol s=(1,2,-1)$，先算 $\\overrightarrow{M_0P}=(1,1,4)$ 与 $\\boldsymbol s$ 的叉积模长，再除以 $|\\boldsymbol s|=\\sqrt{6}$。",
+      "answer": "√(107/6)",
+      "explanation": "**【标准答案】** $\\sqrt{\\dfrac{107}{6}}$（或 $\\dfrac{\\sqrt{642}}{6}$）\n\n**【分步解析】**\n1. 在直线上取点 $M_0(0,1,-1)$，方向向量 $\\boldsymbol s=(1,2,-1)$，得 $|\\boldsymbol s|=\\sqrt{1^2+2^2+(-1)^2}=\\sqrt{6}$。\n2. 连接向量 $\\overrightarrow{M_0P}=(1-0,\\;2-1,\\;3-(-1))=(1,1,4)$。\n3. 计算叉积：\n$$\\overrightarrow{M_0P}\\times\\boldsymbol s = \\begin{vmatrix}\\boldsymbol i&\\boldsymbol j&\\boldsymbol k\\\\1&1&4\\\\1&2&-1\\end{vmatrix} = (-9,\\;5,\\;1).$$\n4. 点线距（即平行四边形的高）：\n$$d = \\frac{|\\overrightarrow{M_0P}\\times\\boldsymbol s|}{|\\boldsymbol s|} = \\frac{\\sqrt{(-9)^2+5^2+1^2}}{\\sqrt{6}} = \\sqrt{\\frac{107}{6}}.$$",
+      "figures": [],
+      "topics": [
+        "空间解析几何",
+        "向量代数"
+      ]
+    },
+    {
+      "id": "m1_28_gs06_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数06-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设二元复合函数 $z = f(x^2 - y^2,\\; xy)$，其中 $f(u,v)$ 具有一阶连续偏导数，则 $\\dfrac{\\partial z}{\\partial x}$ 与 $\\dfrac{\\partial z}{\\partial y}$ 分别为（ ）。",
+      "options": {
+        "A": "$z_x = 2x f_1' + y f_2',\\quad z_y = -2y f_1' + x f_2'$",
+        "B": "$z_x = 2x f_1' + x f_2',\\quad z_y = -2y f_1' + y f_2'$",
+        "C": "$z_x = 2x f_1' - y f_2',\\quad z_y = 2y f_1' + x f_2'$",
+        "D": "$z_x = (2x-2y)f_1' + y f_2',\\quad z_y = -2y f_1' + (x+y)f_2'$"
+      },
+      "hint": "**【考点与分值定位】** 高数06｜多元抽象复合函数链式求导\n**【关键公式】** 记 $u=x^2-y^2,\\;v=xy$，则 $z_x=f_1' u_x + f_2' v_x$，$z_y=f_1' u_y + f_2' v_y$。\n**【解题提示】** 先画变量依赖树，分别写出 $u_x=2x,\\;u_y=-2y,\\;v_x=y,\\;v_y=x$。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n设中间变量 $u=x^2-y^2$，$v=xy$，由多元复合函数求导法则：\n$$\\frac{\\partial z}{\\partial x} = f_u'\\frac{\\partial u}{\\partial x} + f_v'\\frac{\\partial v}{\\partial x} = 2x f_1' + y f_2',$$\n$$\\frac{\\partial z}{\\partial y} = f_u'\\frac{\\partial u}{\\partial y} + f_v'\\frac{\\partial v}{\\partial y} = -2y f_1' + x f_2'.$$",
+      "figures": [],
+      "topics": [
+        "偏导数"
+      ]
+    },
+    {
+      "id": "m1_28_gs06_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数06-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设隐函数 $z=z(x,y)$ 由方程 $x^2 + y^2 + z^2 = 4$ 确定，则在点 $(1, 1, \\sqrt{2})$ 处的二阶偏导数 $\\dfrac{\\partial^2 z}{\\partial x^2} = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数06｜隐函数的一阶与二阶偏导数\n**【关键公式】** 两边对 $x$ 求偏导得 $2x+2z z_x=0\\implies z_x=-\\frac{x}{z}$；再对 $x$ 求偏导时切记 $z$ 是 $x$ 的函数！\n**【解题提示】** 对 $x+z z_x=0$ 再求一次偏导：$1 + (z_x)^2 + z z_{xx}=0$，直接代入点坐标更不易算错。",
+      "answer": "-3/(2√2)",
+      "explanation": "**【标准答案】** $-\\dfrac{3}{2\\sqrt{2}}$（或 $-\\dfrac{3\\sqrt{2}}{4}$）\n\n**【分步解析】**\n1. 方程两边对 $x$ 求一阶偏导：$2x + 2z\\dfrac{\\partial z}{\\partial x} = 0 \\implies \\dfrac{\\partial z}{\\partial x} = -\\dfrac{x}{z}$。\n   在点 $(1,1,\\sqrt{2})$ 处，$z_x = -\\dfrac{1}{\\sqrt{2}}$。\n2. 对 $x + z z_x = 0$ 两边再对 $x$ 求偏导：\n$$1 + (z_x)^2 + z z_{xx} = 0 \\implies z_{xx} = -\\frac{1+(z_x)^2}{z}.$$\n3. 代入 $(1,1,\\sqrt{2})$ 及 $z_x=-\\dfrac{1}{\\sqrt{2}}$：\n$$z_{xx} = -\\frac{1 + \\frac{1}{2}}{\\sqrt{2}} = -\\frac{3}{2\\sqrt{2}}.$$",
+      "figures": [],
+      "topics": [
+        "偏导数"
+      ]
+    },
+    {
+      "id": "m1_28_gs06_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数06-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "函数 $u(x,y,z) = xy + 2z$ 在点 $P(1, 1, 1)$ 处沿向量 $\\boldsymbol l=(1, 1, 2)$ 方向的方向导数为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数06｜梯度与方向导数\n**【关键公式】** $\\frac{\\partial u}{\\partial l}=\\nabla u\\cdot\\boldsymbol e_l$，其中 $\\boldsymbol e_l=\\frac{\\boldsymbol l}{|\\boldsymbol l|}$ 必须单位化！\n**【解题提示】** 先求梯度 $\\nabla u=(y,x,2)$ 在 $(1,1,1)$ 处的值，恰与 $\\boldsymbol l$ 同向，故方向导数等于梯度模长。",
+      "answer": "√6",
+      "explanation": "**【标准答案】** $\\sqrt{6}$\n\n**【分步解析】**\n1. 计算梯度：$\\nabla u = (u_x, u_y, u_z) = (y, x, 2)$。\n2. 在点 $P(1,1,1)$ 处：$\\nabla u(1,1,1) = (1, 1, 2)$。\n3. 将方向向量单位化：$\\boldsymbol e_l = \\dfrac{(1,1,2)}{\\sqrt{1^2+1^2+2^2}} = \\dfrac{(1,1,2)}{\\sqrt{6}}$。\n4. 方向导数：\n$$\\frac{\\partial u}{\\partial l}\\Big|_P = \\nabla u\\cdot\\boldsymbol e_l = \\frac{1+1+4}{\\sqrt{6}} = \\sqrt{6}.$$\n（同时注意：函数增大最快的方向即为梯度方向 $(1,1,2)$，最大变化率即为 $|\\nabla u|=\\sqrt{6}$。）",
+      "figures": [],
+      "topics": [
+        "偏导数",
+        "向量代数"
+      ]
+    },
+    {
+      "id": "m1_28_gs06_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数06-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "求椭圆抛物面 $z = x^2 + 2y^2$ 在点 $P(1, 1, 3)$ 处的切平面方程与法线方程。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数06｜多元微分学的空间几何应用（曲面切平面与法线）\n**【关键公式】** 显式曲面 $z=f(x,y)$ 的法向量为 $\\boldsymbol n=(f_x, f_y, -1)$（或 $(-f_x, -f_y, 1)$）。\n**【解题提示】** 算出 $z_x=2x,\\;z_y=4y$ 在 $(1,1)$ 处的值，分别代入点法式和对称式。",
+      "answer": "切平面 2x+4y-z=3；法线 (x-1)/2=(y-1)/4=(z-3)/(-1)",
+      "explanation": "**【标准答案】** 切平面方程：$2x + 4y - z = 3$；法线方程：$\\dfrac{x-1}{2}=\\dfrac{y-1}{4}=\\dfrac{z-3}{-1}$。\n\n**【分步解析】**\n1. 令 $F(x,y,z)=x^2+2y^2-z$，求梯度得曲面在 $(1,1,3)$ 处的法向量：\n$$\\boldsymbol n = (F_x, F_y, F_z)\\Big|_{(1,1,3)} = (2x, 4y, -1)\\Big|_{(1,1,3)} = (2, 4, -1).$$\n2. 切平面方程：\n$$2(x-1) + 4(y-1) - 1(z-3) = 0 \\implies 2x + 4y - z = 3.$$\n3. 法线方程：\n$$\\frac{x-1}{2} = \\frac{y-1}{4} = \\frac{z-3}{-1}.$$",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "椭圆抛物面 z=x²+2y² 在 (1,1,3) 处的切平面（3D）",
+        "caption": "蓝色抛物面 z=x²+2y² 与橙色切平面 2x+4y-z=3 在点 P(1,1,3) 相切（z 轴按 0.5 缩放显示），红箭头为法向量 (2,4,-1)。",
+        "domain": [
+          -1.8,
+          2.2
+        ],
+        "camera": {
+          "yaw": 46,
+          "pitch": 22
+        },
+        "objects": [
+          {
+            "kind": "surface",
+            "expr": "(x^2 + 2*y^2)*0.5",
+            "xRange": [
+              -1.0,
+              1.8
+            ],
+            "yRange": [
+              -1.0,
+              1.6
+            ],
+            "color": "blue",
+            "alpha": 0.24,
+            "label": "抛物面 z=x²+2y²"
+          },
+          {
+            "kind": "surface",
+            "expr": "(2*x + 4*y - 3)*0.5",
+            "xRange": [
+              0.2,
+              1.8
+            ],
+            "yRange": [
+              0.3,
+              1.6
+            ],
+            "color": "amber",
+            "alpha": 0.28,
+            "label": "切平面 2x+4y-z=3"
+          },
+          {
+            "kind": "point",
+            "pos": [
+              1,
+              1,
+              1.5
+            ],
+            "color": "red",
+            "label": "P(1,1,3)"
+          },
+          {
+            "kind": "vector",
+            "from": [
+              1,
+              1,
+              1.5
+            ],
+            "to": [
+              1.5,
+              2.0,
+              1.25
+            ],
+            "color": "red",
+            "label": "法向量 (2,4,-1)"
+          }
+        ]
+      },
+      "topics": [
+        "偏导数",
+        "空间解析几何"
+      ]
+    },
+    {
+      "id": "m1_28_gs06_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数06-5",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "利用拉格朗日乘数法，求表面积恒为 $a^2\\;(a>0)$ 的无盖之外的标准封闭长方体的最大体积。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数06｜拉格朗日乘数法求条件极值\n**【关键公式】** 目标函数 $V=xyz$，约束条件 $2(xy+yz+zx)=a^2$，构造 $L=xyz+\\lambda(2xy+2yz+2zx-a^2)$。\n**【解题提示】** 分别对 $x,y,z$ 求偏导令为 $0$，利用对称性解得正方体时体积最大。",
+      "answer": "a³ / (6√6)",
+      "explanation": "**【标准答案】** 最大体积 $V_{\\max} = \\dfrac{a^3}{6\\sqrt{6}}$（当且仅当长宽高相等 $x=y=z=\\dfrac{a}{\\sqrt{6}}$ 时取得）\n\n**【分步解析】**\n1. 设长方体三边长为 $x,y,z>0$，目标函数 $V=xyz$，约束 $2(xy+yz+zx)=a^2$。\n2. 构造拉格朗日函数：$L(x,y,z,\\lambda)=xyz+\\lambda(2xy+2yz+2zx-a^2)$。\n3. 令一阶偏导数为零：\n$$L_x = yz + 2\\lambda(y+z)=0, \\quad L_y = xz + 2\\lambda(x+z)=0, \\quad L_z = xy + 2\\lambda(x+y)=0.$$\n4. 由前两式分别乘 $x,y$ 相减得 $2\\lambda z(x-y)=0$，因 $\\lambda\\ne 0,\\;z>0$，故 $x=y$；同理 $y=z$。\n5. 代入约束条件 $6x^2=a^2 \\implies x=y=z=\\dfrac{a}{\\sqrt{6}}$。\n6. 唯一驻点即为几何最大值点，故 $V_{\\max}=\\left(\\dfrac{a}{\\sqrt{6}}\\right)^3=\\dfrac{a^3}{6\\sqrt{6}}$。",
+      "figures": [],
+      "topics": [
+        "极值",
+        "偏导数"
+      ]
+    },
+    {
+      "id": "m1_28_gs07_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数07-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "交换二次积分 $\\displaystyle\\int_0^1 \\mathrm{d}x \\int_0^{\\sqrt{x}} f(x,y)\\,\\mathrm{d}y$ 的积分次序，结果为（ ）。",
+      "options": {
+        "A": "$\\displaystyle\\int_0^1 \\mathrm{d}y \\int_0^{y^2} f(x,y)\\,\\mathrm{d}x$",
+        "B": "$\\displaystyle\\int_0^1 \\mathrm{d}y \\int_{y^2}^1 f(x,y)\\,\\mathrm{d}x$",
+        "C": "$\\displaystyle\\int_0^1 \\mathrm{d}y \\int_{\\sqrt{y}}^1 f(x,y)\\,\\mathrm{d}x$",
+        "D": "$\\displaystyle\\int_0^1 \\mathrm{d}y \\int_y^1 f(x,y)\\,\\mathrm{d}x$"
+      },
+      "hint": "**【考点与分值定位】** 高数07｜二重积分交换积分次序\n**【关键公式】** 先把上下限还原为不等式组 $0\\le x\\le 1,\\;0\\le y\\le\\sqrt{x}$，画草图再改写为水平穿线。\n**【解题提示】** 由 $y=\\sqrt{x}$ 反解得左边界 $x=y^2$，右边界为 $x=1$，$y$ 的范围是 $[0,1]$。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. 写出积分区域 $D$：$0\\le x\\le 1,\\;0\\le y\\le\\sqrt{x}$。\n2. 曲线 $y=\\sqrt{x}$ 在第一象限等价于 $x=y^2$。\n3. 固定 $y\\in[0,1]$，水平线从左边界 $x=y^2$ 穿入、到右边界 $x=1$ 穿出，故\n$$\\int_0^1\\mathrm{d}x\\int_0^{\\sqrt{x}}f(x,y)\\,\\mathrm{d}y = \\int_0^1\\mathrm{d}y\\int_{y^2}^1 f(x,y)\\,\\mathrm{d}x.$$",
+      "figures": [],
+      "topics": [
+        "二重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs07_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数07-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算二重积分 $\\displaystyle\\iint_D e^{-(x^2+y^2)}\\,\\mathrm{d}\\sigma$，其中 $D: x^2+y^2\\le 1$，结果为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数07｜极坐标计算二重积分\n**【关键公式】** $\\mathrm{d}\\sigma = r\\,\\mathrm{d}r\\mathrm{d}\\theta$，千万别漏雅可比因子 $r$！\n**【解题提示】** 被积函数含 $x^2+y^2$ 且区域为单位圆盘，转极坐标后凑 $\\mathrm{d}(-r^2)$ 一行算完。",
+      "answer": "π(1 - e^(-1))",
+      "explanation": "**【标准答案】** $\\pi(1 - e^{-1})$\n\n**【分步解析】**\n采用极坐标 $x=r\\cos\\theta,\\;y=r\\sin\\theta$，$D$ 化为 $0\\le\\theta\\le 2\\pi,\\;0\\le r\\le 1$：\n$$\\iint_D e^{-(x^2+y^2)}\\,\\mathrm{d}\\sigma = \\int_0^{2\\pi}\\mathrm{d}\\theta\\int_0^1 e^{-r^2}r\\,\\mathrm{d}r = 2\\pi\\left[-\\frac{1}{2}e^{-r^2}\\right]_0^1 = \\pi(1-e^{-1}).$$",
+      "figures": [],
+      "topics": [
+        "二重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs07_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数07-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算三重积分 $\\displaystyle\\iiint_\\Omega (x^2+y^2)\\,\\mathrm{d}v$，其中 $\\Omega$ 为单位球体 $x^2+y^2+z^2\\le 1$，结果为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数07｜球面坐标计算三重积分（数一专属高频）\n**【关键公式】** 球面坐标下 $x^2+y^2=r^2\\sin^2\\varphi$，$\\mathrm{d}v=r^2\\sin\\varphi\\,\\mathrm{d}r\\mathrm{d}\\varphi\\mathrm{d}\\theta$；也可利用轮换对称性 $\\iiint(x^2+y^2)=\\frac{2}{3}\\iiint(x^2+y^2+z^2)$。\n**【解题提示】** 轮换对称法更快：$\\frac{2}{3}\\cdot 4\\pi\\int_0^1 r^4\\,\\mathrm{d}r$。",
+      "answer": "8π/15",
+      "explanation": "**【标准答案】** $\\dfrac{8\\pi}{15}$\n\n**【分步解析】**\n- **方法一（轮换对称 + 球面坐标）**：由球体关于 $x,y,z$ 的完全轮换对称性，\n$$\\iiint_\\Omega (x^2+y^2)\\,\\mathrm{d}v = \\frac{2}{3}\\iiint_\\Omega (x^2+y^2+z^2)\\,\\mathrm{d}v = \\frac{2}{3}\\int_0^{2\\pi}\\mathrm{d}\\theta\\int_0^\\pi\\sin\\varphi\\,\\mathrm{d}\\varphi\\int_0^1 r^4\\,\\mathrm{d}r = \\frac{2}{3}\\cdot 2\\pi\\cdot 2\\cdot\\frac{1}{5} = \\frac{8\\pi}{15}.$$\n- **方法二（直接球面坐标）**：$x^2+y^2=r^2\\sin^2\\varphi$，积分 $=2\\pi\\int_0^\\pi\\sin^3\\varphi\\,\\mathrm{d}\\varphi\\int_0^1 r^4\\,\\mathrm{d}r = 2\\pi\\cdot\\dfrac{4}{3}\\cdot\\dfrac{1}{5}=\\dfrac{8\\pi}{15}$。",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "单位球体 Ω 与球面坐标三重积分（3D）",
+        "caption": "单位球 x²+y²+z²≤1 的积分可借轮换对称性或球面坐标求解；拖动纬度角滑块观察截面圆。",
+        "domain": [
+          -1.5,
+          1.5
+        ],
+        "camera": {
+          "yaw": 40,
+          "pitch": 22
+        },
+        "slider": {
+          "label": "水平截面高度 z",
+          "min": -0.9,
+          "max": 0.9,
+          "step": 0.15,
+          "initial": 0.45
+        },
+        "objects": [
+          {
+            "kind": "revolution",
+            "axis": "z",
+            "rExpr": "sqrt(max(0, 1 - z^2))",
+            "zRange": [
+              -1,
+              1
+            ],
+            "color": "blue",
+            "alpha": 0.22,
+            "label": "单位球体 Ω"
+          },
+          {
+            "kind": "curve",
+            "xExpr": "sqrt(max(0, 1 - s^2))*cos(t)",
+            "yExpr": "sqrt(max(0, 1 - s^2))*sin(t)",
+            "zExpr": "s",
+            "tRange": [
+              0,
+              6.2832
+            ],
+            "color": "orange",
+            "width": 3.0,
+            "label": "截面圆 z=s"
+          }
+        ]
+      },
+      "topics": [
+        "三重积分",
+        "二重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs07_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数07-4",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "锥面 $z = \\sqrt{x^2+y^2}$ 被圆柱面 $x^2+y^2 = 2x$ 所截下部分的曲面面积 $S = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数07｜二重积分求空间曲面面积\n**【关键公式】** $S=\\iint_D \\sqrt{1+z_x^2+z_y^2}\\,\\mathrm{d}\\sigma$。\n**【解题提示】** 圆锥面 $z=\\sqrt{x^2+y^2}$ 的面积微元因子 $\\sqrt{1+z_x^2+z_y^2}=\\sqrt{2}$ 是常数！直接乘以投影圆面积即可。",
+      "answer": "√2 π",
+      "explanation": "**【标准答案】** $\\sqrt{2}\\pi$\n\n**【分步解析】**\n1. 计算锥面偏导数：$z_x=\\dfrac{x}{\\sqrt{x^2+y^2}}$，$z_y=\\dfrac{y}{\\sqrt{x^2+y^2}}$。\n2. 面积元素因子：$\\sqrt{1+z_x^2+z_y^2} = \\sqrt{1+\\dfrac{x^2+y^2}{x^2+y^2}} = \\sqrt{2}$。\n3. 投影区域 $D: x^2+y^2\\le 2x$ 即 $(x-1)^2+y^2\\le 1$，是半径为 $1$ 的圆盘，面积为 $\\pi$。\n4. 故所求曲面面积 $S = \\iint_D \\sqrt{2}\\,\\mathrm{d}\\sigma = \\sqrt{2}\\pi$。",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "锥面 z=√(x²+y²) 与偏心柱面 x²+y²=2x 截线（3D）",
+        "caption": "蓝色圆锥面与偏心圆柱面相交，在 xOy 面投影为半径 1 的圆盘 (x-1)²+y²≤1。",
+        "domain": [
+          -2.2,
+          2.4
+        ],
+        "camera": {
+          "yaw": 48,
+          "pitch": 24
+        },
+        "objects": [
+          {
+            "kind": "revolution",
+            "axis": "z",
+            "rExpr": "z",
+            "zRange": [
+              0,
+              2.0
+            ],
+            "color": "blue",
+            "alpha": 0.2,
+            "label": "锥面 z=√(x²+y²)"
+          },
+          {
+            "kind": "curve",
+            "xExpr": "1 + cos(t)",
+            "yExpr": "sin(t)",
+            "zExpr": "0",
+            "tRange": [
+              0,
+              6.2832
+            ],
+            "color": "teal",
+            "width": 2.6,
+            "label": "投影圆 (x-1)²+y²=1"
+          },
+          {
+            "kind": "curve",
+            "xExpr": "1 + cos(t)",
+            "yExpr": "sin(t)",
+            "zExpr": "sqrt((1 + cos(t))^2 + sin(t)^2)",
+            "tRange": [
+              0,
+              6.2832
+            ],
+            "color": "orange",
+            "width": 3.2,
+            "label": "空间截线"
+          }
+        ]
+      },
+      "topics": [
+        "二重积分",
+        "空间解析几何"
+      ]
+    },
+    {
+      "id": "m1_28_gs07_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数07-5",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设均匀上半球体 $\\Omega: x^2+y^2+z^2\\le R^2,\\;z\\ge 0$（常密度 $\\rho=1$），求其质心坐标 $(\\bar x, \\bar y, \\bar z)$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数07｜三重积分的物理应用（质心计算）\n**【关键公式】** $\\bar z = \\frac{1}{V}\\iiint_\\Omega z\\,\\mathrm{d}v$；球面坐标 $z=r\\cos\\varphi$，$\\varphi\\in[0,\\frac{\\pi}{2}]$。\n**【解题提示】** 由对称性立即知 $\\bar x=\\bar y=0$，只需算 $\\iiint_\\Omega z\\,\\mathrm{d}v$ 除以半球体积 $\\frac{2}{3}\\pi R^3$。",
+      "answer": "(0, 0, 3R/8)",
+      "explanation": "**【标准答案】** $\\left(0,\\;0,\\;\\dfrac{3R}{8}\\right)$\n\n**【分步解析】**\n1. 由区域关于 $xOz$ 和 $yOz$ 面对称及密度均匀，得 $\\bar x = \\bar y = 0$。\n2. 上半球体积 $V = \\dfrac{2}{3}\\pi R^3$。\n3. 用球面坐标计算静矩 $\\iiint_\\Omega z\\,\\mathrm{d}v$：\n$$\\iiint_\\Omega z\\,\\mathrm{d}v = \\int_0^{2\\pi}\\mathrm{d}\\theta\\int_0^{\\frac{\\pi}{2}}\\cos\\varphi\\sin\\varphi\\,\\mathrm{d}\\varphi\\int_0^R r^3\\,\\mathrm{d}r = 2\\pi\\cdot\\frac{1}{2}\\cdot\\frac{R^4}{4} = \\frac{\\pi R^4}{4}.$$\n4. 故质心纵坐标 $\\bar z = \\dfrac{\\pi R^4/4}{2\\pi R^3/3} = \\dfrac{3R}{8}$。",
+      "figures": [],
+      "topics": [
+        "三重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs08_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数08-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算第一型曲线积分 $\\displaystyle\\int_L (x^2+y^2)\\,\\mathrm{d}s$，其中 $L$ 为圆周 $x^2+y^2=a^2\\;(a>0)$，结果为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数08｜第一型曲线积分（对弧长）与代入曲线方程化简\n**【关键公式】** 第一型曲线积分可将曲线方程直接代入被积函数！圆周上 $x^2+y^2\\equiv a^2$。\n**【解题提示】** 代入后被积函数变为常数 $a^2$，直接乘以圆周长 $2\\pi a$ 即可。",
+      "answer": "2πa^3",
+      "explanation": "**【标准答案】** $2\\pi a^3$\n\n**【分步解析】**\n在圆周 $L: x^2+y^2=a^2$ 上，被积函数恒等于 $a^2$，因此\n$$\\int_L (x^2+y^2)\\,\\mathrm{d}s = a^2\\int_L \\mathrm{d}s = a^2 \\cdot 2\\pi a = 2\\pi a^3.$$\n（也可用参数方程 $x=a\\cos t,\\;y=a\\sin t,\\;\\mathrm{d}s=a\\,\\mathrm{d}t$ 积分 $\\int_0^{2\\pi}a^3\\,\\mathrm{d}t=2\\pi a^3$。）",
+      "figures": [],
+      "topics": [
+        "曲线积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs08_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数08-2",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "计算第二型曲线积分 $$I = \\int_L (2xy^3 - y^2\\cos x)\\,\\mathrm{d}x + (1 - 2y\\sin x + 3x^2 y^2)\\,\\mathrm{d}y,$$ 其中 $L$ 为从点 $(0, 0)$ 到点 $\\left(\\dfrac{\\pi}{2}, 1\\right)$ 的任意一条光滑曲线。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数08｜平面曲线积分与路径无关的判定与折线法计算\n**【关键公式】** 单连通区域上路径无关 $\\iff \\frac{\\partial P}{\\partial y} = \\frac{\\partial Q}{\\partial x}$。\n**【解题提示】** 先验 $P_y=Q_x$，再选折线 $(0,0)\\to(\\frac{\\pi}{2},0)\\to(\\frac{\\pi}{2},1)$（或求原函数 $u(x,y)$）。",
+      "answer": "π² / 4",
+      "explanation": "**【标准答案】** $\\dfrac{\\pi^2}{4}$\n\n**【分步解析】**\n1. 设 $P=2xy^3-y^2\\cos x$，$Q=1-2y\\sin x+3x^2y^2$，计算偏导：\n$$\\frac{\\partial P}{\\partial y} = 6xy^2 - 2y\\cos x = \\frac{\\partial Q}{\\partial x}.$$\n全平面单连通，故该曲线积分与路径无关。\n2. 取折线 $(0,0)\\to(\\frac{\\pi}{2},0)\\to(\\frac{\\pi}{2},1)$：\n   - 第一段 $y=0,\\;\\mathrm{d}y=0$：$P(x,0)=0$，积分 $I_1=0$；\n   - 第二段 $x=\\frac{\\pi}{2},\\;\\mathrm{d}x=0$：$y$ 从 $0$ 变到 $1$，\n$$I_2 = \\int_0^1\\left(1 - 2y + \\frac{3\\pi^2}{4}y^2\\right)\\mathrm{d}y = \\left[y - y^2 + \\frac{\\pi^2}{4}y^3\\right]_0^1 = \\frac{\\pi^2}{4}.$$\n故 $I = I_1+I_2 = \\dfrac{\\pi^2}{4}$。",
+      "figures": [],
+      "topics": [
+        "曲线积分",
+        "格林公式"
+      ]
+    },
+    {
+      "id": "m1_28_gs08_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数08-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $L$ 为圆周 $(x-1)^2 + y^2 = 1$（取逆时针方向），则第二型曲线积分 $\\displaystyle\\oint_L x\\,\\mathrm{d}y = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数08｜格林公式与平面区域面积\n**【关键公式】** $\\oint_L P\\,\\mathrm{d}x+Q\\,\\mathrm{d}y = \\iint_D (Q_x-P_y)\\,\\mathrm{d}\\sigma$。\n**【解题提示】** 这里 $P=0,\\;Q=x$，故 $Q_x-P_y=1$，积分直接等于圆盘面积！",
+      "answer": "π",
+      "explanation": "**【标准答案】** $\\pi$\n\n**【分步解析】**\n$L$ 为逆时针（正向）封闭曲线，围成半径为 $1$ 的圆盘 $D$。由格林公式（$P=0,\\;Q=x$）：\n$$\\oint_L x\\,\\mathrm{d}y = \\iint_D (1 - 0)\\,\\mathrm{d}\\sigma = S_D = \\pi \\cdot 1^2 = \\pi.$$",
+      "figures": [],
+      "topics": [
+        "曲线积分",
+        "格林公式",
+        "二重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs08_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数08-4",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算第一型曲面积分 $\\displaystyle\\iint_\\Sigma z\\,\\mathrm{d}S$，其中 $\\Sigma$ 为锥面 $z=\\sqrt{x^2+y^2}$ 被平面 $z=1$ 截下的部分（$0\\le z\\le 1$），结果为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数08｜第一型曲面积分（对面积）\n**【关键公式】** $\\mathrm{d}S=\\sqrt{1+z_x^2+z_y^2}\\,\\mathrm{d}x\\mathrm{d}y = \\sqrt{2}\\,\\mathrm{d}x\\mathrm{d}y$，投影域为 $x^2+y^2\\le 1$。\n**【解题提示】** 化为 $xOy$ 面上的二重积分后转极坐标，被积函数 $z=r$ 再乘极坐标因子 $r$ 得 $r^2$。",
+      "answer": "2√2 π / 3",
+      "explanation": "**【标准答案】** $\\dfrac{2\\sqrt{2}\\pi}{3}$\n\n**【分步解析】**\n1. 锥面 $z=\\sqrt{x^2+y^2}$ 的面积元素 $\\mathrm{d}S=\\sqrt{1+z_x^2+z_y^2}\\,\\mathrm{d}\\sigma = \\sqrt{2}\\,\\mathrm{d}\\sigma$，在 $xOy$ 面的投影为 $D: x^2+y^2\\le 1$。\n2. 化为二重积分并采用极坐标：\n$$\\iint_\\Sigma z\\,\\mathrm{d}S = \\sqrt{2}\\iint_D \\sqrt{x^2+y^2}\\,\\mathrm{d}\\sigma = \\sqrt{2}\\int_0^{2\\pi}\\mathrm{d}\\theta\\int_0^1 r\\cdot r\\,\\mathrm{d}r = \\sqrt{2}\\cdot 2\\pi\\cdot\\frac{1}{3} = \\frac{2\\sqrt{2}\\pi}{3}.$$",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "圆锥面 Σ: z=√(x²+y²) (0≤z≤1) 第一型曲面积分（3D）",
+        "caption": "锥面投影至 xOy 面为单位圆盘，斜面积元素 dS=√2 dxdy；滑动观察不同高度截面圆。",
+        "domain": [
+          -1.4,
+          1.4
+        ],
+        "camera": {
+          "yaw": 40,
+          "pitch": 22
+        },
+        "slider": {
+          "label": "截面高度 z",
+          "min": 0.1,
+          "max": 1.0,
+          "step": 0.1,
+          "initial": 0.6
+        },
+        "objects": [
+          {
+            "kind": "revolution",
+            "axis": "z",
+            "rExpr": "z",
+            "zRange": [
+              0,
+              1
+            ],
+            "color": "blue",
+            "alpha": 0.24,
+            "label": "锥面 Σ"
+          },
+          {
+            "kind": "curve",
+            "xExpr": "s*cos(t)",
+            "yExpr": "s*sin(t)",
+            "zExpr": "s",
+            "tRange": [
+              0,
+              6.2832
+            ],
+            "color": "orange",
+            "width": 3.0,
+            "label": "截面圆 z=s"
+          }
+        ]
+      },
+      "topics": [
+        "曲面积分",
+        "二重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs08_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数08-5",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算第二型曲面积分 $\\displaystyle\\iint_\\Sigma x\\,\\mathrm{d}y\\mathrm{d}z + y\\,\\mathrm{d}z\\mathrm{d}x + z\\,\\mathrm{d}x\\mathrm{d}y$，其中 $\\Sigma$ 为平面 $x+y+z=1$ 在第一卦限部分的上侧，结果为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数08｜第二型曲面积分、补面法与高斯公式\n**【关键公式】** $\\operatorname{div}(x,y,z)=1+1+1=3$；补三个坐标面围成体积为 $\\frac{1}{6}$ 的四面体。\n**【解题提示】** 在三个坐标面 $x=0,\\;y=0,\\;z=0$ 上对应被积项全为 $0$，因此补面上的积分为 $0$！直接得 $3V$。",
+      "answer": "1/2",
+      "explanation": "**【标准答案】** $\\dfrac{1}{2}$\n\n**【分步解析】**\n1. 补上三个坐标面上的三角形 $\\Sigma_x(x=0)$、$\\Sigma_y(y=0)$、$\\Sigma_z(z=0)$（均取外侧），与 $\\Sigma$（上侧即外侧）共同围成四面体 $\\Omega$。\n2. 由高斯公式，散度 $P_x+Q_y+R_z = 1+1+1 = 3$，四面体体积 $V = \\dfrac{1}{6}\\times 1\\times 1\\times 1 = \\dfrac{1}{6}$，故封闭积分：\n$$\\oiint_{\\Sigma+\\Sigma_x+\\Sigma_y+\\Sigma_z} = \\iiint_\\Omega 3\\,\\mathrm{d}v = 3\\cdot\\frac{1}{6} = \\frac{1}{2}.$$\n3. 在 $\\Sigma_x$ 上 $x=0,\\;\\mathrm{d}x=0$，积分项全为 $0$；同理 $\\Sigma_y,\\Sigma_z$ 上积分均为 $0$。因此原积分 $= \\dfrac{1}{2}$。",
+      "figures": [],
+      "visualSpec": {
+        "type": "3d",
+        "title": "第一卦限平面 Σ: x+y+z=1 补面与高斯公式（3D）",
+        "caption": "平面 Σ 取上侧（红色外法向）并补三坐标面围成体积 V=1/6 的四面体，三坐标面积分均为 0。",
+        "domain": [
+          -0.2,
+          1.5
+        ],
+        "camera": {
+          "yaw": 40,
+          "pitch": 24
+        },
+        "objects": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "color": "blue",
+            "alpha": 0.34,
+            "label": "曲面 Σ (上侧)"
+          },
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                0,
+                1,
+                0
+              ]
+            ],
+            "color": "teal",
+            "alpha": 0.16,
+            "label": "补底面 z=0"
+          },
+          {
+            "kind": "vector",
+            "from": [
+              0.33,
+              0.33,
+              0.33
+            ],
+            "to": [
+              0.95,
+              0.95,
+              0.95
+            ],
+            "color": "red",
+            "label": "外法向 (1,1,1)"
+          }
+        ]
+      },
+      "topics": [
+        "曲面积分",
+        "三重积分"
+      ]
+    },
+    {
+      "id": "m1_28_gs09_1",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数09-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "正项级数 $\\displaystyle\\sum_{n=1}^{\\infty} \\frac{n!}{n^n}$ 的敛散性为（ ）。",
+      "options": {
+        "A": "收敛（比值极限 $\\rho = e^{-1} < 1$）",
+        "B": "发散（比值极限 $\\rho = e > 1$）",
+        "C": "比值极限 $\\rho = 1$，需改用积分判别法",
+        "D": "条件收敛"
+      },
+      "hint": "**【考点与分值定位】** 高数09｜正项级数比值审敛法（达朗贝尔判别法）\n**【关键公式】** $\\rho=\\lim_{n\\to\\infty}\\frac{u_{n+1}}{u_n}$，$\\rho<1$ 收敛，$\\rho>1$ 发散。\n**【解题提示】** 含阶乘与 $n^n$ 首选比值法，化简后恰出现 $\\left(\\frac{n}{n+1}\\right)^n \\to e^{-1}$。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n使用比值审敛法：\n$$\\rho = \\lim_{n\\to\\infty}\\frac{u_{n+1}}{u_n} = \\lim_{n\\to\\infty}\\frac{(n+1)!}{(n+1)^{n+1}}\\cdot\\frac{n^n}{n!} = \\lim_{n\\to\\infty}\\left(\\frac{n}{n+1}\\right)^n = \\lim_{n\\to\\infty}\\frac{1}{(1+1/n)^n} = \\frac{1}{e} < 1.$$\n故该正项级数收敛。",
+      "figures": [],
+      "topics": [
+        "级数收敛性",
+        "极限"
+      ]
+    },
+    {
+      "id": "m1_28_gs09_2",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数09-2",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "交错级数 $\\displaystyle\\sum_{n=1}^{\\infty} (-1)^{n-1}\\frac{\\ln n}{n}$ 的收敛性为（ ）。",
+      "options": {
+        "A": "绝对收敛",
+        "B": "条件收敛",
+        "C": "发散",
+        "D": "无法用莱布尼茨判别法判断"
+      },
+      "hint": "**【考点与分值定位】** 高数09｜交错级数莱布尼茨判别法、绝对收敛与条件收敛\n**【关键公式】** 先判加绝对值后的正项级数（比较判别法），再判原交错级数是否满足 $u_n\\downarrow 0$。\n**【解题提示】** 当 $n\\ge 3$ 时 $\\frac{\\ln n}{n}>\\frac{1}{n}$；且 $f(x)=\\frac{\\ln x}{x}$ 在 $x>e$ 时单调递减趋于 $0$。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. **判绝对收敛**：当 $n\\ge 3$ 时，$\\ln n > 1$，故 $\\dfrac{\\ln n}{n} > \\dfrac{1}{n}$。因调和级数 $\\sum\\dfrac{1}{n}$ 发散，由比较判别法知 $\\sum\\dfrac{\\ln n}{n}$ 发散，非绝对收敛。\n2. **判原级数收敛**：令 $f(x)=\\dfrac{\\ln x}{x}$，则 $f'(x)=\\dfrac{1-\\ln x}{x^2}<0\\;(x>e)$，故 $u_n=\\dfrac{\\ln n}{n}$ 从 $n\\ge 3$ 起单调递减，且 $\\lim_{n\\to\\infty}\\dfrac{\\ln n}{n}=0$。由莱布尼茨判别法原级数收敛。\n综上，该级数**条件收敛**。",
+      "figures": [],
+      "topics": [
+        "级数收敛性"
+      ]
+    },
+    {
+      "id": "m1_28_gs09_3",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数09-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "常数项级数 $\\displaystyle\\sum_{n=1}^{\\infty} \\frac{(-1)^{n-1}}{n \\cdot 2^n}$ 的和为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数09｜利用已知麦克劳林展开求常数项级数和\n**【关键公式】** $\\ln(1+t) = \\sum_{n=1}^\\infty \\frac{(-1)^{n-1}}{n}t^n\\;(-1<t\\le 1)$。\n**【解题提示】** 直接取 $t=\\frac{1}{2}$（在收敛域内）代入即可。",
+      "answer": "ln(3/2)",
+      "explanation": "**【标准答案】** $\\ln\\dfrac{3}{2}$\n\n**【分步解析】**\n由常用幂级数展开式：\n$$\\ln(1+t) = \\sum_{n=1}^{\\infty}\\frac{(-1)^{n-1}}{n}t^n, \\qquad t\\in(-1, 1].$$\n取 $t=\\dfrac{1}{2}\\in(-1,1]$ 代入即得：\n$$\\sum_{n=1}^{\\infty}\\frac{(-1)^{n-1}}{n\\cdot 2^n} = \\ln\\left(1+\\frac{1}{2}\\right) = \\ln\\frac{3}{2}.$$",
+      "figures": [],
+      "topics": [
+        "幂级数",
+        "泰勒展开"
+      ]
+    },
+    {
+      "id": "m1_28_gs09_4",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数09-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "求幂级数 $\\displaystyle\\sum_{n=1}^{\\infty} \\frac{n^2}{n!} x^n$ 的收敛域与和函数 $S(x)$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数09｜幂级数收敛域与拆项求和函数\n**【关键公式】** $n^2 = n(n-1) + n$；$e^x = \\sum_{n=0}^\\infty \\frac{x^n}{n!}$。\n**【解题提示】** 把 $n^2$ 拆成 $n(n-1)+n$，恰好和分母 $n!$ 约分，立即化为两个 $e^x$ 展开式！",
+      "answer": "收敛域 (-∞, +∞)，和函数 S(x) = x(x+1)e^x",
+      "explanation": "**【标准答案】** 收敛域为 $(-\\infty, +\\infty)$，和函数 $S(x) = x(x+1)e^x$。\n\n**【分步解析】**\n1. **收敛域**：$\\rho = \\lim_{n\\to\\infty}\\dfrac{(n+1)^2/(n+1)!}{n^2/n!} = \\lim_{n\\to\\infty}\\dfrac{n+1}{n^2}=0$，故收敛半径 $R=+\\infty$，收敛域为 $(-\\infty,+\\infty)$。\n2. **和函数**：将分子恒等变形为 $n^2 = n(n-1) + n$：\n$$S(x) = \\sum_{n=1}^{\\infty}\\frac{n(n-1)+n}{n!}x^n = \\sum_{n=2}^{\\infty}\\frac{x^n}{(n-2)!} + \\sum_{n=1}^{\\infty}\\frac{x^n}{(n-1)!}$$\n$$= x^2\\sum_{k=0}^{\\infty}\\frac{x^k}{k!} + x\\sum_{m=0}^{\\infty}\\frac{x^m}{m!} = x^2 e^x + x e^x = x(x+1)e^x.$$",
+      "figures": [],
+      "topics": [
+        "幂级数"
+      ]
+    },
+    {
+      "id": "m1_28_gs09_5",
+      "set": "28高数精练·01–09册",
+      "qnum": "高数09-5",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $f(x)$ 是以 $2\\pi$ 为周期的函数，且在 $(-\\pi, \\pi)$ 内 $f(x)=x$，则 $f(x)$ 的傅里叶级数在 $x=\\pi$ 处收敛于 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 高数09｜傅里叶级数与狄利克雷收敛定理（数一专属）\n**【关键公式】** 间断点处傅里叶级数收敛于左右极限的算术平均值 $\\frac{f(x_0^-)+f(x_0^+)}{2}$。\n**【解题提示】** 由周期性，$f(\\pi^+)=f(-\\pi^+)=-\\pi$，而 $f(\\pi^-)=\\pi$。",
+      "answer": "0",
+      "explanation": "**【标准答案】** $0$\n\n**【分步解析】**\n1. 在 $x=\\pi$ 处，左极限 $f(\\pi^-)=\\lim_{x\\to\\pi^-}x=\\pi$；\n2. 由 $2\\pi$ 周期性，右极限 $f(\\pi^+)=f(-\\pi^+)=\\lim_{x\\to -\\pi^+}x=-\\pi$。\n3. 由狄利克雷收敛定理，傅里叶级数在 $x=\\pi$ 处收敛于\n$$S(\\pi) = \\frac{f(\\pi^-)+f(\\pi^+)}{2} = \\frac{\\pi + (-\\pi)}{2} = 0.$$",
+      "figures": [],
+      "topics": [
+        "傅里叶级数",
+        "级数收敛性"
+      ]
+    },
+    {
+      "id": "m1_28_xd01_1",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代01-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算三阶行列式：$$\\begin{vmatrix}1 & 2 & 3 \\\\ 0 & 1 & 2 \\\\ 2 & 4 & 1\\end{vmatrix} = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代01｜行列式按行/列展开与初等行变换\n**【关键公式】** 按第一列展开或做 $R_3 - 2R_1$ 直接化为上三角行列式。\n**【解题提示】** 观察第 3 行前两个元素恰好是第 1 行的 2 倍，$R_3-2R_1$ 立刻出两个 $0$！",
+      "answer": "-5",
+      "explanation": "**【标准答案】** $-5$\n\n**【分步解析】**\n做初等行变换 $R_3 - 2R_1$（不改变行列式的值）：\n$$\\begin{vmatrix}1 & 2 & 3 \\\\ 0 & 1 & 2 \\\\ 2 & 4 & 1\\end{vmatrix} = \\begin{vmatrix}1 & 2 & 3 \\\\ 0 & 1 & 2 \\\\ 0 & 0 & -5\\end{vmatrix} = 1\\times 1\\times(-5) = -5.$$",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd01_2",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代01-2",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $A$ 为 3 阶方阵，且 $|A| = 2$，则 $|2A|$、$|A^{-1}|$、$|A^*|$、$|A^* A|$ 的值依次为（ ）。",
+      "options": {
+        "A": "$4,\\; \\frac{1}{2},\\; 4,\\; 8$",
+        "B": "$16,\\; \\frac{1}{2},\\; 4,\\; 8$",
+        "C": "$16,\\; \\frac{1}{2},\\; 8,\\; 16$",
+        "D": "$16,\\; -2,\\; 4,\\; 8$"
+      },
+      "hint": "**【考点与分值定位】** 线代01｜数乘、逆矩阵与伴随矩阵的行列式公式\n**【关键公式】** $|kA|=k^n|A|$，$|A^{-1}|=|A|^{-1}$，$|A^*|=|A|^{n-1}$，$A^*A=|A|E$。\n**【解题提示】** 本题阶数 $n=3$，切忌把 $|2A|$ 写成 $2|A|$！",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n因 $n=3,\\;|A|=2$：\n1. $|2A| = 2^3|A| = 8\\times 2 = 16$；\n2. $|A^{-1}| = \\dfrac{1}{|A|} = \\dfrac{1}{2}$；\n3. $|A^*| = |A|^{3-1} = 2^2 = 4$；\n4. $|A^* A| = |A^*||A| = 4\\times 2 = 8$（也可由 $A^*A=|A|E=2E$ 得 $|2E|=2^3=8$）。",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd01_3",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代01-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "计算范德蒙德行列式：$$\\begin{vmatrix}1 & 1 & 1 \\\\ 1 & 2 & 3 \\\\ 1 & 4 & 9\\end{vmatrix} = \\underline{\\hspace{3em}}$$",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代01｜范德蒙德行列式公式\n**【关键公式】** $V(x_1,x_2,\\dots,x_n)=\\prod_{1\\le i<j\\le n}(x_j-x_i)$。\n**【解题提示】** 读出第二行 $x_1=1,\\;x_2=2,\\;x_3=3$，两两后减前连乘即可。",
+      "answer": "2",
+      "explanation": "**【标准答案】** $2$\n\n**【分步解析】**\n这是 $x_1=1,\\;x_2=2,\\;x_3=3$ 的 3 阶范德蒙德行列式：\n$$D = (2-1)(3-1)(3-2) = 1\\times 2\\times 1 = 2.$$",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd01_4",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代01-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设 $A$ 为 $n$ 阶矩阵且满足 $A^2 = A$（幂等矩阵）。证明：若 $A \\ne E$，则必有 $|A| = 0$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代01｜行列式乘法公式与反证法\n**【关键公式】** $|AB|=|A||B|$；$|A|\\ne 0\\iff A$ 可逆。\n**【解题提示】** 对 $A^2=A$ 两边取行列式得 $|A|=0$ 或 $1$，再用反证法排除 $|A|=1$。",
+      "answer": "由 |A|²=|A| 得 |A|=0 或 1；若 |A|=1 则 A 可逆，左乘 A⁻¹ 得 A=E 矛盾，故 |A|=0",
+      "explanation": "**【标准证明】**\n1. 对 $A^2 = A$ 两边取行列式，由乘法公式得 $|A|^2 = |A|$，即 $|A|(|A|-1)=0$，故 $|A|=0$ 或 $|A|=1$。\n2. 假设 $|A|=1$，则 $|A|\\ne 0$，于是 $A$ 可逆。在等式 $A^2=A$ 两边同时左乘 $A^{-1}$，得 $A = E$，这与已知条件 $A\\ne E$ 矛盾。\n3. 因此必有 $|A|=0$。",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd01_5",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代01-5",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "用克拉默法则求解线性方程组 $\\begin{cases}x+y+z=1,\\\\ x+2y+3z=2,\\\\ x+3y+6z=3\\end{cases}$，则解 $(x, y, z) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代01｜克拉默法则解非齐次线性方程组\n**【关键公式】** 当系数行列式 $D\\ne 0$ 时，$x_i = D_i / D$。\n**【解题提示】** 注意右端常数列 $(1,2,3)^T$ 恰好等于系数矩阵的第 2 列！",
+      "answer": "(0, 1, 0)",
+      "explanation": "**【标准答案】** $(0, 1, 0)$\n\n**【分步解析】**\n1. 系数行列式 $D=\\begin{vmatrix}1&1&1\\\\1&2&3\\\\1&3&6\\end{vmatrix}=\\begin{vmatrix}1&1&1\\\\0&1&2\\\\0&2&5\\end{vmatrix}=1\\ne 0$，方程组有唯一解。\n2. 观察常数列 $(1,2,3)^T$ 与系数矩阵第 2 列完全相同：\n   - $D_1$ 第 1、2 列相同 $\\implies D_1=0$；\n   - $D_2 = D = 1$；\n   - $D_3$ 第 2、3 列相同 $\\implies D_3=0$。\n3. 由克拉默法则得 $x=0,\\;y=1,\\;z=0$。",
+      "figures": [],
+      "topics": [
+        "行列式",
+        "线性方程组"
+      ]
+    },
+    {
+      "id": "m1_28_xd02_1",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代02-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $A, B$ 均为 3 阶矩阵，且 $|A|=2,\\;|B|=-3$，则 $|A^{-1}B^{\\mathrm T}|$ 与 $|(2A)^*|$ 的值分别为（ ）。",
+      "options": {
+        "A": "$-\\dfrac{3}{2},\\; 32$",
+        "B": "$-6,\\; 256$",
+        "C": "$-\\dfrac{3}{2},\\; 256$",
+        "D": "$\\dfrac{3}{2},\\; 64$"
+      },
+      "hint": "**【考点与分值定位】** 线代02｜矩阵转置、逆矩阵与伴随矩阵行列式综合运算\n**【关键公式】** $|B^{\\mathrm T}|=|B|$；$|(kA)^*|=|kA|^{n-1}=(k^n|A|)^{n-1}$。\n**【解题提示】** 先把 $2A$ 看作整体算出 $|2A|=2^3\\cdot 2=16$，再求伴随矩阵行列式 $16^{3-1}=256$。",
+      "answer": "C",
+      "explanation": "**【标准答案】** (C)\n\n**【分步解析】**\n1. $|A^{-1}B^{\\mathrm T}| = |A|^{-1}|B^{\\mathrm T}| = \\dfrac{1}{2}\\times(-3) = -\\dfrac{3}{2}$。\n2. 因 $A$ 为 3 阶矩阵，$|2A|=2^3|A|=16$，故 $|(2A)^*|=|2A|^{3-1}=16^2=256$。",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd02_2",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代02-2",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "已知 2 阶矩阵 $A = \\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}$，求其伴随矩阵 $A^*$ 与逆矩阵 $A^{-1}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代02｜二阶矩阵的伴随矩阵与逆矩阵口诀\n**【关键公式】** 对二阶矩阵 $\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}$，主对角线互换、副对角线变号得 $A^*=\\begin{pmatrix}d&-b\\\\-c&a\\end{pmatrix}$，再除以 $|A|=ad-bc$ 得 $A^{-1}$。\n**【解题提示】** 先算 $|A|=1\\times 4-2\\times 3=-2\\ne 0$，最后乘回去检验 $AA^{-1}=E$。",
+      "answer": "A*=[[4,-2],[-3,1]], A⁻¹=[[-2,1],[3/2,-1/2]]",
+      "explanation": "**【标准答案】** $A^*=\\begin{pmatrix}4 & -2 \\\\ -3 & 1\\end{pmatrix}$，$A^{-1}=\\begin{pmatrix}-2 & 1 \\\\ \\frac{3}{2} & -\\frac{1}{2}\\end{pmatrix}$\n\n**【分步解析】**\n1. 计算行列式：$|A|=1\\times 4-2\\times 3=-2\\ne 0$，故 $A$ 可逆。\n2. 由二阶伴随矩阵口诀（主换副变号）：$A^*=\\begin{pmatrix}4 & -2 \\\\ -3 & 1\\end{pmatrix}$。\n3. 由 $A^{-1}=\\dfrac{1}{|A|}A^*$ 得\n$$A^{-1} = -\\frac{1}{2}\\begin{pmatrix}4 & -2 \\\\ -3 & 1\\end{pmatrix} = \\begin{pmatrix}-2 & 1 \\\\ \\frac{3}{2} & -\\frac{1}{2}\\end{pmatrix}.$$",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd02_3",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代02-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $A$ 为 4 阶矩阵，且秩 $r(A) = 3$，则其伴随矩阵 $A^*$ 的秩 $r(A^*)$ 为（ ）。",
+      "options": {
+        "A": "$0$",
+        "B": "$1$",
+        "C": "$3$",
+        "D": "$4$"
+      },
+      "hint": "**【考点与分值定位】** 线代02｜伴随矩阵的秩三段式结论（线代必背）\n**【关键公式】** 对 $n$ 阶矩阵 $A$：$r(A)=n\\Rightarrow r(A^*)=n$；$r(A)=n-1\\Rightarrow r(A^*)=1$；$r(A)\\le n-2\\Rightarrow r(A^*)=0$。\n**【解题提示】** 本题 $n=4$ 且 $r(A)=3=n-1$，直接对照中间档结论。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. 因 $r(A)=3=n-1$，故 $A$ 至少有一个 3 阶非零子式，从而 $A^*\\ne O$，即 $r(A^*)\\ge 1$。\n2. 又因为 $|A|=0$，由 $AA^*=|A|E=O$ 得 $r(A)+r(A^*)\\le 4$，即 $r(A^*)\\le 4-3=1$。\n3. 夹逼得 $r(A^*)=1$。",
+      "figures": [],
+      "topics": [
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd02_4",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代02-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设 $A$ 为 $m\\times n$ 矩阵，$B$ 为 $n\\times m$ 矩阵，且 $m > n$。证明：方阵 $AB$ 不可逆。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代02｜矩阵乘积的秩不等式\n**【关键公式】** $r(AB)\\le\\min\\{r(A), r(B)\\}$；$m$ 阶方阵可逆 $\\iff r=m$。\n**【解题提示】** $A$ 只有 $n$ 列，故 $r(A)\\le n<m$，乘积 $AB$ 的秩必然小于其阶数 $m$。",
+      "answer": "r(AB) ≤ r(A) ≤ n < m，故 m 阶方阵 AB 不满秩，从而 |AB|=0 不可逆",
+      "explanation": "**【标准证明】**\n1. 由矩阵乘积的秩不等式及矩阵秩不超过行列数最小值，有\n$$r(AB) \\le \\min\\{r(A),\\; r(B)\\} \\le n.$$\n2. 已知 $m > n$，故 $r(AB) \\le n < m$。\n3. 而 $AB$ 为 $m$ 阶方阵，因其不满秩（$r(AB)<m$），必有 $|AB|=0$，故 $AB$ 不可逆。",
+      "figures": [],
+      "topics": [
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd02_5",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代02-5",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "解矩阵方程 $AX = B$，其中 $A = \\begin{pmatrix}1 & 1 \\\\ 1 & 2\\end{pmatrix}$，$B = \\begin{pmatrix}1 & 0 \\\\ 0 & 1\\end{pmatrix}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代02｜初等行变换或逆矩阵解矩阵方程\n**【关键公式】** 若 $A$ 可逆，则 $AX=B\\implies X=A^{-1}B$；本题 $B=E$，所求即 $A^{-1}$。\n**【解题提示】** $|A|=2-1=1$，用二阶逆矩阵口诀或增广矩阵 $(A\\mid E)\\to(E\\mid A^{-1})$ 一步求解。",
+      "answer": "X = [[2, -1], [-1, 1]]",
+      "explanation": "**【标准答案】** $X = \\begin{pmatrix}2 & -1 \\\\ -1 & 1\\end{pmatrix}$\n\n**【分步解析】**\n1. 计算 $|A|=1\\times 2 - 1\\times 1 = 1 \\ne 0$，故 $A$ 可逆。\n2. 由二阶逆矩阵公式：$A^{-1} = \\dfrac{1}{1}\\begin{pmatrix}2 & -1 \\\\ -1 & 1\\end{pmatrix} = \\begin{pmatrix}2 & -1 \\\\ -1 & 1\\end{pmatrix}$。\n3. 因 $B=E$，故 $X = A^{-1}B = A^{-1} = \\begin{pmatrix}2 & -1 \\\\ -1 & 1\\end{pmatrix}$。",
+      "figures": [],
+      "topics": [
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd03_1",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代03-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设列向量组 $\\alpha_1=(1,2,1)^{\\mathrm T},\\;\\alpha_2=(2,3,1)^{\\mathrm T},\\;\\alpha_3=(1,1,0)^{\\mathrm T}$，则该向量组的线性相关性及一个极大线性无关组为（ ）。",
+      "options": {
+        "A": "线性无关，极大无关组为 $\\alpha_1,\\alpha_2,\\alpha_3$",
+        "B": "线性相关，极大无关组为 $\\alpha_1,\\alpha_2$，且 $\\alpha_3 = -\\alpha_1 + \\alpha_2$",
+        "C": "线性相关，极大无关组为 $\\alpha_1,\\alpha_2$，且 $\\alpha_3 = \\alpha_1 + \\alpha_2$",
+        "D": "线性相关，秩为 $1$"
+      },
+      "hint": "**【考点与分值定位】** 线代03｜向量组线性相关性判定与求极大无关组\n**【关键公式】** 将列向量拼成矩阵 $A=(\\alpha_1,\\alpha_2,\\alpha_3)$，只做**初等行变换**化阶梯形，主元所在列即极大无关组。\n**【解题提示】** 仔细观察 $\\alpha_2 - \\alpha_1$ 恰好等于 $\\alpha_3$！",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n将三列排成矩阵作初等行变换：\n$$(\\alpha_1,\\alpha_2,\\alpha_3)=\\begin{pmatrix}1&2&1\\\\2&3&1\\\\1&1&0\\end{pmatrix} \\to \\begin{pmatrix}1&2&1\\\\0&-1&-1\\\\0&-1&-1\\end{pmatrix} \\to \\begin{pmatrix}1&2&1\\\\0&1&1\\\\0&0&0\\end{pmatrix}.$$\n秩 $r=2<3$，故线性相关；主元位于第 1、2 列，极大无关组为 $\\alpha_1,\\alpha_2$，且 $\\alpha_3=-\\alpha_1+\\alpha_2$。\n**【易错提醒】** 求列向量组极大无关组时只能做初等行变换，严禁做列变换。",
+      "figures": [],
+      "topics": [
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd03_2",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代03-2",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "已知向量组 $\\alpha_1,\\alpha_2,\\alpha_3$ 线性无关，令 $\\beta_1=\\alpha_1+\\alpha_2$，$\\beta_2=\\alpha_2+\\alpha_3$，$\\beta_3=\\alpha_3+\\alpha_1$。证明：向量组 $\\beta_1,\\beta_2,\\beta_3$ 线性无关。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代03｜抽象向量组线性无关的证明（定义法 / 过渡矩阵法）\n**【关键公式】** 写出矩阵表示 $(\\beta_1,\\beta_2,\\beta_3)=(\\alpha_1,\\alpha_2,\\alpha_3)C$，若 $|C|\\ne 0$ 则与 $\\alpha$ 组同秩。\n**【解题提示】** 写出变换矩阵 $C$ 并计算其行列式 $|C|=2\\ne 0$ 即可干净得证。",
+      "answer": "变换矩阵 C 的行列式 |C|=2≠0，故 β₁,β₂,β₃ 线性无关",
+      "explanation": "**【标准证明】**\n**方法一（定义法）**：设 $k_1\\beta_1+k_2\\beta_2+k_3\\beta_3=\\boldsymbol 0$，代入整理得\n$$(k_1+k_3)\\alpha_1+(k_1+k_2)\\alpha_2+(k_2+k_3)\\alpha_3=\\boldsymbol 0.$$\n因 $\\alpha_1,\\alpha_2,\\alpha_3$ 线性无关，系数全为零：\n$$\\begin{cases}k_1+k_3=0,\\\\k_1+k_2=0,\\\\k_2+k_3=0.\\end{cases}$$\n其系数行列式 $\\begin{vmatrix}1&0&1\\\\1&1&0\\\\0&1&1\\end{vmatrix}=2\\ne 0$，故仅有零解 $k_1=k_2=k_3=0$，即 $\\beta_1,\\beta_2,\\beta_3$ 线性无关。\n\n**方法二（矩阵法）**：记 $(\\beta_1,\\beta_2,\\beta_3)=(\\alpha_1,\\alpha_2,\\alpha_3)C$，因 $|C|=2\\ne 0$，$C$ 可逆，故 $r(\\beta_1,\\beta_2,\\beta_3)=r(\\alpha_1,\\alpha_2,\\alpha_3)=3$，线性无关。",
+      "figures": [],
+      "topics": [
+        "行列式",
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd03_3",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代03-3",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "将线性无关向量组 $\\alpha_1=(1,1,0)^{\\mathrm T}$，$\\alpha_2=(1,0,1)^{\\mathrm T}$，$\\alpha_3=(0,1,1)^{\\mathrm T}$ 用施密特（Schmidt）正交化方法化为标准正交向量组。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代03｜施密特正交化与单位化\n**【关键公式】** $\\beta_1=\\alpha_1$，$\\beta_2=\\alpha_2-\\frac{(\\alpha_2,\\beta_1)}{(\\beta_1,\\beta_1)}\\beta_1$，$\\beta_3=\\alpha_3-\\frac{(\\alpha_3,\\beta_1)}{(\\beta_1,\\beta_1)}\\beta_1-\\frac{(\\alpha_3,\\beta_2)}{(\\beta_2,\\beta_2)}\\beta_2$。\n**【解题提示】** 正交化后可先把 $\\beta_i$ 同乘正整数去分母再单位化，算起来更省力且结果等价！",
+      "answer": "e₁=(1,1,0)^T/√2, e₂=(1,-1,2)^T/√6, e₃=(-1,1,1)^T/√3",
+      "explanation": "**【标准答案】** $e_1=\\dfrac{1}{\\sqrt{2}}(1,1,0)^{\\mathrm T}$，$e_2=\\dfrac{1}{\\sqrt{6}}(1,-1,2)^{\\mathrm T}$，$e_3=\\dfrac{1}{\\sqrt{3}}(-1,1,1)^{\\mathrm T}$\n\n**【分步解析】**\n1. $\\beta_1 = \\alpha_1 = (1,1,0)^{\\mathrm T}$，模长 $|\\beta_1|=\\sqrt{2}$。\n2. $(\\alpha_2,\\beta_1)=1,\\;(\\beta_1,\\beta_1)=2$：\n$$\\beta_2 = \\alpha_2 - \\frac{1}{2}\\beta_1 = \\left(\\frac{1}{2},-\\frac{1}{2},1\\right)^{\\mathrm T} \\parallel (1,-1,2)^{\\mathrm T}.$$\n取 $\\tilde\\beta_2=(1,-1,2)^{\\mathrm T}$，模长 $\\sqrt{6}$。\n3. $(\\alpha_3,\\beta_1)=1,\\;(\\alpha_3,\\tilde\\beta_2)=1,\\;(\\tilde\\beta_2,\\tilde\\beta_2)=6$：\n$$\\beta_3 = (0,1,1)^{\\mathrm T}-\\frac{1}{2}(1,1,0)^{\\mathrm T}-\\frac{1}{6}(1,-1,2)^{\\mathrm T}=\\left(-\\frac{2}{3},\\frac{2}{3},\\frac{2}{3}\\right)^{\\mathrm T} \\parallel (-1,1,1)^{\\mathrm T}.$$\n4. 分别单位化得：$e_1=\\dfrac{1}{\\sqrt{2}}(1,1,0)^{\\mathrm T}$，$e_2=\\dfrac{1}{\\sqrt{6}}(1,-1,2)^{\\mathrm T}$，$e_3=\\dfrac{1}{\\sqrt{3}}(-1,1,1)^{\\mathrm T}$。",
+      "figures": [],
+      "topics": [
+        "施密特正交化公式计算",
+        "正交变换"
+      ]
+    },
+    {
+      "id": "m1_28_xd03_4",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代03-4",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "在 $\\mathbb{R}^2$ 中，设自然基 $\\varepsilon_1=(1,0)^{\\mathrm T},\\;\\varepsilon_2=(0,1)^{\\mathrm T}$，新基 $\\eta_1=(1,1)^{\\mathrm T},\\;\\eta_2=(1,-1)^{\\mathrm T}$，则向量 $\\alpha=(3,1)^{\\mathrm T}$ 在基 $\\eta_1,\\eta_2$ 下的坐标为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代03｜向量空间、基变换与坐标变换（数一专属）\n**【关键公式】** $(\\eta_1,\\eta_2)=(\\varepsilon_1,\\varepsilon_2)C$，新坐标 $y=C^{-1}x$。\n**【解题提示】** 即解 $y_1\\eta_1+y_2\\eta_2=(3,1)^{\\mathrm T}$，即 $y_1+y_2=3,\\;y_1-y_2=1$。",
+      "answer": "(2, 1)^T",
+      "explanation": "**【标准答案】** $(2, 1)^{\\mathrm T}$\n\n**【分步解析】**\n1. 由 $(\\eta_1,\\eta_2)=E\\cdot C$ 得从自然基到 $\\eta$ 基的过渡矩阵 $C=\\begin{pmatrix}1&1\\\\1&-1\\end{pmatrix}$。\n2. 求逆：$C^{-1}=\\dfrac{1}{-2}\\begin{pmatrix}-1&-1\\\\-1&1\\end{pmatrix}=\\dfrac{1}{2}\\begin{pmatrix}1&1\\\\1&-1\\end{pmatrix}$。\n3. 坐标变换公式：$y = C^{-1}x = \\dfrac{1}{2}\\begin{pmatrix}1&1\\\\1&-1\\end{pmatrix}\\begin{pmatrix}3\\\\1\\end{pmatrix} = \\begin{pmatrix}2\\\\1\\end{pmatrix}$。\n验证：$2(1,1)^{\\mathrm T}+1(1,-1)^{\\mathrm T}=(3,1)^{\\mathrm T}$。",
+      "figures": [],
+      "topics": [
+        "向量空间",
+        "线性方程组"
+      ]
+    },
+    {
+      "id": "m1_28_xd04_1",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代04-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "齐次线性方程组 $\\begin{cases}x_1+x_2+x_3=0,\\\\ x_1-x_2+3x_3=0\\end{cases}$ 的通解为 $k\\cdot \\underline{\\hspace{3em}}$（$k\\in\\mathbb{R}$，取 $x_3=1$）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代04｜齐次线性方程组基础解系与通解\n**【关键公式】** 化行最简形，确定自由变量，令自由变量取 $1$ 反解约束变量。\n**【解题提示】** 两式相加得 $2x_1+4x_3=0\\implies x_1=-2x_3$，代入得 $x_2=x_3$。",
+      "answer": "(-2, 1, 1)^T",
+      "explanation": "**【标准答案】** $(-2, 1, 1)^{\\mathrm T}$\n\n**【分步解析】**\n将系数矩阵化为行最简形：\n$$\\begin{pmatrix}1&1&1\\\\1&-1&3\\end{pmatrix} \\to \\begin{pmatrix}1&1&1\\\\0&-2&2\\end{pmatrix} \\to \\begin{pmatrix}1&0&2\\\\0&1&-1\\end{pmatrix}.$$\n自由变量为 $x_3$，得 $x_1=-2x_3,\\;x_2=x_3$。取 $x_3=1$ 得基础解系 $\\xi=(-2,1,1)^{\\mathrm T}$，通解为 $k(-2,1,1)^{\\mathrm T}\\;(k\\in\\mathbb{R})$。",
+      "figures": [],
+      "topics": [
+        "线性方程组"
+      ]
+    },
+    {
+      "id": "m1_28_xd04_2",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代04-2",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "讨论参数 $\\lambda$ 取何值时，线性方程组 $$\\begin{cases}\\lambda x_1 + x_2 + x_3 = 1, \\\\ x_1 + \\lambda x_2 + x_3 = \\lambda, \\\\ x_1 + x_2 + \\lambda x_3 = \\lambda^2\\end{cases}$$ （1）有唯一解；（2）无解；（3）有无穷多解，并在有无穷多解时写出通解。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代04｜含参数线性方程组的讨论标准套路\n**【关键公式】** 未知数个数等于方程个数时，先算系数行列式 $|A|=(\\lambda+2)(\\lambda-1)^2$，再把令 $|A|=0$ 的临界值逐个代入增广矩阵看秩。\n**【解题提示】** 分别检验 $\\lambda=-2$ 和 $\\lambda=1$ 时的增广矩阵秩 $r(A)$ 与 $r(\\bar A)$。",
+      "answer": "λ≠1,-2 唯一解；λ=-2 无解；λ=1 无穷多解，通解 (1,0,0)^T+k₁(-1,1,0)^T+k₂(-1,0,1)^T",
+      "explanation": "**【标准答案】**\n- 当 $\\lambda\\ne 1$ 且 $\\lambda\\ne -2$ 时，有唯一解；\n- 当 $\\lambda = -2$ 时，无解；\n- 当 $\\lambda = 1$ 时，有无穷多解，通解为 $(1,0,0)^{\\mathrm T}+k_1(-1,1,0)^{\\mathrm T}+k_2(-1,0,1)^{\\mathrm T}\\;(k_1,k_2\\in\\mathbb{R})$。\n\n**【分步解析】**\n1. 计算系数行列式（行和相等，把第 2、3 列加到第 1 列提公因子）：\n$$|A| = \\begin{vmatrix}\\lambda&1&1\\\\1&\\lambda&1\\\\1&1&\\lambda\\end{vmatrix} = (\\lambda+2)(\\lambda-1)^2.$$\n2. **唯一解**：当 $|A|\\ne 0$，即 $\\lambda\\ne 1$ 且 $\\lambda\\ne -2$ 时，方程组有唯一解。\n3. **$\\lambda=-2$**：三方程相加左端为 $0$，右端为 $1-2+4=3\\ne 0$，矛盾（$r(A)=2<r(\\bar A)=3$），故无解。\n4. **$\\lambda=1$**：三个方程完全相同，均为 $x_1+x_2+x_3=1$，$r(A)=r(\\bar A)=1<3$，自由变量 $x_2,x_3$，特解 $(1,0,0)^{\\mathrm T}$，齐次基础解系 $(-1,1,0)^{\\mathrm T},(-1,0,1)^{\\mathrm T}$。",
+      "figures": [],
+      "topics": [
+        "线性方程组",
+        "行列式",
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd04_3",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代04-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $A$ 为 $3\\times 4$ 矩阵且 $r(A)=2$，$\\eta_1,\\eta_2$ 是非齐次方程组 $Ax=b$ 的两个不同特解，$\\xi$ 是齐次方程组 $Ax=0$ 的一个解且与 $\\eta_1-\\eta_2$ 线性无关，则 $Ax=b$ 的通解可表示为（ ）。",
+      "options": {
+        "A": "$\\eta_1 + k_1(\\eta_1-\\eta_2) + k_2\\xi$",
+        "B": "$k_1\\eta_1 + k_2\\eta_2 + k_3\\xi$",
+        "C": "$\\eta_1 + \\eta_2 + k_1\\xi$",
+        "D": "$\\eta_1 + k_1(\\eta_1-\\eta_2)$"
+      },
+      "hint": "**【考点与分值定位】** 线代04｜非齐次线性方程组解的结构\n**【关键公式】** 基础解系含 $n-r(A)=4-2=2$ 个线性无关向量；两特解之差 $\\eta_1-\\eta_2$ 必为齐次解。\n**【解题提示】** 通解 = 1 个特解（系数和为 1）+ 任意线性组合的齐次基础解系（$n-r=2$ 个）。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n1. 未知数个数 $n=4$，$r(A)=2$，故对应齐次方程组 $Ax=0$ 的基础解系含 $4-2=2$ 个线性无关解向量。\n2. 因 $\\eta_1\\ne\\eta_2$ 均为 $Ax=b$ 的解，故 $A(\\eta_1-\\eta_2)=b-b=0$，即 $\\eta_1-\\eta_2$ 是非零齐次解；与已知无关齐次解 $\\xi$ 共同构成基础解系。\n3. 因此通解为 $\\eta_1 + k_1(\\eta_1-\\eta_2) + k_2\\xi$（$k_1,k_2\\in\\mathbb{R}$）。",
+      "figures": [],
+      "topics": [
+        "线性方程组",
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd04_4",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代04-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设 $A$ 为 $m\\times n$ 矩阵，$B$ 为 $n\\times s$ 矩阵，且满足 $AB = O$。证明：$r(A) + r(B) \\le n$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代04｜零乘积矩阵秩不等式（线代高频证明）\n**【关键公式】** $AB=O \\iff B$ 的每一列都是齐次方程组 $Ax=0$ 的解向量。\n**【解题提示】** $Ax=0$ 解空间的维数为 $n-r(A)$，而 $B$ 的列空间是其子空间，故 $r(B)\\le n-r(A)$。",
+      "answer": "B 的各列均为 Ax=0 的解，故 r(B) ≤ dim N(A) = n - r(A)，即 r(A)+r(B) ≤ n",
+      "explanation": "**【标准证明】**\n1. 将 $B$ 按列分块为 $B=(\\beta_1,\\beta_2,\\dots,\\beta_s)$。由 $AB=O$ 得 $A\\beta_j=\\boldsymbol 0\\;(j=1,\\dots,s)$。\n2. 这表明 $B$ 的每一个列向量 $\\beta_j$ 都是齐次线性方程组 $Ax=0$ 的解向量。\n3. 因为 $Ax=0$ 的解空间维数（基础解系所含向量个数）为 $n-r(A)$，故 $B$ 的列向量组中最多含有 $n-r(A)$ 个线性无关向量，即\n$$r(B) \\le n - r(A) \\implies r(A) + r(B) \\le n.$$",
+      "figures": [],
+      "topics": [
+        "矩阵的秩",
+        "线性方程组"
+      ]
+    },
+    {
+      "id": "m1_28_xd05_1",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代05-1",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "求实对称矩阵 $$A = \\begin{pmatrix}1 & 2 & 2 \\\\ 2 & 1 & 2 \\\\ 2 & 2 & 1\\end{pmatrix}$$ 的全部特征值与特征向量，并判断是否可相似对角化。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代05｜特殊秩 1 分解求特征值与对角化判定\n**【关键公式】** 记全 1 矩阵 $J$，则 $A = 2J - E$；$J$ 的特征值为 $3, 0, 0$。\n**【解题提示】** 直接用 $A=2J-E$ 瞬间读出特征值 $5, -1, -1$；且 $A$ 是实对称矩阵，必可相似对角化。",
+      "answer": "特征值 5, -1, -1；可对角化",
+      "explanation": "**【标准答案】** 特征值为 $\\lambda_1=5,\\;\\lambda_2=\\lambda_3=-1$；可相似对角化。\n\n**【分步解析】**\n1. **特征值**：观察 $A=2J-E$（$J$ 为 3 阶全 1 矩阵）。$J$ 秩为 1、迹为 3，特征值为 $3,0,0$，故 $A$ 的特征值为 $2\\times 3-1=5$ 和 $2\\times 0-1=-1$（二重）。\n2. **特征向量**：\n   - $\\lambda_1=5$：解 $(5E-A)x=0$ 得 $x_1=x_2=x_3$，特征向量 $k_1(1,1,1)^{\\mathrm T}\\;(k_1\\ne 0)$；\n   - $\\lambda_{2,3}=-1$：解 $(-E-A)x=0$ 即 $x_1+x_2+x_3=0$，基础解系 $(1,-1,0)^{\\mathrm T},(1,0,-1)^{\\mathrm T}$，特征向量为 $k_2(1,-1,0)^{\\mathrm T}+k_3(1,0,-1)^{\\mathrm T}\\;(k_2,k_3$ 不全为 $0)$。\n3. **对角化**：二重特征值 $-1$ 对应 2 个线性无关特征向量（且 $A$ 为实对称矩阵），故必可相似对角化。",
+      "figures": [],
+      "topics": [
+        "特征值"
+      ]
+    },
+    {
+      "id": "m1_28_xd05_2",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代05-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 3 阶矩阵 $A$ 的特征值为 $1, 2, -3$，则行列式 $|A^2 + 2A + E| = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代05｜矩阵多项式的特征值与行列式\n**【关键公式】** 若 $A$ 的特征值为 $\\lambda_i$，则 $f(A)$ 的特征值为 $f(\\lambda_i)$，且 $|f(A)|=\\prod f(\\lambda_i)$。\n**【解题提示】** 注意 $A^2+2A+E=(A+E)^2$，先求出 $A+E$ 的特征值 $2,3,-2$ 再平方连乘。",
+      "answer": "144",
+      "explanation": "**【标准答案】** $144$\n\n**【分步解析】**\n1. 设 $f(\\lambda)=\\lambda^2+2\\lambda+1=(\\lambda+1)^2$。\n2. 将 $A$ 的特征值 $1, 2, -3$ 代入得 $A^2+2A+E$ 的特征值为：$(1+1)^2=4$、$(2+1)^2=9$、$(-3+1)^2=4$。\n3. 行列式等于全部特征值之积：$|A^2+2A+E| = 4\\times 9\\times 4 = 144$。",
+      "figures": [],
+      "topics": [
+        "特征值",
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd05_3",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代05-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $A$ 为 3 阶实对称矩阵，已知 $r(A) = 2$ 且满足 $A^2 = 2A$，则 $A$ 的全部特征值为（ ）。",
+      "options": {
+        "A": "$2, 0, 0$",
+        "B": "$2, 2, 0$",
+        "C": "$2, 2, 2$",
+        "D": "$2, -2, 0$"
+      },
+      "hint": "**【考点与分值定位】** 线代05｜矩阵多项式方程约束特征值 + 实对称矩阵秩等于非零特征值个数\n**【关键公式】** $A^2=2A\\Rightarrow \\lambda^2=2\\lambda\\Rightarrow \\lambda\\in\\{0,2\\}$；实对称矩阵必可对角化，故 $r(A)$ 等于非零特征值重数之和。\n**【解题提示】** 3 个特征值里只能取 $0$ 或 $2$，且非零的恰好有 $r(A)=2$ 个！",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. 若 $\\lambda$ 是 $A$ 的特征值，由 $A^2=2A$ 得 $\\lambda^2=2\\lambda$，故 $\\lambda=0$ 或 $\\lambda=2$。\n2. 因 $A$ 为实对称矩阵，必可相似对角化为 $\\Lambda=\\operatorname{diag}(\\lambda_1,\\lambda_2,\\lambda_3)$。\n3. 相似矩阵同秩，故非零特征值的个数（计重数）$=r(\\Lambda)=r(A)=2$。\n4. 因此 $A$ 的特征值必为 $2, 2, 0$。",
+      "figures": [],
+      "topics": [
+        "特征值",
+        "矩阵的秩"
+      ]
+    },
+    {
+      "id": "m1_28_xd05_4",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代05-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "已知 2 阶矩阵 $A = \\begin{pmatrix}0 & 1 \\\\ -1 & 0\\end{pmatrix}$，则 $A^{100}$ 等于（ ）。",
+      "options": {
+        "A": "$E$",
+        "B": "$-E$",
+        "C": "$A$",
+        "D": "$-A$"
+      },
+      "hint": "**【考点与分值定位】** 线代05｜旋转矩阵周期性与高次幂\n**【关键公式】** 先直接算 $A^2 = -E$，再化 $A^{100}=(A^2)^{50}=(-E)^{50}$。\n**【解题提示】** 几何上 $A$ 表示平面顺时针旋转 $90^\\circ$，转 4 次回到单位矩阵 $E$，100 是 4 的倍数！",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n直接计算低次幂：\n$$A^2 = \\begin{pmatrix}0&1\\\\-1&0\\end{pmatrix}\\begin{pmatrix}0&1\\\\-1&0\\end{pmatrix} = \\begin{pmatrix}-1&0\\\\0&-1\\end{pmatrix} = -E.$$\n因此 $A^{100} = (A^2)^{50} = (-E)^{50} = E$。",
+      "figures": [],
+      "topics": [
+        "特征值"
+      ]
+    },
+    {
+      "id": "m1_28_xd06_1",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代06-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "二次型 $f(x_1,x_2,x_3) = x_1^2 + 4x_2^2 + 3x_3^2 - 4x_1 x_2 + 2x_1 x_3 - 4x_2 x_3$ 对应的实对称矩阵 $A$ 为（ ）。",
+      "options": {
+        "A": "$\\begin{pmatrix}1&-2&1\\\\-2&4&-2\\\\1&-2&3\\end{pmatrix}$",
+        "B": "$\\begin{pmatrix}1&-4&2\\\\-4&4&-4\\\\2&-4&3\\end{pmatrix}$",
+        "C": "$\\begin{pmatrix}1&-2&1\\\\0&4&-2\\\\0&0&3\\end{pmatrix}$",
+        "D": "$\\begin{pmatrix}1&2&-1\\\\2&4&2\\\\-1&2&3\\end{pmatrix}$"
+      },
+      "hint": "**【考点与分值定位】** 线代06｜由二次型写出实对称矩阵\n**【关键公式】** 平方项系数直接放主对角线，交叉项 $c_{ij} x_i x_j$ 的系数**平分**放于 $a_{ij}=a_{ji}=\\frac{1}{2}c_{ij}$。\n**【解题提示】** 切记交叉项系数要除以 2！$-4x_1x_2\\to a_{12}=a_{21}=-2$。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n主对角线元素取自平方项系数 $1, 4, 3$；非对角线元素取自交叉项系数的一半：\n- $a_{12}=a_{21}=-4/2=-2$；\n- $a_{13}=a_{31}=2/2=1$；\n- $a_{23}=a_{32}=-4/2=-2$。\n故 $A=\\begin{pmatrix}1&-2&1\\\\-2&4&-2\\\\1&-2&3\\end{pmatrix}$。",
+      "figures": [],
+      "topics": [
+        "二次型"
+      ]
+    },
+    {
+      "id": "m1_28_xd06_2",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代06-2",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "二次型 $f(x_1,x_2,x_3) = x_1^2 + 2x_2^2 + 2x_3^2 + 2x_1 x_2 - 2x_1 x_3$ 的正、负惯性指数 $(p, q)$ 与规范形为（ ）。",
+      "options": {
+        "A": "$(3, 0)$，规范形 $y_1^2+y_2^2+y_3^2$",
+        "B": "$(2, 1)$，规范形 $y_1^2+y_2^2-y_3^2$",
+        "C": "$(2, 0)$，规范形 $y_1^2+y_2^2$",
+        "D": "$(1, 1)$，规范形 $y_1^2-y_2^2$"
+      },
+      "hint": "**【考点与分值定位】** 线代06｜二次型规范形、配方法与正负惯性指数\n**【关键公式】** 直接配方：$f=(x_1+x_2-x_3)^2 + x_2^2 + 2x_2x_3 + x_3^2 = (x_1+x_2-x_3)^2 + (x_2+x_3)^2$！\n**【解题提示】** 先把含 $x_1$ 的所有项配成一个完全平方，剩下关于 $x_2,x_3$ 的部分恰好又是完全平方！",
+      "answer": "C",
+      "explanation": "**【标准答案】** (C)\n\n**【分步解析】**\n用拉格朗日配方法把含 $x_1$ 的项配成完全平方：\n$$f = (x_1+x_2-x_3)^2 - (x_2-x_3)^2 + 2x_2^2 + 2x_3^2 = (x_1+x_2-x_3)^2 + x_2^2 + 2x_2x_3 + x_3^2$$\n$$= (x_1+x_2-x_3)^2 + (x_2+x_3)^2.$$\n令 $y_1=x_1+x_2-x_3,\\;y_2=x_2+x_3,\\;y_3=x_3$（可逆线性变换），得规范形 $y_1^2+y_2^2$，故正惯性指数 $p=2$，负惯性指数 $q=0$（半正定）。",
+      "figures": [],
+      "topics": [
+        "二次型"
+      ]
+    },
+    {
+      "id": "m1_28_xd06_3",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代06-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "若实对称矩阵 $A = \\begin{pmatrix}1 & a & 0 \\\\ a & 2 & 0 \\\\ 0 & 0 & 3\\end{pmatrix}$ 正定，则实数 $a$ 的取值范围为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代06｜实对称矩阵正定的充要条件（西尔维斯特顺序主子式判据）\n**【关键公式】** 顺序主子式全部严格大于 $0$：$\\Delta_1>0,\\;\\Delta_2>0,\\;\\Delta_3>0$。\n**【解题提示】** 注意必须严格大于 $0$，取等号是半正定而不是正定！",
+      "answer": "-√2 < a < √2",
+      "explanation": "**【标准答案】** $-\\sqrt{2} < a < \\sqrt{2}$\n\n**【分步解析】**\n由赫尔维茨/西尔维斯特顺序主子式判据：\n- $\\Delta_1 = 1 > 0$；\n- $\\Delta_2 = \\begin{vmatrix}1&a\\\\a&2\\end{vmatrix} = 2 - a^2 > 0 \\implies -\\sqrt{2} < a < \\sqrt{2}$；\n- $\\Delta_3 = 3(2 - a^2) > 0 \\implies -\\sqrt{2} < a < \\sqrt{2}$。\n综上，$-\\sqrt{2} < a < \\sqrt{2}$。",
+      "figures": [],
+      "topics": [
+        "二次型",
+        "行列式"
+      ]
+    },
+    {
+      "id": "m1_28_xd06_4",
+      "set": "28线代精练·01–06册",
+      "qnum": "线代06-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "用配方法（不含平方项情形）将二次型 $f(x_1, x_2, x_3) = 2x_1 x_2 + 2x_2 x_3$ 化为标准形，并指出正、负惯性指数。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 线代06｜不含平方项时的拉格朗日配方法\n**【关键公式】** 遇到纯交叉项 $2uv$ 时，用平方差替换 $u=y_1+y_2,\\;v=y_1-y_2$ 立刻化为 $2y_1^2-2y_2^2$。\n**【解题提示】** 先提取公因式 $2x_2(x_1+x_3)$，令 $u=x_1+x_3,\\;w=x_2$，再做一次平方差变换。",
+      "answer": "标准形 2y₁² - 2y₂²，p=1, q=1",
+      "explanation": "**【标准答案】** 标准形为 $2y_1^2 - 2y_2^2$（不唯一），正惯性指数 $p=1$，负惯性指数 $q=1$。\n\n**【分步解析】**\n1. 提公因式：$f = 2x_2(x_1+x_3)$。\n2. 作可逆替换：$x_1=\\dfrac{u+v}{2},\\;x_3=\\dfrac{u-v}{2},\\;x_2=w$（即 $u=x_1+x_3,\\;v=x_1-x_3,\\;w=x_2$），得 $f = 2uw$。\n3. 再作平方差可逆替换：$u=y_1+y_2,\\;w=y_1-y_2,\\;v=y_3$，得\n$$f = 2(y_1+y_2)(y_1-y_2) = 2y_1^2 - 2y_2^2.$$\n故正惯性指数 $p=1$，负惯性指数 $q=1$。",
+      "figures": [],
+      "topics": [
+        "二次型"
+      ]
+    },
+    {
+      "id": "m1_28_gl01_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率01-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设随机事件 $A, B$ 满足 $P(A)=0.4,\\;P(B)=0.5,\\;P(A\\cup B)=0.7$，则 $P(AB)$、$P(A\\mid B)$ 以及 $A, B$ 的独立性为（ ）。",
+      "options": {
+        "A": "$P(AB)=0.2,\\; P(A\\mid B)=0.4$，$A,B$ 相互独立",
+        "B": "$P(AB)=0.2,\\; P(A\\mid B)=0.5$，$A,B$ 不独立",
+        "C": "$P(AB)=0.3,\\; P(A\\mid B)=0.6$，$A,B$ 不独立",
+        "D": "$P(AB)=0.2,\\; P(A\\mid B)=0.4$，$A,B$ 互不相容"
+      },
+      "hint": "**【考点与分值定位】** 概率01｜加法公式、条件概率与事件独立性判定\n**【关键公式】** $P(A\\cup B)=P(A)+P(B)-P(AB)$；独立 $\\iff P(AB)=P(A)P(B)$。\n**【解题提示】** 先算出 $P(AB)=0.2$，再与 $P(A)P(B)=0.4\\times 0.5=0.2$ 比较。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n1. 由加法公式：$P(AB) = P(A)+P(B)-P(A\\cup B) = 0.4+0.5-0.7 = 0.2$。\n2. 条件概率：$P(A\\mid B) = \\dfrac{P(AB)}{P(B)} = \\dfrac{0.2}{0.5} = 0.4$。\n3. 因为 $P(A\\mid B)=0.4=P(A)$（或 $P(AB)=0.2=P(A)P(B)$），所以 $A$ 与 $B$ 相互独立。",
+      "figures": [],
+      "topics": [
+        "条件概率"
+      ]
+    },
+    {
+      "id": "m1_28_gl01_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率01-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "盒中有 5 个红球和 3 个白球，不放回连续摸取 2 个球，则第二次摸到红球的概率为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率01｜抽签原理（对称性）与全概率公式\n**【关键公式】** 不放回抽签中，第 $k$ 次抽中红球的无条件概率均相等，也可用全概率公式分第一次红/白两种情形展开。\n**【解题提示】** 全概率验证：$\\frac{5}{8}\\cdot\\frac{4}{7}+\\frac{3}{8}\\cdot\\frac{5}{7}$。",
+      "answer": "5/8",
+      "explanation": "**【标准答案】** $\\dfrac{5}{8}$\n\n**【分步解析】**\n- **方法一（全概率公式）**：设 $A_i$ 表示第 $i$ 次取红球，则\n$$P(A_2) = P(A_1)P(A_2\\mid A_1)+P(\\overline{A_1})P(A_2\\mid\\overline{A_1}) = \\frac{5}{8}\\cdot\\frac{4}{7}+\\frac{3}{8}\\cdot\\frac{5}{7} = \\frac{35}{56} = \\frac{5}{8}.$$\n- **方法二（抽签对称性）**：不放回逐个抽取与顺序无关，第二次取红概率等于第一次取红概率 $\\dfrac{5}{8}$。",
+      "figures": [],
+      "topics": [
+        "全概率公式",
+        "条件概率"
+      ]
+    },
+    {
+      "id": "m1_28_gl01_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率01-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "甲、乙两人独立射击同一目标，命中率分别为 $0.6$ 和 $0.7$。已知目标被击中，则甲命中的条件概率为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率01｜独立事件并集与条件概率\n**【关键公式】** 目标被击中即 $A\\cup B$，其概率 $1-P(\\bar A)P(\\bar B)$；又 $A\\subset A\\cup B$，故 $A(A\\cup B)=A$。\n**【解题提示】** 先算 $P(A\\cup B)=1-0.4\\times 0.3=0.88$，再用 $\\frac{P(A)}{P(A\\cup B)}$。",
+      "answer": "15/22",
+      "explanation": "**【标准答案】** $\\dfrac{15}{22}$\n\n**【分步解析】**\n1. 设 $A, B$ 分别表示甲、乙命中目标。目标被击中为 $A\\cup B$，由独立性：\n$$P(A\\cup B) = 1 - P(\\bar A)P(\\bar B) = 1 - (1-0.6)(1-0.7) = 1 - 0.12 = 0.88.$$\n2. 因为 $A\\subset (A\\cup B)$，所以 $A\\cap(A\\cup B)=A$，所求条件概率为\n$$P(A\\mid A\\cup B) = \\frac{P(A)}{P(A\\cup B)} = \\frac{0.6}{0.88} = \\frac{15}{22}.$$",
+      "figures": [],
+      "topics": [
+        "条件概率",
+        "贝叶斯公式"
+      ]
+    },
+    {
+      "id": "m1_28_gl01_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率01-4",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设事件 $A, B$ 互不相容（互斥），且 $P(A)=0.3,\\;P(B)=0.4$，则 $P(\\overline{A}\\cap\\overline{B}) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率01｜互斥事件与德摩根律\n**【关键公式】** $\\overline{A}\\cap\\overline{B}=\\overline{A\\cup B}$；互斥时 $P(A\\cup B)=P(A)+P(B)$。\n**【解题提示】** 注意区分互斥（$P(AB)=0$）与独立（$P(AB)=P(A)P(B)$）！",
+      "answer": "0.3",
+      "explanation": "**【标准答案】** $0.3$\n\n**【分步解析】**\n1. 因 $A, B$ 互斥，故 $P(A\\cup B) = P(A) + P(B) = 0.3 + 0.4 = 0.7$。\n2. 由德摩根律：$P(\\overline{A}\\cap\\overline{B}) = P(\\overline{A\\cup B}) = 1 - 0.7 = 0.3$。",
+      "figures": [],
+      "topics": [
+        "条件概率"
+      ]
+    },
+    {
+      "id": "m1_28_gl02_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率02-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设随机变量 $X \\sim P(2)$（参数为 2 的泊松分布），则 $P(X \\ge 1) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率02｜泊松分布概率公式与对立事件\n**【关键公式】** $P(X=k)=\\frac{\\lambda^k}{k!}e^{-\\lambda}$；$P(X\\ge 1)=1-P(X=0)$。\n**【解题提示】** 算 $k=0$ 一项再用 $1$ 减即可。",
+      "answer": "1 - e^(-2)",
+      "explanation": "**【标准答案】** $1 - e^{-2}$\n\n**【分步解析】**\n由泊松分布分布律 $P(X=k)=\\dfrac{2^k}{k!}e^{-2}\\;(k=0,1,2,\\dots)$，得 $P(X=0)=e^{-2}$。\n由对立事件性质：$P(X\\ge 1)=1-P(X=0)=1-e^{-2}$。",
+      "figures": [],
+      "topics": [
+        "泊松分布近似二项分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl02_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率02-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设随机变量 $X \\sim E(2)$（参数 $\\lambda=2$ 的指数分布），则条件概率 $P(X>3 \\mid X>1) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率02｜指数分布的无记忆性\n**【关键公式】** 指数分布 $P(X>t)=e^{-\\lambda t}$，且满足无记忆性 $P(X>s+t\\mid X>s)=P(X>t)$。\n**【解题提示】** $P(X>3\\mid X>1)=P(X>2)=e^{-2\\times 2}$。",
+      "answer": "e^(-4)",
+      "explanation": "**【标准答案】** $e^{-4}$\n\n**【分步解析】**\n由指数分布 $E(2)$ 的尾概率 $P(X>t)=e^{-2t}\\;(t>0)$ 及无记忆性：\n$$P(X>3\\mid X>1) = \\frac{P(X>3)}{P(X>1)} = \\frac{e^{-6}}{e^{-2}} = e^{-4} = P(X>2).$$",
+      "figures": [],
+      "topics": [
+        "条件概率",
+        "概率密度"
+      ]
+    },
+    {
+      "id": "m1_28_gl02_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率02-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $X \\sim N(1, 4)$，已知标准正态分布函数值 $\\Phi(2)=0.9772,\\;\\Phi(0)=0.5$，则 $P(1 < X < 5) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率02｜一般正态分布的标准化计算\n**【关键公式】** 若 $X\\sim N(\\mu,\\sigma^2)$，则 $Z=\\frac{X-\\mu}{\\sigma}\\sim N(0,1)$。注意第二个参数 $4=\\sigma^2$，标准差 $\\sigma=2$！\n**【解题提示】** 千万别把 $\\sigma^2=4$ 直接当标准差除！",
+      "answer": "0.4772",
+      "explanation": "**【标准答案】** $0.4772$\n\n**【分步解析】**\n由 $X\\sim N(1, 4)$ 知 $\\mu=1,\\;\\sigma=2$。标准化 $Z=\\dfrac{X-1}{2}\\sim N(0,1)$：\n$$P(1<X<5) = P\\left(\\frac{1-1}{2} < Z < \\frac{5-1}{2}\\right) = P(0<Z<2) = \\Phi(2)-\\Phi(0) = 0.9772 - 0.5 = 0.4772.$$",
+      "figures": [],
+      "topics": [
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl02_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率02-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $X \\sim U(0, 2)$，则线性变换随机变量 $Y = 2X + 1$ 的概率密度 $f_Y(y)$ 为（ ）。",
+      "options": {
+        "A": "$f_Y(y)=\\frac{1}{2}\\;(1<y<5)$，其余为 $0$",
+        "B": "$f_Y(y)=\\frac{1}{4}\\;(1<y<5)$，其余为 $0$",
+        "C": "$f_Y(y)=\\frac{1}{4}\\;(0<y<4)$，其余为 $0$",
+        "D": "$f_Y(y)=1\\;(1<y<2)$，其余为 $0$"
+      },
+      "hint": "**【考点与分值定位】** 概率02｜一维随机变量函数的分布（线性变换）\n**【关键公式】** 均匀分布经线性变换仍为均匀分布；或用公式 $f_Y(y)=f_X(h(y))|h'(y)|$。\n**【解题提示】** $X\\in(0,2)\\implies Y=2X+1\\in(1,5)$，区间长度变为 $4$。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n当 $0<X<2$ 时，$1<Y=2X+1<5$；反函数 $x=h(y)=\\dfrac{y-1}{2}$，$|h'(y)|=\\dfrac{1}{2}$。\n故对 $1<y<5$：$f_Y(y) = f_X\\!\\left(\\dfrac{y-1}{2}\\right)\\cdot\\dfrac{1}{2} = \\dfrac{1}{2}\\cdot\\dfrac{1}{2} = \\dfrac{1}{4}$（即 $Y\\sim U(1,5)$），其余处为 $0$。",
+      "figures": [],
+      "topics": [
+        "概率密度"
+      ]
+    },
+    {
+      "id": "m1_28_gl02_5",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率02-5",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设离散型随机变量 $X$ 的分布律为 $P(X=-1)=0.3,\\;P(X=0)=0.2,\\;P(X=1)=0.5$，令 $Y=X^2$，则 $Y$ 的分布函数 $F_Y(y)$ 在 $y=0.5$ 处的取值 $F_Y(0.5)$ 为（ ）。",
+      "options": {
+        "A": "$0.2$",
+        "B": "$0.5$",
+        "C": "$0.8$",
+        "D": "$1.0$"
+      },
+      "hint": "**【考点与分值定位】** 概率02｜离散型随机变量函数的分布律与分布函数（右连续阶梯函数）\n**【关键公式】** 合并相同函数值的概率：$P(Y=1)=P(X=-1)+P(X=1)$；$F_Y(y)=P(Y\\le y)$。\n**【解题提示】** $Y=X^2$ 只取 $0$ 和 $1$，且 $0\\le 0.5 < 1$，故 $F_Y(0.5)=P(Y=0)$。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n1. $Y=X^2$ 的可能取值为 $0$ 和 $1$：\n   - $P(Y=0) = P(X=0) = 0.2$；\n   - $P(Y=1) = P(X=-1) + P(X=1) = 0.3 + 0.5 = 0.8$。\n2. 分布函数为分段阶梯函数：\n$$F_Y(y) = \\begin{cases}0, & y<0,\\\\ 0.2, & 0\\le y<1,\\\\ 1, & y\\ge 1.\\end{cases}$$\n故 $F_Y(0.5) = 0.2$。",
+      "figures": [],
+      "topics": [
+        "概率密度"
+      ]
+    },
+    {
+      "id": "m1_28_gl03_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率03-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $(X,Y)$ 的联合分布律为 $P(0,0)=0.2,\\;P(0,1)=0.3,\\;P(1,0)=0.1,\\;P(1,1)=0.4$，关于边缘分布与独立性，下列结论正确的是（ ）。",
+      "options": {
+        "A": "$P(X=0)=0.5,\\;P(Y=0)=0.3$，且 $X,Y$ 相互独立",
+        "B": "$P(X=0)=0.3,\\;P(Y=0)=0.5$，且 $X,Y$ 不独立",
+        "C": "$P(X=0)=0.5,\\;P(Y=0)=0.3$，且 $X,Y$ 不独立",
+        "D": "$P(X=0)=0.6,\\;P(Y=0)=0.4$，且 $X,Y$ 相互独立"
+      },
+      "hint": "**【考点与分值定位】** 概率03｜二维离散型边缘分布律与独立性检验\n**【关键公式】** 独立要求对**所有** $(i,j)$ 都满足 $p_{ij}=p_{i\\cdot}p_{\\cdot j}$，只要有一格不等即不独立。\n**【解题提示】** 按行求和得 $X$ 的边缘分布，按列求和得 $Y$ 的边缘分布，检验 $(0,0)$ 格即可。",
+      "answer": "C",
+      "explanation": "**【标准答案】** (C)\n\n**【分步解析】**\n1. $X$ 的边缘分布：$P(X=0)=0.2+0.3=0.5$，$P(X=1)=0.1+0.4=0.5$。\n2. $Y$ 的边缘分布：$P(Y=0)=0.2+0.1=0.3$，$P(Y=1)=0.3+0.4=0.7$。\n3. 检验 $(0,0)$：$P(X=0,Y=0)=0.2 \\ne 0.5\\times 0.3 = 0.15$，故 $X$ 与 $Y$ 不独立。",
+      "figures": [],
+      "topics": [
+        "条件概率"
+      ]
+    },
+    {
+      "id": "m1_28_gl03_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率03-2",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设二维连续型随机变量 $(X,Y)$ 的联合概率密度为 $$f(x,y) = \\begin{cases}2e^{-x-2y}, & x>0,\\;y>0,\\\\ 0, & \\text{其他}.\\end{cases}$$ 求边缘概率密度 $f_X(x),\\;f_Y(y)$、条件密度 $f_{X\\mid Y}(x\\mid y)$，并判断 $X,Y$ 是否独立。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率03｜二维连续型边缘密度、条件密度与独立性\n**【关键公式】** 若 $f(x,y)$ 能因式分解为 $g(x)h(y)$ 且区域为矩形，则必独立；$f_{X\\mid Y}(x\\mid y)=\\frac{f(x,y)}{f_Y(y)}$。\n**【解题提示】** 注意 $2e^{-x-2y}=(e^{-x})(2e^{-2y})$ 恰好是 $E(1)$ 与 $E(2)$ 的乘积！",
+      "answer": "f_X(x)=e^(-x)(x>0), f_Y(y)=2e^(-2y)(y>0), 独立, f_{X|Y}(x|y)=e^(-x)(x>0)",
+      "explanation": "**【标准答案】** $f_X(x)=e^{-x}\\;(x>0)$，$f_Y(y)=2e^{-2y}\\;(y>0)$；$X,Y$ 相互独立；条件密度 $f_{X\\mid Y}(x\\mid y)=e^{-x}\\;(x>0)$。\n\n**【分步解析】**\n1. 当 $x>0$ 时，$f_X(x)=\\int_0^{+\\infty}2e^{-x-2y}\\,\\mathrm{d}y = e^{-x}\\left[-e^{-2y}\\right]_0^{+\\infty}=e^{-x}$（其余为 $0$）。\n2. 当 $y>0$ 时，$f_Y(y)=\\int_0^{+\\infty}2e^{-x-2y}\\,\\mathrm{d}x = 2e^{-2y}\\left[-e^{-x}\\right]_0^{+\\infty}=2e^{-2y}$（其余为 $0$）。\n3. 验证独立性：对一切 $(x,y)$ 均有 $f(x,y)=f_X(x)f_Y(y)$，故 $X$ 与 $Y$ 相互独立。\n4. 条件密度（对任意 $y>0$）：$f_{X\\mid Y}(x\\mid y)=\\dfrac{f(x,y)}{f_Y(y)}=f_X(x)=e^{-x}\\;(x>0)$。",
+      "figures": [],
+      "topics": [
+        "概率密度",
+        "条件概率"
+      ]
+    },
+    {
+      "id": "m1_28_gl03_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率03-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $X, Y$ 相互独立且均服从参数为 1 的指数分布 $E(1)$，则 $Z = X + Y$ 在 $z > 0$ 时的概率密度 $f_Z(z) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率03｜卷积公式求两独立随机变量之和的密度\n**【关键公式】** $f_Z(z)=\\int_{-\\infty}^{+\\infty} f_X(x)f_Y(z-x)\\,\\mathrm{d}x$。\n**【解题提示】** 被积函数非零要求 $x>0$ 且 $z-x>0$，即积分限为 $0$ 到 $z$！",
+      "answer": "z e^(-z)",
+      "explanation": "**【标准答案】** $z e^{-z}$（$z>0$）\n\n**【分步解析】**\n当 $z>0$ 时，要求 $x>0$ 且 $z-x>0$，即 $0<x<z$。由卷积公式：\n$$f_Z(z) = \\int_0^z e^{-x}\\cdot e^{-(z-x)}\\,\\mathrm{d}x = \\int_0^z e^{-z}\\,\\mathrm{d}x = z e^{-z} \\quad (z>0).$$\n（$z\\le 0$ 时 $f_Z(z)=0$；这就是自由度参数为 $(2,1)$ 的伽马分布 $\\Gamma(2,1)$。）",
+      "figures": [],
+      "topics": [
+        "概率密度",
+        "定积分"
+      ]
+    },
+    {
+      "id": "m1_28_gl03_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率03-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $X, Y$ 相互独立且均服从 $(0,1)$ 上的均匀分布 $U(0,1)$，则当 $0 < z < 1$ 时，$Z = |X - Y|$ 的分布函数 $F_Z(z)$ 等于（ ）。",
+      "options": {
+        "A": "$z^2$",
+        "B": "$2z - z^2$",
+        "C": "$1 - z^2$",
+        "D": "$z$"
+      },
+      "hint": "**【考点与分值定位】** 概率03｜几何面积法求二维均匀分布函数\n**【关键公式】** 单位正方形面积为 1，$|x-y|\\le z$ 的补集是左上和右下两个直角边长为 $(1-z)$ 的等腰直角三角形。\n**【解题提示】** 用 1 减去两个角上三角形的面积之和 $2\\times\\frac{1}{2}(1-z)^2$，一秒出答案。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n$(X,Y)$ 在单位正方形 $[0,1]^2$ 上服从均匀分布。对 $0<z<1$：\n$$F_Z(z) = P(|X-Y|\\le z) = 1 - P(Y > X+z) - P(X > Y+z).$$\n两个角区域的直角边长均为 $1-z$，各占面积 $\\dfrac{1}{2}(1-z)^2$，故\n$$F_Z(z) = 1 - (1-z)^2 = 2z - z^2.$$",
+      "figures": [],
+      "topics": [
+        "概率密度"
+      ]
+    },
+    {
+      "id": "m1_28_gl04_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率04-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设随机变量 $X \\sim P(3)$（泊松分布），则数学期望 $E(2X^2 - 3X + 1) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率04｜常见分布数字特征与 $E(X^2)=D(X)+[E(X)]^2$\n**【关键公式】** 泊松分布 $P(\\lambda)$ 满足 $E(X)=D(X)=\\lambda$。\n**【解题提示】** 先算 $E(X^2)=3+3^2=12$，再利用期望线性性质展开。",
+      "answer": "16",
+      "explanation": "**【标准答案】** $16$\n\n**【分步解析】**\n1. 由 $X\\sim P(3)$ 知 $E(X)=3,\\;D(X)=3$。\n2. $E(X^2) = D(X) + [E(X)]^2 = 3 + 9 = 12$。\n3. 由期望线性性质：$E(2X^2-3X+1) = 2(12) - 3(3) + 1 = 16$。",
+      "figures": [],
+      "topics": [
+        "数学期望",
+        "方差"
+      ]
+    },
+    {
+      "id": "m1_28_gl04_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率04-2",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $X, Y$ 相互独立，且 $D(X)=2,\\;D(Y)=3$，则 $D(2X - 3Y + 5)$ 与 $\\operatorname{Cov}(X+Y,\\; X-Y)$ 依次为（ ）。",
+      "options": {
+        "A": "$35,\\; 1$",
+        "B": "$35,\\; -1$",
+        "C": "$40,\\; -1$",
+        "D": "$-19,\\; 0$"
+      },
+      "hint": "**【考点与分值定位】** 概率04｜独立随机变量方差性质与协方差双线性展开\n**【关键公式】** $D(aX+bY+c)=a^2D(X)+b^2D(Y)$（独立时）；$\\operatorname{Cov}(X+Y,X-Y)=D(X)-D(Y)$。\n**【解题提示】** 注意方差里负号平方变正号，常数 $+5$ 方差为 $0$！",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. $D(2X-3Y+5) = 2^2 D(X) + (-3)^2 D(Y) = 4\\times 2 + 9\\times 3 = 35$。\n2. 由协方差双线性及独立性（$\\operatorname{Cov}(X,Y)=0$）：\n$$\\operatorname{Cov}(X+Y, X-Y) = \\operatorname{Cov}(X,X) - \\operatorname{Cov}(X,Y) + \\operatorname{Cov}(Y,X) - \\operatorname{Cov}(Y,Y) = D(X) - D(Y) = 2 - 3 = -1.$$",
+      "figures": [],
+      "topics": [
+        "方差",
+        "数学期望"
+      ]
+    },
+    {
+      "id": "m1_28_gl04_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率04-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "已知 $D(X)=1,\\;D(Y)=4$，相关系数 $\\rho_{XY}=0.5$，则 $D(X + 2Y) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率04｜非独立随机变量线性组合的方差公式\n**【关键公式】** $D(aX+bY)=a^2D(X)+b^2D(Y)+2ab\\operatorname{Cov}(X,Y)$；$\\operatorname{Cov}(X,Y)=\\rho_{XY}\\sqrt{D(X)D(Y)}$。\n**【解题提示】** 先算出协方差 $\\operatorname{Cov}(X,Y)=0.5\\times 1\\times 2=1$，注意交叉项系数是 $2\\times 1\\times 2=4$。",
+      "answer": "21",
+      "explanation": "**【标准答案】** $21$\n\n**【分步解析】**\n1. $\\operatorname{Cov}(X,Y) = \\rho_{XY}\\sqrt{D(X)D(Y)} = 0.5\\times\\sqrt{1\\times 4} = 1$。\n2. $D(X+2Y) = D(X) + 4D(Y) + 4\\operatorname{Cov}(X,Y) = 1 + 16 + 4 = 21$。",
+      "figures": [],
+      "topics": [
+        "方差"
+      ]
+    },
+    {
+      "id": "m1_28_gl04_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率04-4",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设随机变量 $X$ 满足 $E(X)=10,\\;D(X)=2$，利用切比雪夫不等式估计 $P(|X-10|\\ge 4)$ 的上界为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率04｜切比雪夫不等式\n**【关键公式】** $P(|X-E(X)|\\ge\\varepsilon)\\le\\dfrac{D(X)}{\\varepsilon^2}$。\n**【解题提示】** 直接代入 $D(X)=2,\\;\\varepsilon=4$ 即可。",
+      "answer": "1/8",
+      "explanation": "**【标准答案】** $\\dfrac{1}{8}$（或 $0.125$）\n\n**【分步解析】**\n由切比雪夫不等式：\n$$P(|X-10|\\ge 4) \\le \\frac{D(X)}{4^2} = \\frac{2}{16} = \\frac{1}{8}.$$",
+      "figures": [],
+      "topics": [
+        "方差",
+        "数学期望"
+      ]
+    },
+    {
+      "id": "m1_28_gl04_5",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率04-5",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设二维随机变量 $(X,Y)$ 在单位正方形 $0<x<1,\\;0<y<1$ 上服从均匀分布（$f(x,y)=1$），则协方差 $\\operatorname{Cov}(X,Y)$ 与相关系数 $\\rho_{XY}$ 满足（ ）。",
+      "options": {
+        "A": "$\\operatorname{Cov}(X,Y)=0,\\; \\rho_{XY}=0$",
+        "B": "$\\operatorname{Cov}(X,Y)=\\frac{1}{12},\\; \\rho_{XY}=1$",
+        "C": "$\\operatorname{Cov}(X,Y)=\\frac{1}{4},\\; \\rho_{XY}=\\frac{1}{2}$",
+        "D": "$\\operatorname{Cov}(X,Y)=0$，但 $\\rho_{XY}$ 不存在"
+      },
+      "hint": "**【考点与分值定位】** 概率04｜独立性与不相关的关系\n**【关键公式】** 矩形区域上联合密度为常数 $\\implies X,Y$ 相互独立 $\\implies \\operatorname{Cov}(X,Y)=0,\\;\\rho_{XY}=0$。\n**【解题提示】** 独立必不相关；注意反之仅在二维正态分布下成立。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n因 $f(x,y)=1\\cdot 1 = f_X(x)f_Y(y)$（$X,Y$ 独立同分布 $U(0,1)$），由独立必不相关，直接得 $\\operatorname{Cov}(X,Y)=0$，$\\rho_{XY}=0$。",
+      "figures": [],
+      "topics": [
+        "方差",
+        "概率密度"
+      ]
+    },
+    {
+      "id": "m1_28_gl05_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率05-1",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $X_1,\\dots,X_{100}$ 独立同分布，且 $E(X_i)=0,\\;D(X_i)=1$。用切比雪夫不等式估计 $P\\left(\\left|\\dfrac{1}{100}\\sum_{i=1}^{100} X_i\\right|\\ge 0.5\\right)$ 的上界为 $\\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率05｜切比雪夫大数定律的定量估计\n**【关键公式】** $E(\\bar X)=\\mu,\\;D(\\bar X)=\\frac{\\sigma^2}{n}$；再代入切比雪夫不等式 $P(|\\bar X-\\mu|\\ge\\varepsilon)\\le\\frac{D(\\bar X)}{\\varepsilon^2}$。\n**【解题提示】** 先算出样本均值方差 $D(\\bar X)=1/100=0.01$，再除以 $0.5^2=0.25$。",
+      "answer": "0.04",
+      "explanation": "**【标准答案】** $0.04$（或 $\\dfrac{1}{25}$）\n\n**【分步解析】**\n1. 样本均值 $\\bar X=\\dfrac{1}{100}\\sum_{i=1}^{100}X_i$ 的期望 $E(\\bar X)=0$，方差 $D(\\bar X)=\\dfrac{1}{100}=0.01$。\n2. 由切比雪夫不等式：\n$$P(|\\bar X-0|\\ge 0.5) \\le \\frac{D(\\bar X)}{0.5^2} = \\frac{0.01}{0.25} = 0.04.$$",
+      "figures": [],
+      "topics": [
+        "大数定律",
+        "方差"
+      ]
+    },
+    {
+      "id": "m1_28_gl05_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率05-2",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设随机变量 $X \\sim B(1000, 0.5)$，利用中心极限定理近似计算 $P(480 < X < 520) \\approx \\underline{\\hspace{3em}}$（已知 $\\Phi(1.265)\\approx 0.897$）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率05｜棣莫弗-拉普拉斯中心极限定理（二项分布正态近似）\n**【关键公式】** $E(X)=np=500,\\;D(X)=np(1-p)=250,\\;\\sigma=\\sqrt{250}\\approx 15.811$。\n**【解题提示】** 标准化上下界得 $\\pm 20/\\sqrt{250}\\approx\\pm 1.265$，利用对称性 $2\\Phi(1.265)-1$。",
+      "answer": "0.794",
+      "explanation": "**【标准答案】** $0.794$\n\n**【分步解析】**\n1. $X\\sim B(1000, 0.5)$，故 $\\mu=np=500$，$\\sigma=\\sqrt{np(1-p)}=\\sqrt{250}\\approx 15.811$。\n2. 由棣莫弗-拉普拉斯中心极限定理：\n$$P(480<X<520) \\approx \\Phi\\left(\\frac{520-500}{\\sqrt{250}}\\right) - \\Phi\\left(\\frac{480-500}{\\sqrt{250}}\\right) = 2\\Phi(1.265)-1 \\approx 2\\times 0.897 - 1 = 0.794.$$",
+      "figures": [],
+      "topics": [
+        "中心极限定理",
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl05_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率05-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设随机变量序列 $X_1, X_2, \\dots, X_n, \\dots$ 独立同分布，且数学期望 $E(X_i)=\\mu$ 存在（不假设方差存在），则关于 $\\bar X_n = \\frac{1}{n}\\sum_{i=1}^n X_i \\xrightarrow{P} \\mu$ 是否成立及其依据，下列说法正确的是（ ）。",
+      "options": {
+        "A": "不成立，大数定律必须要求方差存在",
+        "B": "成立，依据是辛钦大数定律",
+        "C": "成立，依据是切比雪夫大数定律",
+        "D": "成立，依据是列维-林德伯格中心极限定理"
+      },
+      "hint": "**【考点与分值定位】** 概率05｜三大数定律的适用条件精准辨析\n**【关键公式】** 切比雪夫大数定律要求方差有界；辛钦大数定律仅要求独立同分布且期望存在（不要求方差存在）！\n**【解题提示】** 这是考研数一经典概念辨析题：独立同分布 + 期望存在 = 辛钦大数定律。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n- **辛钦大数定律**：独立同分布（i.i.d.）且数学期望 $E(X_i)=\\mu$ 存在（**不要求方差存在**），即可保证 $\\bar X_n\\xrightarrow{P}\\mu$。\n- **切比雪夫大数定律**：不要求同分布，但要求方差存在且一致有界。\n- **伯努利大数定律**：是二项试验频率收敛于概率的特例。",
+      "figures": [],
+      "topics": [
+        "大数定律"
+      ]
+    },
+    {
+      "id": "m1_28_gl05_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率05-4",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $X_1,\\dots,X_{36}$ 独立同分布且均服从 $U(0,1)$，利用中心极限定理近似求 $P\\left(\\sum_{i=1}^{36} X_i > 21\\right) \\approx \\underline{\\hspace{3em}}$（已知 $\\Phi(1.73)\\approx 0.9582$）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率05｜列维-林德伯格中心极限定理（独立同分布和近似）\n**【关键公式】** $U(0,1)$ 的期望 $\\frac{1}{2}$、方差 $\\frac{1}{12}$；和 $S=\\sum_{i=1}^{36}X_i$ 近似服从 $N(18, 3)$。\n**【解题提示】** $\\frac{21-18}{\\sqrt{3}}=\\sqrt{3}\\approx 1.732$，所求为右尾概率 $1-\\Phi(1.73)$。",
+      "answer": "0.0418",
+      "explanation": "**【标准答案】** $0.0418$\n\n**【分步解析】**\n1. $X_i\\sim U(0,1)$，故 $E(X_i)=0.5,\\;D(X_i)=\\dfrac{1}{12}$。\n2. 记 $S=\\sum_{i=1}^{36}X_i$，则 $E(S)=36\\times 0.5=18$，$D(S)=36\\times\\dfrac{1}{12}=3$，标准差 $\\sqrt{3}\\approx 1.732$。\n3. 由列维-林德伯格中心极限定理：\n$$P(S>21) = 1 - P(S\\le 21) \\approx 1 - \\Phi\\left(\\frac{21-18}{\\sqrt{3}}\\right) \\approx 1 - \\Phi(1.73) = 1 - 0.9582 = 0.0418.$$",
+      "figures": [],
+      "topics": [
+        "中心极限定理",
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl06_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率06-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设总体 $X$ 满足 $E(X)=2,\\;D(X)=3$，$X_1,\\dots,X_9$ 为简单随机样本，$\\bar X$ 为样本均值，$S^2$ 为样本方差，则 $E(\\bar X)$、$D(\\bar X)$、$E(S^2)$ 依次为（ ）。",
+      "options": {
+        "A": "$2,\\; \\frac{1}{3},\\; 3$",
+        "B": "$2,\\; 3,\\; 3$",
+        "C": "$2,\\; \\frac{1}{3},\\; \\frac{8}{3}$",
+        "D": "$2,\\; \\frac{1}{9},\\; 3$"
+      },
+      "hint": "**【考点与分值定位】** 概率06｜样本均值与样本方差的数字特征（无总体正态假设也成立！）\n**【关键公式】** $E(\\bar X)=\\mu,\\;D(\\bar X)=\\frac{\\sigma^2}{n},\\;E(S^2)=\\sigma^2$。\n**【解题提示】** 这三个公式对任意二阶矩存在的总体均成立，注意 $S^2$ 分母为 $n-1$ 故期望恰为 $\\sigma^2$。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n由简单随机样本数字特征性质（无需正态假设）：\n- $E(\\bar X) = E(X) = 2$；\n- $D(\\bar X) = \\dfrac{D(X)}{n} = \\dfrac{3}{9} = \\dfrac{1}{3}$；\n- $E(S^2) = D(X) = 3$。",
+      "figures": [],
+      "topics": [
+        "抽样分布",
+        "数学期望",
+        "方差"
+      ]
+    },
+    {
+      "id": "m1_28_gl06_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率06-2",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设 $X_1, X_2, \\dots, X_9$ 是来自标准正态总体 $N(0,1)$ 的简单随机样本，则统计量 $T_1 = \\sum_{i=1}^9 X_i^2$ 与 $T_2 = \\dfrac{X_1}{\\sqrt{\\frac{1}{8}\\sum_{i=2}^9 X_i^2}}$ 分别服从（ ）。",
+      "options": {
+        "A": "$\\chi^2(8),\\; t(9)$",
+        "B": "$\\chi^2(9),\\; t(8)$",
+        "C": "$\\chi^2(9),\\; t(9)$",
+        "D": "$\\chi^2(8),\\; F(1,8)$"
+      },
+      "hint": "**【考点与分值定位】** 概率06｜$\\chi^2$ 分布与 $t$ 分布的标准构造定义\n**【关键公式】** $n$ 个独立标准正态平方和 $\\sim\\chi^2(n)$；独立 $N(0,1)$ 除以 $\\sqrt{\\chi^2(k)/k}\\sim t(k)$。\n**【解题提示】** 注意 $T_2$ 中分子 $X_1$ 与分母 $X_2,\\dots,X_9$ 相互独立，分母含 8 个平方项！",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. $X_1,\\dots,X_9\\stackrel{\\text{i.i.d.}}{\\sim}N(0,1)$，故平方和 $T_1=\\sum_{i=1}^9 X_i^2 \\sim \\chi^2(9)$。\n2. 分子 $X_1\\sim N(0,1)$，分母中 $\\sum_{i=2}^9 X_i^2\\sim\\chi^2(8)$ 且与 $X_1$ 相互独立，由 $t$ 分布定义得 $T_2\\sim t(8)$。",
+      "figures": [],
+      "topics": [
+        "抽样分布",
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl06_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率06-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $X_1,\\dots,X_{25}$ 是来自正态总体 $N(\\mu, 9)$ 的简单随机样本，已知 $\\Phi(2)=0.9772$，则 $P(|\\bar X - \\mu| < 1.2) = \\underline{\\hspace{3em}}$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率06｜正态总体样本均值的精确分布\n**【关键公式】** $\\bar X\\sim N(\\mu, \\sigma^2/n)$，本题标准差为 $\\sigma/\\sqrt{n} = 3/5 = 0.6$。\n**【解题提示】** $1.2 / 0.6 = 2$，对称区间概率为 $2\\Phi(2)-1$。",
+      "answer": "0.9544",
+      "explanation": "**【标准答案】** $0.9544$\n\n**【分步解析】**\n因总体为 $N(\\mu, 9)$（$\\sigma=3$），$n=25$，故 $\\bar X\\sim N\\!\\left(\\mu, \\dfrac{9}{25}\\right)$，标准差为 $0.6$。\n标准化得：\n$$P(|\\bar X-\\mu|<1.2) = P\\left(\\left|\\frac{\\bar X-\\mu}{0.6}\\right| < 2\\right) = 2\\Phi(2)-1 = 2\\times 0.9772 - 1 = 0.9544.$$",
+      "figures": [],
+      "topics": [
+        "抽样分布",
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl06_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率06-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设随机变量 $U \\sim \\chi^2(10)$，$V \\sim F(6, 8)$，则 $E(U)$、$D(U)$ 及 $\\dfrac{1}{V}$ 的分布依次为（ ）。",
+      "options": {
+        "A": "$10,\\; 10,\\; F(8,6)$",
+        "B": "$10,\\; 20,\\; F(6,8)$",
+        "C": "$10,\\; 20,\\; F(8,6)$",
+        "D": "$20,\\; 10,\\; F(8,6)$"
+      },
+      "hint": "**【考点与分值定位】** 概率06｜$\\chi^2$ 分布数字特征与 $F$ 分布倒数性质\n**【关键公式】** $\\chi^2(n)$ 的期望为 $n$、方差为 $2n$；若 $V\\sim F(n_1,n_2)$ 则 $\\frac{1}{V}\\sim F(n_2,n_1)$。\n**【解题提示】** 牢记 $\\chi^2(n)$ 方差是自由度的 2 倍，$F$ 分布取倒数两个自由度互换。",
+      "answer": "C",
+      "explanation": "**【标准答案】** (C)\n\n**【分步解析】**\n1. $\\chi^2(10)$ 分布的期望 $E(U)=10$，方差 $D(U)=2\\times 10=20$。\n2. 由 $F$ 分布定义，$V=\\dfrac{Y_1/6}{Y_2/8}\\sim F(6,8)$，取倒数 $\\dfrac{1}{V}=\\dfrac{Y_2/8}{Y_1/6}\\sim F(8,6)$。",
+      "figures": [],
+      "topics": [
+        "抽样分布",
+        "数学期望",
+        "方差"
+      ]
+    },
+    {
+      "id": "m1_28_gl07_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率07-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设总体 $X \\sim U(0, \\theta)\\;(\\theta>0)$，$X_1,\\dots,X_n$ 为简单随机样本，则参数 $\\theta$ 的矩估计量 $\\hat\\theta_{\\mathrm{MM}}$ 与最大似然估计量 $\\hat\\theta_{\\mathrm{MLE}}$ 分别为（ ）。",
+      "options": {
+        "A": "$\\hat\\theta_{\\mathrm{MM}}=2\\bar X,\\quad \\hat\\theta_{\\mathrm{MLE}}=2\\bar X$",
+        "B": "$\\hat\\theta_{\\mathrm{MM}}=2\\bar X,\\quad \\hat\\theta_{\\mathrm{MLE}}=\\max_{1\\le i\\le n} X_i$",
+        "C": "$\\hat\\theta_{\\mathrm{MM}}=\\bar X,\\quad \\hat\\theta_{\\mathrm{MLE}}=\\max_{1\\le i\\le n} X_i$",
+        "D": "$\\hat\\theta_{\\mathrm{MM}}=\\max_{1\\le i\\le n} X_i,\\quad \\hat\\theta_{\\mathrm{MLE}}=2\\bar X$"
+      },
+      "hint": "**【考点与分值定位】** 概率07｜均匀分布参数 $\\theta$ 的矩估计与边界型 MLE（经典易混！）\n**【关键公式】** 矩估计令 $E(X)=\\frac{\\theta}{2}=\\bar X$；MLE 因似然函数 $\\theta^{-n}$ 单调减且 $\\theta\\ge\\max x_i$，取下界 $\\max X_i$。\n**【解题提示】** 这是考研高频易错点：对均匀分布 $U(0,\\theta)$，求导找不到驻点，必须用单调性看定义域边界！",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. **矩估计**：$E(X)=\\dfrac{\\theta}{2}$，令 $\\dfrac{\\hat\\theta}{2}=\\bar X$，得 $\\hat\\theta_{\\mathrm{MM}}=2\\bar X$。\n2. **最大似然估计**：似然函数 $L(\\theta)=\\theta^{-n}\\;(\\theta\\ge\\max_{1\\le i\\le n} x_i)$。$L(\\theta)$ 关于 $\\theta$ 严格单调递减，故在允许的最小值处取最大，即 $\\hat\\theta_{\\mathrm{MLE}}=\\max_{1\\le i\\le n} X_i$。",
+      "figures": [],
+      "topics": [
+        "参数估计"
+      ]
+    },
+    {
+      "id": "m1_28_gl07_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率07-2",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设 $X_1,\\dots,X_n$ 是来自正态总体 $N(\\mu, 1)$ 的简单随机样本。证明样本均值 $\\bar X$ 是 $\\mu$ 的无偏估计量，求 $D(\\bar X)$，并证明 $\\bar X$ 具有一致性（相合性）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率07｜估计量的评选标准（无偏性、有效性、一致性）\n**【关键公式】** 无偏性：$E(\\hat\\theta)=\\theta$；一致性充分条件：$E(\\hat\\theta)\\to\\theta$ 且 $D(\\hat\\theta)\\to 0$。\n**【解题提示】** 用切比雪夫不等式 $P(|\\bar X-\\mu|\\ge\\varepsilon)\\le\\frac{D(\\bar X)}{\\varepsilon^2}=\\frac{1}{n\\varepsilon^2}\\to 0$ 严格证出依概率收敛。",
+      "answer": "E(X̄)=μ 无偏；D(X̄)=1/n → 0，由切比雪夫不等式 X̄ 依概率收敛于 μ，具一致性",
+      "explanation": "**【标准证明】**\n1. **无偏性**：$E(\\bar X) = \\dfrac{1}{n}\\sum_{i=1}^n E(X_i) = \\dfrac{n\\mu}{n} = \\mu$，故 $\\bar X$ 是 $\\mu$ 的无偏估计量。\n2. **方差**：由样本独立性，$D(\\bar X) = \\dfrac{1}{n^2}\\sum_{i=1}^n D(X_i) = \\dfrac{n\\cdot 1}{n^2} = \\dfrac{1}{n}$。\n3. **一致性**：对任意 $\\varepsilon>0$，由切比雪夫不等式\n$$0 \\le P(|\\bar X - \\mu|\\ge\\varepsilon) \\le \\frac{D(\\bar X)}{\\varepsilon^2} = \\frac{1}{n\\varepsilon^2} \\xrightarrow{n\\to\\infty} 0,$$\n即 $\\bar X \\xrightarrow{P} \\mu$，故 $\\bar X$ 是 $\\mu$ 的一致估计量。",
+      "figures": [],
+      "topics": [
+        "参数估计",
+        "大数定律"
+      ]
+    },
+    {
+      "id": "m1_28_gl07_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率07-3",
+      "qtype": "fill",
+      "is_plot": false,
+      "stem": "设 $X_1,\\dots,X_{25}$ 来自正态总体 $N(\\mu, 9)$，测得样本均值 $\\bar x=10$，则 $\\mu$ 的置信度为 $95\\%$ 的双侧置信区间为 $\\underline{\\hspace{4em}}$（已知 $u_{0.025}=1.96$）。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率07｜方差已知时正态总体均值的区间估计（数一高频）\n**【关键公式】** $\\left(\\bar x - u_{\\alpha/2}\\frac{\\sigma}{\\sqrt{n}},\\; \\bar x + u_{\\alpha/2}\\frac{\\sigma}{\\sqrt{n}}\\right)$。\n**【解题提示】** $\\sigma=3,\\;\\sqrt{n}=5$，半宽 $=1.96\\times 0.6=1.176$。",
+      "answer": "(8.824, 11.176)",
+      "explanation": "**【标准答案】** $(8.824,\\; 11.176)$\n\n**【分步解析】**\n1. 方差 $\\sigma^2=9$（$\\sigma=3$）已知，采用 $U$ 枢轴量；$\\alpha=0.05$，双侧分位数 $u_{0.025}=1.96$。\n2. 计算半宽：$1.96\\times\\dfrac{3}{\\sqrt{25}} = 1.96\\times 0.6 = 1.176$。\n3. 置信区间为 $(10 - 1.176,\\; 10 + 1.176) = (8.824,\\; 11.176)$。",
+      "figures": [],
+      "topics": [
+        "参数估计",
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl07_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率07-4",
+      "qtype": "big",
+      "is_plot": false,
+      "stem": "设总体 $X \\sim B(1, p)\\;(0<p<1)$（0-1 分布），$X_1,\\dots,X_n$ 为简单随机样本，求未知参数 $p$ 的最大似然估计量 $\\hat p$。",
+      "options": {},
+      "hint": "**【考点与分值定位】** 概率07｜离散型总体最大似然估计标准四步法\n**【关键公式】** 分布律统一写为 $P(X=x)=p^x(1-p)^{1-x}\\;(x=0,1)$，取对数似然求导令零。\n**【解题提示】** 记 $k=\\sum x_i$，对 $\\ell(p)=k\\ln p+(n-k)\\ln(1-p)$ 求导得 $\\hat p=\\frac{k}{n}=\\bar X$。",
+      "answer": "p̂ = X̄",
+      "explanation": "**【标准答案】** $\\hat p = \\bar X = \\dfrac{1}{n}\\sum_{i=1}^n X_i$\n\n**【分步解析】**\n1. **写似然函数**：$L(p)=\\prod_{i=1}^n p^{x_i}(1-p)^{1-x_i} = p^{\\sum x_i}(1-p)^{n-\\sum x_i}$。\n2. **取对数似然**：$\\ln L(p) = \\left(\\sum x_i\\right)\\ln p + \\left(n-\\sum x_i\\right)\\ln(1-p)$。\n3. **求导令零**：\n$$\\frac{\\mathrm{d}\\ln L}{\\mathrm{d}p} = \\frac{\\sum x_i}{p} - \\frac{n-\\sum x_i}{1-p} = 0 \\implies (1-p)\\sum x_i = p\\left(n-\\sum x_i\\right) \\implies np = \\sum x_i.$$\n4. 解得最大似然估计量 $\\hat p = \\bar X$（即样本成功频率）。",
+      "figures": [],
+      "topics": [
+        "参数估计"
+      ]
+    },
+    {
+      "id": "m1_28_gl08_1",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率08-1",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "在对正态总体均值作假设检验 $H_0:\\mu=\\mu_0$ 对 $H_1:\\mu\\ne\\mu_0$ 时，给定显著性水平 $\\alpha=0.05$。关于第一类错误与第二类错误，下列说法正确的是（ ）。",
+      "options": {
+        "A": "第一类错误是 $H_0$ 为真却拒绝 $H_0$（弃真），概率为 $0.05$；第二类错误是 $H_0$ 为假却不拒绝 $H_0$（取伪）",
+        "B": "第一类错误概率为 $\\alpha=0.05$，第二类错误概率必为 $1-\\alpha=0.95$",
+        "C": "第一类错误是「取伪」，第二类错误是「弃真」",
+        "D": "在样本量固定时，减小 $\\alpha$ 也会同时减小 $\\beta$"
+      },
+      "hint": "**【考点与分值定位】** 概率08｜假设检验的两类错误（弃真 vs 取伪）\n**【关键公式】** 第一类错误（弃真）：$H_0$ 为真却拒绝 $H_0$，概率 $=\\alpha$；第二类错误（取伪）：$H_0$ 为假却不拒绝 $H_0$，概率 $=\\beta$。\n**【解题提示】** 样本量固定时 $\\alpha$ 与 $\\beta$ 此消彼长，且一般 $\\alpha+\\beta\\ne 1$！",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n- **第一类错误（弃真）**：原假设 $H_0$ 实际为真，但检验决策拒绝了 $H_0$，其犯错概率控制为显著性水平 $\\alpha=0.05$。\n- **第二类错误（取伪）**：原假设 $H_0$ 实际为假，但检验决策没有拒绝 $H_0$，其概率记为 $\\beta$，依赖于真实的 $\\mu$ 值，并不等于 $1-\\alpha$ 或 $0.05$。",
+      "figures": [],
+      "topics": [
+        "假设检验"
+      ]
+    },
+    {
+      "id": "m1_28_gl08_2",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率08-2",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设总体 $X\\sim N(\\mu, 1)$，抽取容量 $n=16$ 的样本测得 $\\bar x=5.2$。在显著性水平 $\\alpha=0.05$ 下检验 $H_0:\\mu=5$ 对 $H_1:\\mu\\ne 5$（已知 $u_{0.025}=1.96$），则检验统计量观测值 $u$ 与结论为（ ）。",
+      "options": {
+        "A": "$u=0.8$，拒绝 $H_0$",
+        "B": "$u=0.8$，不拒绝 $H_0$",
+        "C": "$u=3.2$，拒绝 $H_0$",
+        "D": "$u=0.2$，不拒绝 $H_0$"
+      },
+      "hint": "**【考点与分值定位】** 概率08｜方差已知单个正态总体均值的双侧 $U$ 检验\n**【关键公式】** $U = \\dfrac{\\bar X - \\mu_0}{\\sigma/\\sqrt{n}}$，双侧拒绝域 $|U|\\ge u_{\\alpha/2}$。\n**【解题提示】** 代入算出 $u=(5.2-5)/(1/4)=0.8$，比较 $|u|$ 与 $1.96$；注意规范措辞为「不拒绝 $H_0$」。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n1. 计算检验统计量观测值：$u = \\dfrac{\\bar x - \\mu_0}{\\sigma/\\sqrt{n}} = \\dfrac{5.2 - 5}{1/\\sqrt{16}} = 0.8$。\n2. 双侧拒绝域为 $|u|\\ge u_{0.025}=1.96$。\n3. 因 $|0.8|<1.96$，未落入拒绝域，故在 $\\alpha=0.05$ 下**不拒绝 $H_0$**（无充分证据认为 $\\mu\\ne 5$）。",
+      "figures": [],
+      "topics": [
+        "假设检验",
+        "正态分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl08_3",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率08-3",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "设总体 $X\\sim N(\\mu,\\sigma^2)$（$\\mu$ 未知），抽样 $n=10$ 得样本方差 $s^2=2$。在 $\\alpha=0.05$ 下作右侧检验 $H_0:\\sigma^2=1$ 对 $H_1:\\sigma^2>1$（已知 $\\chi^2_{0.05}(9)=16.919$），则统计量观测值与决策为（ ）。",
+      "options": {
+        "A": "$\\chi^2=18$，落入右侧拒绝域，拒绝 $H_0$",
+        "B": "$\\chi^2=18$，未落入拒绝域，不拒绝 $H_0$",
+        "C": "$\\chi^2=20$，拒绝 $H_0$",
+        "D": "$\\chi^2=9$，不拒绝 $H_0$"
+      },
+      "hint": "**【考点与分值定位】** 概率08｜均值未知时正态总体方差的 $\\chi^2$ 检验\n**【关键公式】** $\\chi^2 = \\dfrac{(n-1)S^2}{\\sigma_0^2} \\sim \\chi^2(n-1)$，右侧拒绝域 $\\chi^2\\ge\\chi^2_\\alpha(n-1)$。\n**【解题提示】** 注意自由度是 $n-1=9$，统计量 $=9\\times 2/1=18$。",
+      "answer": "A",
+      "explanation": "**【标准答案】** (A)\n\n**【分步解析】**\n1. $\\mu$ 未知，检验方差采用 $\\chi^2$ 统计量：$\\chi^2 = \\dfrac{(n-1)s^2}{\\sigma_0^2} = \\dfrac{(10-1)\\times 2}{1} = 18$。\n2. 备择假设为右侧 $H_1:\\sigma^2>1$，拒绝域为 $\\chi^2 \\ge \\chi^2_{0.05}(9) = 16.919$。\n3. 因 $18 > 16.919$，落入拒绝域，故**拒绝 $H_0$**，认为 $\\sigma^2>1$。",
+      "figures": [],
+      "topics": [
+        "假设检验",
+        "抽样分布"
+      ]
+    },
+    {
+      "id": "m1_28_gl08_4",
+      "set": "28概率精练·01–08册",
+      "qnum": "概率08-4",
+      "qtype": "choice",
+      "is_plot": false,
+      "stem": "某假设检验计算得到的 $p$ 值为 $p = 0.012$，则在显著性水平 $\\alpha=0.05$ 与 $\\alpha=0.01$ 下，决策依次应为（ ）。",
+      "options": {
+        "A": "$\\alpha=0.05$ 不拒绝 $H_0$；$\\alpha=0.01$ 拒绝 $H_0$",
+        "B": "$\\alpha=0.05$ 拒绝 $H_0$；$\\alpha=0.01$ 不拒绝 $H_0$",
+        "C": "两种水平下均拒绝 $H_0$",
+        "D": "两种水平下均不拒绝 $H_0$"
+      },
+      "hint": "**【考点与分值定位】** 概率08｜$p$ 值法决策准则\n**【关键公式】** $p$ 值是拒绝 $H_0$ 的最小显著性水平：若 $p\\le\\alpha$ 则拒绝 $H_0$，若 $p>\\alpha$ 则不拒绝 $H_0$。\n**【解题提示】** 记住「小 $p$ 拒绝」：$0.012\\le 0.05$（拒绝），$0.012>0.01$（不拒绝）。",
+      "answer": "B",
+      "explanation": "**【标准答案】** (B)\n\n**【分步解析】**\n由 $p$ 值法准则（$p\\le\\alpha$ 时拒绝 $H_0$）：\n- 当 $\\alpha=0.05$ 时，$p=0.012\\le 0.05$，**拒绝 $H_0$**；\n- 当 $\\alpha=0.01$ 时，$p=0.012>0.01$，**不拒绝 $H_0$**。",
+      "figures": [],
+      "topics": [
+        "假设检验"
+      ]
     }
   ],
-  "cheatsheet_md": "# 2026 考研数学一 · 11 天零基础背题抢分作战地图（12 月 8 日 – 12 月 18 日）\n\n> 适用对象：大学期间没学过数学、距离 12 月 19 日考试仅剩 11 天、目标“走背题策略把最固定、最好拿的分稳稳抓到手，考出不难看的体面成绩”  \n> 命题依据：严格统计近 6 年（2020–2025）考研数学一真题（尤其是 2021–2025 新题型结构：10 选择 × 5 分 + 6 填空 × 5 分 + 6 解答 = 150 分）  \n> 配套资料：3 套全真抢分模拟卷（每套含**「带公式与提示的刷题卷」** + **「Python 复算 100% 核验的极致详尽解析答案册」**，共 66 道高频母题）\n\n---\n\n## 一、先定军心：11 天零基础，能靠“背题”拿多少分？\n\n很多人觉得考研数一 150 分遥不可及，那是因为他们想把所有偏题、难题、证明题全学会。但只要拆开 **2021–2025 近五年数一真题** 就会发现，卷子里的 150 分其实分成三截：\n\n| 分数段 | 分值占比 | 真题特点 | 11 天零基础策略 |\n|---|---|---|---|\n| **第一截：死套路必拿分** | **约 75–85 分** | 几乎年年考、步骤高度机械化，换个数字就能照葫芦画瓢（如：条件概率、数字特征、极限计算、方向导数、切平面、二次型正交化、矩阵高次幂、最大似然估计、一阶微分方程、极坐标二重积分） | **死背！把这 3 套卷里的对应母题背到闭眼能写步骤，目标实拿 60–75 分** |\n| **第二截：半套路蹭分题** | **约 35–40 分** | 稍微拐一个小弯（如：格林/高斯公式、级数审敛、变限积分极值、多元复合求导、二元极值、三大抽样分布） | **熟背前两步模板，选择靠排除法/特值法，大题写对公式和前两步拿过程分，目标实拿 15–25 分** |\n| **第三截：高难压轴/证明题** | **约 25–35 分** | 中值定理构造辅助函数证明（第 19/20 题常见）、抽象矩阵高难推理、复杂曲线曲面积分 | **战略性放弃！考场绝不死磕超过 5 分钟，只写能写的第 (1) 问或基本定义蹭 2–4 分，把全部时间让给前面能拿的分** |\n\n**一句话结论**：只要你老老实实放弃最后 30 分难题，把这 3 套卷子里精选的 **66 道高频母题**按“看题干 → 看下面公式提示 → 对着详尽解析抄写两遍 → 盖住答案独立复现”的节奏走完，11 天冲击 **75–95 分**完全切合实际（数一全国国家线通常在 55–60 分左右，考到 75+ 已经相当体面）。\n\n---\n\n## 二、2021–2025 数一真题高频拿分点统计（按性价比排序）\n\n按“**套路越死、背会越容易拿分**”从高到低排好优先级，后面 3 套卷子的 66 道题全部精准对标下表：\n\n| 抢分优先级 | 题型与模块 | 2021–2025 真题考频实录 | 常规分值 | 为什么零基础最该先背它 |\n|---|---|---|---|---|\n| **S 级（闭眼必背）** | **线代唯一大题**（二次型正交化 / 矩阵高次幂 $A^n$ / 方程组通解） | 2022 T21、2023 T21、2024 T21 **年年必考** | **12 分** | 全卷步骤最死的 12 分！永远是「写矩阵 $A$ → 求特征值 → 求特征向量 → 正交单位化 → 写结果」五步流水线 |\n| **S 级（闭眼必背）** | **概率唯一大题**（最大似然估计+无偏性 / 二维密度+协方差+分布函数法） | 2022 T22、2023 T22、2024 T22 **年年必考** | **12 分** | 两大固定模板二选一：似然函数“连乘 → 取 $\\ln$ → 求导令 0”，步骤比高中数学还固定 |\n| **S 级（闭眼必背）** | **概率小题**（条件概率+独立事件、数字特征 $E/D/\\mathrm{Cov}$、常见分布） | 2022 T8/T16、2023 T8/T16、2024 T8/T9/T16、2025 T8/T9/T16 **连续 4 年必考** | **15–20 分** | 填空第 16 题连续 4 年都是高中水平条件概率！期望方差套线性公式直接出数 |\n| **S 级（闭眼必背）** | **高数极限与等价无穷小 / 泰勒** | 2021 T1/T3、2022 T1、2023 T1/T11、2024 T4/T11、2025 T11 **年年 1–2 题** | **5–10 分** | 背熟 5 条泰勒展开 + 7 组等价无穷小 + $1^\\infty$ 万能公式，5 分钟内稳拿 |\n| **S 级（闭眼必背）** | **线代小题**（二次型惯性指数配方法、矩阵秩与线性相关、特征值与迹） | 2021 T5、2022 T5/T7、2023 T5/T6/T7、2024 T5/T6/T7、2025 T5/T6/T7 | **15–20 分** | 二次型配方法数正负平方项个数，10 秒拿 5 分；矩阵迹等于特征值之和 |\n| **A 级（重点背）** | **高数送分小计算**（切平面、方向导数与梯度、傅里叶狄利克雷收敛、二重积分换序） | 2022 T11、2023 T12/T13、2024 T13、2025 T4/T12/T13 | **10–15 分** | 每个考点只有 1 条核心公式，套进去就能算对，完全不拐弯 |\n| **A 级（重点背）** | **高数基础大题 T17/T18**（一阶/二阶微分方程、极坐标二重积分、二元极值 $AC-B^2$、有理函数定积分） | 2022 T17/T18、2023 T17/T18、2024 T17/T18、2025 T17 | **22 分** | 占解答题近三分之一分值，套公式求导解方程就行，背熟 4 个模板保底拿 15+ 分 |\n| **B 级（背模板蹭高分）** | **曲线曲面积分**（格林公式、高斯公式）与 **级数审敛/和函数** | 2022 T19、2023 T4/T19、2024 T3/T20、2025 T2/T14/T20 | **12–17 分** | 高斯公式和格林公式只要背熟“求偏导加起来变成常规积分”，大题能抢 8–12 分 |\n| **C 级（考场放弃/只蹭步）** | 中值定理证明大题（罗尔/泰勒不等式） | 2022 T20、2023 T20、2024 T19、2025 T19 | **12 分** | 零基础最难啃，背一个通用泰勒展开起手式蹭 2–4 分即可，绝不耗时间 |\n\n---\n\n## 三、11 天逐日背题作战日程表（12 月 8 日 – 12 月 18 日）\n\n每天投入 **4–6 小时**，严格按“**三遍法**”背题：\n- **第 1 遍（看懂）**：读题干 → 看题干下方【要用到的公式】与【提示】 → 对着答案册逐行看懂，自己抄写一遍核心步骤；\n- **第 2 遍（半闭卷）**：只看题干和下方公式提示，拿空白草稿纸自己算，卡壳了瞄一眼解析继续算；\n- **第 3 遍（脱稿）**：盖住答案，能把“第一步干嘛、第二步干嘛、公式怎么代”顺下来。\n\n| 日期 | 距离考试 | 当天背题任务 | 当天必须背熟的保底分 |\n|---|---|---|---|\n| **12 月 8 日（第 1 天）** | 11 天 | 先花 30 分钟扫一遍《00_零基础前置补课》符号表；精背 **第一套卷：选择题 1–10 + 填空题 11–16** | 拿稳基础选择+填空套路（极限、二次型、概率） |\n| **12 月 9 日（第 2 天）** | 10 天 | 精背 **第一套卷：解答题 17–22**（重点死背 T17 微分方程、T18 二元极值、T21 正交化二次型、T22 最大似然估计） | 掌握 4 道最核心大题流水线（约 46 分模板） |\n| **12 月 10 日（第 3 天）** | 9 天 | **二刷第一套卷全部 22 题**（盖住答案只看题干与提示，标记卡壳题重抄一遍） | 第一套卷能独立复现 80% 以上步骤 |\n| **12 月 11 日（第 4 天）** | 8 天 | 精背 **第二套卷：选择题 1–10 + 填空题 11–16** | 补齐幂级数、傅里叶、抽样分布、假设检验模板 |\n| **12 月 12 日（第 5 天）** | 7 天 | 精背 **第二套卷：解答题 17–22**（重点死背 T17 有理积分、T18 极坐标二重积分、T21 矩阵高次幂 $A^n$、T22 二维密度与协方差） | 补齐第二组核心大题流水线 |\n| **12 月 13 日（第 6 天）** | 6 天 | **二刷第二套卷全部 22 题** + 回看第一套卷标记的卡壳题 | 两套卷核心 44 题套路全部打通 |\n| **12 月 14 日（第 7 天）** | 5 天 | 精背 **第三套卷：选择题 1–10 + 填空题 11–16** | 补齐数列极限、泊松近似、切比雪夫、方向导数 |\n| **12 月 15 日（第 8 天）** | 4 天 | 精背 **第三套卷：解答题 17–22**（重点死背 T18 切平面+闭区域最值、T19 格林/高斯公式、T21 含参线性方程组、T22 矩估计+MSE） | 66 道母题全部走完第一遍 |\n| **12 月 16 日（第 9 天）** | 3 天 | **二刷第三套卷全部 22 题**，整理自己最容易算错的 15 道错题 | 第三套卷独立复现 80% 以上 |\n| **12 月 17 日（第 10 天）** | 2 天 | **脱稿限时模考**：从 2024 或 2025 真实真题中挑一套，严格按上午 8:30–11:30 考 3 小时（感受节奏，不会的果断跳过，用背过的模板抢分） | 练出考场取舍节奏，不怕生题 |\n| **12 月 18 日（第 11 天）** | 1 天 | **不做新题！** 只背本篇第四节「考前 1 页救命公式卡」 + 快速翻看 3 套卷子里标红的 20 道高频大题起手式，早睡 | 稳住心态，保持手感上考场 |\n\n---\n\n## 四、考前 1 页救命公式卡（进考场前最后背一遍）\n\n### 1. 高等数学（背熟这 8 组，能套一半高数题）\n- **7 组等价无穷小（$x \\to 0$，仅限乘除因子整体替换）**：\n  $$\\sin x \\sim x,\\quad \\tan x \\sim x,\\quad \\arcsin x \\sim x,\\quad \\arctan x \\sim x,\\quad e^x - 1 \\sim x,\\quad \\ln(1+x) \\sim x,\\quad 1 - \\cos x \\sim \\frac{1}{2}x^2,\\quad (1+x)^\\alpha - 1 \\sim \\alpha x$$\n- **5 条核心泰勒展开（$x \\to 0$，加减相消必用）**：\n  $$e^x = 1 + x + \\frac{x^2}{2} + \\frac{x^3}{6} + o(x^3),\\qquad \\sin x = x - \\frac{x^3}{6} + o(x^3),\\qquad \\cos x = 1 - \\frac{x^2}{2} + \\frac{x^4}{24} + o(x^4)$$\n  $$\\tan x = x + \\frac{x^3}{3} + o(x^3),\\qquad \\ln(1+x) = x - \\frac{x^2}{2} + \\frac{x^3}{3} + o(x^3)$$\n- **$1^\\infty$ 型万能公式**（底数 $f \\to 1$，指数 $g \\to \\infty$）：\n  $$\\lim f(x)^{g(x)} = e^{\\lim g(x)[f(x)-1]}$$\n- **变限积分求导**：$\\frac{d}{dx}\\int_a^{\\varphi(x)} f(t)\\,dt = f(\\varphi(x))\\varphi'(x)$。\n- **一阶线性微分方程 $y' + P(x)y = Q(x)$ 通解公式**：\n  $$y = e^{-\\int P(x)\\,dx}\\left(\\int Q(x)e^{\\int P(x)\\,dx}\\,dx + C\\right)$$\n- **切平面与方向导数**：\n  - 曲面 $z = f(x,y)$ 在 $(x_0, y_0, z_0)$ 处切平面：$f_x'(x-x_0) + f_y'(y-y_0) - (z-z_0) = 0$；\n  - 方向导数：$\\frac{\\partial u}{\\partial l} = \\nabla u \\cdot \\mathbf{e}_l$，其中单位方向向量 $\\mathbf{e}_l = \\frac{\\mathbf{l}}{\\|\\mathbf{l}\\|}$；最大方向导数就是梯度模长 $\\|\\nabla u\\| = \\sqrt{u_x^2 + u_y^2 + u_z^2}$。\n- **二元函数极值判别**：先解 $f_x'=0, f_y'=0$ 得驻点；算 $A=f_{xx}'', B=f_{xy}'', C=f_{yy}''$；若 $AC-B^2 > 0$，则 $A>0$ 为极小值、$A<0$ 为极大值；若 $AC-B^2 < 0$ 不是极值。\n- **极坐标二重积分 & 格林/高斯公式**：\n  - 极坐标：$x = r\\cos\\theta,\\ y = r\\sin\\theta,\\ dx\\,dy = r\\,dr\\,d\\theta$（千万别忘乘 $r$！）；\n  - 格林公式（逆时针闭曲线 $L$）：$\\oint_L P\\,dx + Q\\,dy = \\iint_D \\left(\\frac{\\partial Q}{\\partial x} - \\frac{\\partial P}{\\partial y}\\right)dx\\,dy$；\n  - 高斯公式（闭曲面 $\\Sigma$ 外侧）：$\\iint_\\Sigma P\\,dy\\,dz + Q\\,dz\\,dx + R\\,dx\\,dy = \\iiint_\\Omega \\left(\\frac{\\partial P}{\\partial x} + \\frac{\\partial Q}{\\partial y} + \\frac{\\partial R}{\\partial z}\\right)dv$。\n\n### 2. 线性代数（背熟这 5 组，线代直接起飞）\n- **特征值与迹/行列式**：$\\sum \\lambda_i = \\mathrm{tr}(A)$（主对角线之和），$\\prod \\lambda_i = \\det(A)$。\n- **二次型矩阵填法**：$x_i^2$ 的系数直接放对角线 $a_{ii}$；交叉项 $c x_i x_j$ 的系数**除以 2** 对称放进 $a_{ij}$ 和 $a_{ji}$。\n- **正交化三步走**：求 $|\\lambda E - A| = 0$ 得特征值 → 解 $(\\lambda E - A)x = 0$ 得特征向量 → 同特征值的两个向量做施密特正交化 $\\beta_2 = \\alpha_2 - \\frac{(\\alpha_2,\\beta_1)}{(\\beta_1,\\beta_1)}\\beta_1$，全部除以各自长度单位化，按列拼成 $Q$，标准形就是 $\\lambda_1 y_1^2 + \\lambda_2 y_2^2 + \\lambda_3 y_3^2$。\n- **矩阵高次幂**：若 $A = P\\Lambda P^{-1}$，则 $A^n = P \\Lambda^n P^{-1}$（对角阵的 $n$ 次方只需把对角线上每个数分别 $n$ 次方！）。\n- **秩与解的个数**：齐次方程 $Ax = 0$（$n$ 个未知数）基础解系含 $n - r(A)$ 个解向量；非齐次 $Ax = b$ 有解 $\\iff r(A) = r(A \\mid b)$。\n\n### 3. 概率论与数理统计（背熟这 5 组，概率稳拿 20+ 分）\n- **条件概率与独立事件**：$P(A \\mid B) = \\frac{P(AB)}{P(B)}$；$P(A \\cup B) = P(A) + P(B) - P(AB)$；若 $A,B$ 独立，则 $P(AB) = P(A)P(B)$。\n- **期望、方差、协方差铁律**：\n  $$E(aX+bY+c) = aE(X)+bE(Y)+c,\\qquad D(X) = E(X^2) - [E(X)]^2$$\n  $$D(aX+bY+c) = a^2 D(X) + b^2 D(Y) + 2ab\\,\\mathrm{Cov}(X,Y),\\qquad \\mathrm{Cov}(X,Y) = E(XY) - E(X)E(Y)$$\n- **五大常考分布的 $E(X)$ 与 $D(X)$**：\n  - 二项 $B(n,p)$：$E=np,\\ D=np(1-p)$；泊松 $P(\\lambda)$：$E=\\lambda,\\ D=\\lambda$，且 $P\\{X=k\\}=\\frac{\\lambda^k}{k!}e^{-\\lambda}$；\n  - 均匀 $U(a,b)$：$E=\\frac{a+b}{2},\\ D=\\frac{(b-a)^2}{12}$；指数 $E(\\lambda)$（密度 $\\lambda e^{-\\lambda x}$）：$E=\\frac{1}{\\lambda},\\ D=\\frac{1}{\\lambda^2}$；正态 $N(\\mu,\\sigma^2)$：$E=\\mu,\\ D=\\sigma^2$。\n- **最大似然估计三步曲**：写连乘 $L(\\theta)=\\prod_{i=1}^n f(x_i;\\theta)$ → 两边取对数 $\\ln L(\\theta)$ → 对 $\\theta$ 求导令等于 $0$ 解出 $\\hat{\\theta}$。\n- **无偏性与均方误差**：无偏 $\\iff E(\\hat{\\theta}) = \\theta$；均方误差 $\\mathrm{MSE}(\\hat{\\theta}) = E[(\\hat{\\theta}-\\theta)^2] = D(\\hat{\\theta}) + [E(\\hat{\\theta})-\\theta]^2$。\n\n---\n\n## 五、考场 3 小时抢分时间表与保命法则\n\n1. **做题顺序（反直觉但最能多拿 15 分）**：\n   - 先扫 **填空 T16（概率）+ 选择 T5–T10（线代+概率）**（25 分钟）→ 拿最稳的 25–35 分，瞬间建立信心！\n   - 再做 **选择 T1–T4 + 填空 T11–T15**（35 分钟）→ 不会的超过 3 分钟立刻标记跳过，别死磕！\n   - 再全力拿下 **大题 T21（线代 12 分）+ T22（概率 12 分）+ T17（高数基础大题 10 分）+ T18（高数计算大题 12 分）**（80 分钟）→ 这四道大题合计 46 分，把你背熟的模板写得工工整整！\n   - 最后 40 分钟：**回攻 T19/T20（曲面积分先套高斯公式，中值证明写出泰勒展开或罗尔辅助函数蹭步）+ 复查跳过的选填题**。\n2. **选择题零基础保命技——特值代入法**：\n   - 遇到抽象函数 $f(x)$、抽象矩阵 $A$，直接令 $f(x) = x$、$x^2$、$e^x$，或令 $A = E$、$\\mathrm{diag}(1,2,0)$ 往四个选项里代，**排除 3 个错的，剩下的就是对的**，经常 30 秒白捡 5 分！\n3. **解答题蹭分法则**：\n   - 考研数学解答题是**按步给分**的！哪怕后面算不出来，只要写出“设辅助函数”“写出二次型矩阵 $A$”“写出特征多项式 $|\\lambda E - A| = 0$”“写出似然函数 $L(\\theta)$”“套出高斯/格林公式”，每写对一步就能稳拿 2–4 分，**千万不要留大段空白**！\n"
+  "cheatsheet_md": "# 28 考研数学（一）· 全年系统学习路线与全书公式速查\n\n> **题库同步说明**：本题库在保留原有 3 套 150 分考前母题冲刺卷（66 题）的基础上，已完整同步 28 考研数一全套 23 册核心分册（高数 01–09 / 线代 01–06 / 概率 01–08）的 105 道系统精练题，共计 **171 题**（全部经 SymPy 符号验算）。\n> **考试结构**：闭卷 180 分钟，满分 150 分（10 选择 × 5 分 + 6 填空 × 5 分 + 6 解答 × 70 分）；高数约 56%、线代约 22%、概率统计约 22%。\n\n## 全年复习三阶段节奏\n1. **基础阶段（3–6 月）**：按「28系统精练」高数 01–09 → 线代 01–06 → 概率 01–08 逐章学概念、默公式、做自测；\n2. **强化阶段（7–9 月）**：打通综合题型方法链与 2020–2025 真题分章训练，整理个人错题本起手式；\n3. **冲刺阶段（10–12 月）**：限时模拟原 3 套 150 分全真母题卷 + 近 6 年真题套卷，每日回顾下方公式总表与易错清单。\n\n---\n\n# 一、高等数学公式速查（默写用）\n\n> **使用方法**\n> 合上教材，先按表默写，再对照；每错一处，回到对应分册重看「适用条件」。公式**必须连同条件一起记**。\n\n## 1.1 极限与无穷小（$x\\to0$）\n\n$$\\lim\\frac{\\sin x}{x}=1,\\quad \\lim(1+x)^{1/x}=e,\\quad \\lim n^{1/n}=1$$\n$$\\sin x\\sim x,\\ \\tan x\\sim x,\\ \\arcsin x\\sim x,\\ \\arctan x\\sim x,\\ \\ln(1+x)\\sim x,\\ e^x-1\\sim x,\\ 1-\\cos x\\sim\\frac{x^2}{2},\\ (1+x)^\\alpha-1\\sim\\alpha x$$\n$$x-\\sin x\\sim\\frac{x^3}{6},\\ \\tan x-x\\sim\\frac{x^3}{3},\\ x-\\arctan x\\sim\\frac{x^3}{3},\\ \\tan x-\\sin x\\sim\\frac{x^3}{2},\\ x-\\ln(1+x)\\sim\\frac{x^2}{2}$$\n$1^\\infty$ 型：$\\lim f^g=e^{\\lim g(f-1)}$；定积分定义：$\\lim\\limits_{n\\to\\infty}\\dfrac1n\\sum f\\!\\left(\\dfrac in\\right)=\\int_0^1f(x)\\mathrm{d}x$。\n\n## 1.2 导数与泰勒\n\n$$(x^\\mu)'=\\mu x^{\\mu-1},\\ (\\ln x)'=\\frac1x,\\ (a^x)'=a^x\\ln a,\\ (\\arctan x)'=\\frac1{1+x^2},\\ (\\arcsin x)'=\\frac1{\\sqrt{1-x^2}}$$\n参数方程：$\\dfrac{\\mathrm{d}y}{\\mathrm{d}x}=\\dfrac{\\psi'}{\\varphi'}$，$\\dfrac{\\mathrm{d}^2y}{\\mathrm{d}x^2}=\\dfrac{1}{\\varphi'}\\dfrac{\\mathrm{d}}{\\mathrm{d}t}\\!\\left(\\dfrac{\\psi'}{\\varphi'}\\right)$；隐函数：$z_x=-\\dfrac{F_x}{F_z}$。\n$$e^x=\\sum\\frac{x^n}{n!},\\ \\sin x=\\sum\\frac{(-1)^nx^{2n+1}}{(2n+1)!},\\ \\cos x=\\sum\\frac{(-1)^nx^{2n}}{(2n)!},\\ \\ln(1+x)=\\sum\\frac{(-1)^{n-1}x^n}{n},\\ (1+x)^\\alpha=\\sum\\binom\\alpha n x^n$$\n极值判别：$\\Delta=AC-B^2$，$\\Delta>0$ 且 $A<0$ 极大、$A>0$ 极小；曲率 $K=\\dfrac{|y''|}{(1+y'^2)^{3/2}}$。\n\n## 1.3 积分\n\n| 公式 | 表达式 |\n|---|---|\n| 牛顿-莱布尼茨 | $\\int_a^bf=F(b)-F(a)$ |\n| 变限积分求导 | $\\dfrac{\\mathrm d}{\\mathrm dx}\\int_{\\psi(x)}^{\\varphi(x)}f(t)\\mathrm dt=f(\\varphi)\\varphi'-f(\\psi)\\psi'$ |\n| 分部积分 | $\\int u\\,\\mathrm dv=uv-\\int v\\,\\mathrm du$ |\n| 华里士 | $\\int_0^{\\pi/2}\\sin^nx\\,\\mathrm dx=\\int_0^{\\pi/2}\\cos^nx\\,\\mathrm dx$ |\n| $p$ 积分 | $\\int_1^\\infty x^{-p}\\mathrm dx$：$p>1$ 收敛；$\\int_0^1x^{-p}\\mathrm dx$：$p<1$ 收敛 |\n| 弧长 | $L=\\int\\sqrt{1+y'^2}\\mathrm dx$；极坐标 $\\int\\sqrt{r^2+r'^2}\\mathrm d\\theta$ |\n| 旋转体体积 | 绕 $x$ 轴 $\\pi\\int f^2\\mathrm dx$；绕 $y$ 轴 $2\\pi\\int x|f|\\mathrm dx$ |\n| 旋转侧面积 | $S=2\\pi\\int|f|\\sqrt{1+f'^2}\\mathrm dx$ |\n\n## 1.4 空间解析几何与重积分\n\n$$\\boldsymbol a\\cdot\\boldsymbol b=|\\boldsymbol a||\\boldsymbol b|\\cos\\theta,\\quad |\\boldsymbol a\\times\\boldsymbol b|=|\\boldsymbol a||\\boldsymbol b|\\sin\\theta,\\quad (\\boldsymbol a\\times\\boldsymbol b)\\cdot\\boldsymbol c=\\begin{vmatrix}a_x&a_y&a_z\\\\b_x&b_y&b_z\\\\c_x&c_y&c_z\\end{vmatrix}$$\n平面点法式 $A(x-x_0)+B(y-y_0)+C(z-z_0)=0$，点面距 $d=\\dfrac{|Ax_0+By_0+Cz_0+D|}{\\sqrt{A^2+B^2+C^2}}$；点线距 $d=\\dfrac{|\\overrightarrow{M_0M}\\times\\boldsymbol s|}{|\\boldsymbol s|}$。\n极坐标 $\\mathrm d\\sigma=r\\mathrm dr\\mathrm d\\theta$；柱面 $\\mathrm dv=r\\mathrm dr\\mathrm d\\theta\\mathrm dz$；球面 $\\mathrm dv=r^2\\sin\\varphi\\,\\mathrm dr\\mathrm d\\varphi\\mathrm d\\theta$；曲面面积 $\\iint_D\\sqrt{1+z_x^2+z_y^2}\\mathrm d\\sigma$。\n\n## 1.5 曲线曲面积分与三大公式\n\n$$\\text{格林：}\\oint_LP\\mathrm dx+Q\\mathrm dy=\\iint_D(Q_x-P_y)\\mathrm d\\sigma,\\qquad S_D=\\frac12\\oint_Lx\\mathrm dy-y\\mathrm dx$$\n$$\\text{高斯：}\\oiint_\\Sigma P\\mathrm dydz+Q\\mathrm dzdx+R\\mathrm dxdy=\\iiint_\\Omega(P_x+Q_y+R_z)\\mathrm dv$$\n$$\\text{斯托克斯：}\\oint_\\Gamma P\\mathrm dx+Q\\mathrm dy+R\\mathrm dz=\\iint_\\Sigma(\\nabla\\times\\boldsymbol F)\\cdot\\boldsymbol n\\,\\mathrm dS$$\n$$\\operatorname{div}\\boldsymbol F=P_x+Q_y+R_z,\\qquad \\operatorname{rot}\\boldsymbol F=(R_y-Q_z,\\ P_z-R_x,\\ Q_x-P_y)$$\n\n## 1.6 级数与微分方程\n\n$$\\sum q^n=\\frac1{1-q}\\ (|q|<1),\\quad \\sum\\frac1{n^p}\\ (p>1\\text{ 收敛}),\\quad \\sum\\frac{(-1)^{n-1}}n=\\ln2$$\n$R=1/\\rho,\\ \\rho=\\lim\\left|\\frac{a_{n+1}}{a_n}\\right|$ 或 $\\lim\\sqrt[n]{|a_n|}$；傅里叶 $a_n=\\frac1l\\int_{-l}^lf\\cos\\frac{n\\pi x}{l}\\mathrm dx,\\ b_n=\\frac1l\\int_{-l}^lf\\sin\\frac{n\\pi x}{l}\\mathrm dx$。\n一阶线性 $y'+\\!P(x)y=Q(x)$：$y=e^{-\\int P}\\!\\left[\\int Qe^{\\int P}\\mathrm dx+C\\right]$；二阶常系数 $r^2+pr+q=0$ 三种根对应三类通解；待定系数特解乘 $x^k$（$k$ 为特征根重数）。\n\n# 二、线性代数公式速查\n\n$$|kA|=k^n|A|,\\ |AB|=|A||B|,\\ |A^{-1}|=\\frac1{|A|},\\ |A^*|=|A|^{n-1},\\ AA^*=|A|E$$\n$$(AB)^{\\mathrm T}=B^{\\mathrm T}A^{\\mathrm T},\\ (AB)^{-1}=B^{-1}A^{-1},\\ r(AB)\\le\\min\\{r(A),r(B)\\},\\ AB=O\\Rightarrow r(A)+r(B)\\le n$$\n$r(A^*)=n\\ (r(A)=n),\\ 1\\ (r(A)=n-1),\\ 0\\ (r(A)\\le n-2)$；可逆 $\\iff|A|\\ne0\\iff r(A)=n\\iff$ 特征值全不为 $0$。\n向量组无关 $\\iff r=s$；$Ax=0$ 基础解系含 $n-r(A)$ 个解；$Ax=b$ 有解 $\\iff r(A)=r(A\\mid b)$，通解 $=\\eta^*+k_1\\xi_1+\\cdots$。\n特征值：$\\sum\\lambda_i=\\operatorname{tr}A,\\ \\prod\\lambda_i=|A|$；可对角化 $\\iff n$ 个无关特征向量；实对称必可正交对角化；$A^n=P\\Lambda^nP^{-1}$。\n二次型：$f=x^{\\mathrm T}Ax$（交叉项系数平分），惯性定理 $p+q=r(A)$；正定 $\\iff\\lambda_i>0\\iff$ 顺序主子式全正 $\\iff p=n$。\n\n# 三、概率论与数理统计速查\n\n## 3.1 核心公式\n\n$$P(A\\cup B)=P(A)+P(B)-P(AB),\\quad P(A\\mid B)=\\frac{P(AB)}{P(B)},\\quad P(A)=\\sum P(B_i)P(A\\mid B_i)$$\n$$E(X^2)=D(X)+[E(X)]^2,\\quad D(aX+b)=a^2D(X),\\quad \\operatorname{Cov}(X,Y)=E(XY)-E(X)E(Y)$$\n$$\\rho_{XY}=\\frac{\\operatorname{Cov}}{\\sqrt{D(X)D(Y)}},\\quad P(|X-EX|\\ge\\varepsilon)\\le\\frac{D(X)}{\\varepsilon^2}$$\n$$f_Y(y)=f_X(h(y))|h'(y)|,\\quad f_Z(z)=\\int f_X(x)f_Y(z-x)\\mathrm dx$$\n$$F_{\\max}=F_XF_Y,\\quad F_{\\min}=1-(1-F_X)(1-F_Y),\\quad \\frac{\\sum X_i-n\\mu}{\\sigma\\sqrt n}\\approx N(0,1)$$\n\n## 3.2 六大分布期望方差与参数\n\n| 分布 | 参数 | 期望 | 方差 |\n|---|---|---|---|\n| $0$-$1$ $B(1,p)$ | $p$ | $p$ | $p(1-p)$ |\n| 二项 $B(n,p)$ | $n,p$ | $np$ | $np(1-p)$ |\n| 泊松 $P(\\lambda)$ | $\\lambda$ | $\\lambda$ | $\\lambda$ |\n| 均匀 $U(a,b)$ | $a,b$ | $\\dfrac{a+b}2$ | $\\dfrac{(b-a)^2}{12}$ |\n| 指数 $E(\\lambda)$ | $\\lambda$ | $\\dfrac1\\lambda$ | $\\dfrac1{\\lambda^2}$ |\n| 正态 $N(\\mu,\\sigma^2)$ | $\\mu,\\sigma^2$ | $\\mu$ | $\\sigma^2$ |\n\n## 3.3 抽样分布与统计推断\n\n$$\\bar X\\sim N(\\mu,\\sigma^2/n),\\quad \\frac{(n-1)S^2}{\\sigma^2}\\sim\\chi^2(n-1),\\quad \\frac{\\bar X-\\mu}{S/\\sqrt n}\\sim t(n-1)$$\n$$\\chi^2=X_1^2+\\cdots+X_n^2,\\quad t=\\frac{X}{\\sqrt{Y/n}},\\quad F=\\frac{Y_1/m}{Y_2/n}$$\n置信区间（均值）：$\\sigma$ 已知 $\\bar X\\pm u_{\\alpha/2}\\dfrac{\\sigma}{\\sqrt n}$；$\\sigma$ 未知 $\\bar X\\pm t_{\\alpha/2}(n-1)\\dfrac{S}{\\sqrt n}$。\n假设检验：弃真概率 $=\\alpha$，取伪概率 $=\\beta$；$p\\le\\alpha$ 拒绝 $H_0$。\n\n---\n\n# 一、条件漏判与概念易错清单（按分册）\n\n> **使用方法**\n> 每做完一套真题或模拟，对照本清单逐条打勾；把反复踩中的条目抄进自己的错题本首页，考前一周每天扫一遍。\n\n## 1.1 高等数学\n\n| 编号 | 易错点 | 正确做法 |\n|---|---|---|\n| H01 | 极限四则运算在极限不存在时直接拆 | 先确认每个极限存在；$\\infty-\\infty$、$0\\cdot\\infty$ 先化形 |\n| H02 | 加减结构中分别用等价无穷小替换 | 乘除因子可直接换，加减相消先提公因子或用泰勒 |\n| H03 | 泰勒展开阶数不够 | 分母 $x^k$，分子至少展开到 $x^k$；低阶抵消则继续升阶 |\n| H04 | 洛必达不检查条件就连续求导 | 先验 $0/0$ 或 $\\infty/\\infty$、可导、分母导数非零、求导后极限存在 |\n| H05 | 递推数列未证存在就设极限 | 先证单调有界（或夹逼），再对递推式取极限，最后按范围取舍根 |\n| H06 | 误认为「可导必连续」的逆命题成立 | 连续不一定可导（$|x|$ 在 $0$）；分段点必须用左右导数定义 |\n| H07 | 参数方程二阶导写成 $\\psi''/\\varphi''$ | 先求 $\\mathrm dy/\\mathrm dx$，再对 $t$ 求导并除以 $\\varphi'(t)$ |\n| H08 | 中值定理构造辅助函数后漏验条件 | 必须写明闭区间连续、开区间可导、端点值相等（罗尔） |\n| H09 | 拐点只写横坐标或只验 $f''=0$ | 拐点是点 $(x_0,f(x_0))$，且必须验 $f''$ 两侧变号 |\n| H10 | 分部积分或换元后忘记换限/还原 | 定积分换元必换限无需回代；不定积分别漏常数 $C$ |\n| H11 | 二重积分极坐标漏乘 $r$ | $\\mathrm d\\sigma=r\\mathrm dr\\mathrm d\\theta$；三重球面别漏 $r^2\\sin\\varphi$ |\n| H12 | 二重积分换序不分块 | 区域非「竖线一次穿入穿出」时，必须分块拆积分 |\n| H13 | 对称性未同时检查区域与函数奇偶 | 区域关于坐标轴/面对称 + 被积函数奇/偶，两者都满足才能简化 |\n| H14 | 第二型曲线/曲面积分忽略方向或侧 | 反向变号；格林正向（区域在左）、高斯外侧、斯托克斯右手规则 |\n| H15 | 格林公式遇奇点直接套用 | 原点奇点需挖小圆，用复连通区域公式 |\n| H16 | 比值法 $\\rho=1$ 直接判发散 | $\\rho=1$ 失效，改用比较、积分或莱布尼茨 |\n| H17 | 幂级数端点忘记单独判敛 | 收敛区间 $(-R,R)$ 加端点收敛情况才是收敛域 |\n| H18 | 非齐次特解乘 $x^k$ 判错重数 | $k$ 是右端指数作为**特征根**的重数，与方程阶数无关 |\n| H19 | 一阶线性方程未先化标准形 | 先除以 $y'$ 的系数化成 $y'+P(x)y=Q(x)$ 再套公式 |\n| H20 | 分离变量除以 $h(y)$ 丢解 | 补回使 $h(y)=0$ 的常值解并检验 |\n\n## 1.2 线性代数\n\n| 编号 | 易错点 | 正确做法 |\n|---|---|---|\n| L01 | $|kA|$ 写成 $k|A|$ | $n$ 阶时 $|kA|=k^n|A|$；$|kE|=k^n$ |\n| L02 | 四阶及以上行列式用对角线法则 | 对角线法则只适用于二、三阶；高阶用三角化/展开 |\n| L03 | 二次型矩阵交叉项系数未平分 | $x_ix_j$ 系数一半放入 $a_{ij}=a_{ji}$ |\n| L04 | 矩阵乘法当成可交换 | 一般 $AB\\ne BA$；$(A+B)^2\\ne A^2+2AB+B^2$ |\n| L05 | $(AB)^{\\mathrm T}$ 与 $(AB)^{-1}$ 顺序写反 | 都要反序：$B^{\\mathrm T}A^{\\mathrm T}$、$B^{-1}A^{-1}$ |\n| L06 | $AB=O$ 推出 $A=O$ 或 $B=O$ | 只能推出 $r(A)+r(B)\\le n$ |\n| L07 | 求极大无关组时做了列变换 | 对列向量组排成的矩阵只能做**初等行变换** |\n| L08 | $n+1$ 个 $n$ 维向量判无关 | 必线性相关 |\n| L09 | 相似与合同混为一谈 | 相似 $P^{-1}AP$ 保特征值；合同 $C^{\\mathrm T}AC$ 保惯性指数 |\n| L10 | 重特征值误认为必可对角化 | 需 $n-r(\\lambda E-A)=$ 代数重数；实对称矩阵才必可正交对角化 |\n| L11 | 正定只用顺序主子式非负 | 正定要顺序主子式**全正**；半正定需全部主子式非负 |\n| L12 | $r(A^*)$ 记错 | $n$ / $1$ / $0$ 对应 $r(A)=n$ / $n-1$ / $\\le n-2$ |\n\n## 1.3 概率论与数理统计\n\n| 编号 | 易错点 | 正确做法 |\n|---|---|---|\n| P01 | 对立与互斥混淆 | 对立必互斥；互斥且并为 $\\Omega$ 才对立 |\n| P02 | 两两独立误当相互独立 | 相互独立需同时满足两两独立与 $P(ABC)=P(A)P(B)P(C)$ |\n| P03 | 独立与互斥同时成立 | $P(A),P(B)>0$ 时二者不能同时成立 |\n| P04 | 密度未验证归一性 | 必查 $\\int f=1$、$f\\ge0$ |\n| P05 | 连续型误算 $P(X=a)$ | 单点概率恒为 $0$ |\n| P06 | 独立与不相关混淆 | 独立 ⇒ 不相关；仅二维正态中「不相关 ⇔ 独立」 |\n| P07 | 样本方差分母写成 $n$ | 统计中 $S^2$ 分母为 $n-1$ 才无偏；矩估计分母为 $n$ |\n| P08 | $U(0,\\theta)$ 的 MLE 写成 $2\\bar X$ | $2\\bar X$ 是矩估计；MLE 是 $\\max X_i$ |\n| P09 | 置信区间双侧用错分位数 | 双侧 $u_{\\alpha/2}$，单侧 $u_\\alpha$ |\n| P10 | 假设检验结论写成「接受 $H_0$」 | 规范表述为「不拒绝 $H_0$」 |\n| P11 | 两类错误概率记反 | 第一类（弃真）概率 $=\\alpha$；第二类（取伪）概率 $=\\beta$ |\n| P12 | 中心极限定理忽略近似条件 | 二项近似需 $np\\ge5,\\ n(1-p)\\ge5$；注意连续性修正 |\n\n# 二、错题本模板（每章一页）\n\n| 日期 | 来源（分册/题号/真题年份） | 考查模块 | 错因分类 | 正确起手式（一句话） | 二刷日期与结果 |\n|---|---|---|---|---|---|\n|  |  |  | 概念/方法识别/计算/条件漏判 |  | ____月____日 □过 □再错 |\n\n> **记错题的黄金原则**\n> **不抄整道题，只抄「起手式 + 错因」**。例如：「变限积分求极限 → 先判 0/0 再洛必达，别先算积分」「二阶常系数非齐次 → 先算特征根重数再定 $x^k$」。每周统计四类错因的频次，集中补最高频的一类，比盲目刷题有效得多。**\n\n# 三、考前十天回看清单\n\n1. 附录 A 公式总表：每天默写 1 个板块，错处回对应分册；\n2. 本附录易错清单：每天快速扫 10 条；\n3. 自己的错题本：只看「二刷仍错」的题；\n4. 近 3 年真题：限时整套各 1 次，严格按附录 B 的时间分配；\n5. 3 套考前背题抢分卷：按作战地图三遍背题法巩固 S 级母题。"
 }

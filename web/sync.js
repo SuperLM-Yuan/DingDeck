@@ -210,6 +210,7 @@ function applyRemoteStateSafely(remoteState) {
     animBackdrop: state.animBackdrop,
     animUiMicro: state.animUiMicro,
     onlineCustomBg: state.onlineCustomBg,
+    cloudDeckMeta: state.cloudDeckMeta ? Object.assign({}, state.cloudDeckMeta) : {},
   };
 
   // Monotonic merge of vocabProg
@@ -334,6 +335,7 @@ function applyRemoteStateSafely(remoteState) {
 
 function buildSyncStatePayload() {
   const copy = JSON.parse(JSON.stringify(state));
+  delete copy.cloudDeckMeta;
   copy._syncMeta = {
     rev: syncCfg.lastRev || 0,
     updatedAt: Date.now(),

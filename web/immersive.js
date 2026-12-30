@@ -506,6 +506,8 @@ async function updateImmersiveBackdrop(opts) {
         const info = extractControlWatermark(opts.q);
         wm.innerHTML = `<div class="wm-tag">${esc(info.tag)}</div><div class="wm-formula">${info.tex}</div>`;
         renderKatexIn(wm);
+      } else if (subj === "kaoyan_en1_quiz") {
+        wm.innerHTML = `<div class="wm-tag">KAOYAN ENGLISH I · READING &amp; WRITING</div><div class="wm-cn">精读 · 拆句 · 排雷</div>`;
       } else {
         const info = extractPoliticsWatermark(opts.q);
         wm.innerHTML = `<div class="wm-tag">${esc(info.sub)}</div><div class="wm-cn">${esc(info.big)}</div>`;
