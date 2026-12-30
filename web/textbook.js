@@ -110,9 +110,12 @@ function toggleBookGaps(button,index) {
 }
 
 function studyChapter(index) {
-  const sid=state.subject,chapter=courseSections(DATA_CACHE[sid])[index];
+  const sid=state.subject,book=DATA_CACHE[sid],chapter=courseSections(book)[index];
   const ui=state.quizUI[sid];
-  ui.view='practice';ui.setFilter=chapter.name;ui.types.card=true;
+  ui.view='practice';ui.setFilter=chapter.name;
+  if (!ui.types) ui.types={};
+  ui.types.card=true;
+  (book?.qtypes || []).forEach(t=>{ if(t && t.id) ui.types[t.id]=true; });
   saveState();
   rebuildCurrentQueue(false);
   if(!queue.length) {

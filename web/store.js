@@ -1079,8 +1079,9 @@ async function downloadOfficialDeck(deckId, opts = {}) {
         ico: cleanDeck.ico,
         color: cleanDeck.color,
         type: cleanDeck.type,
+        isBook: Boolean(cleanDeck.isBook),
         total,
-        tag: isQuiz ? `${total}题·云端同步` : `${total}词·云端同步`,
+        tag: isQuiz ? (cleanDeck.isBook ? `${total}张·教材卡` : `${total}题·云端同步`) : `${total}词·云端同步`,
         desc: meta.desc || cleanDeck.meta || "",
         version: verStr,
         updated: cleanDeck.updated,
@@ -1122,6 +1123,16 @@ async function downloadOfficialDeck(deckId, opts = {}) {
     }
 
     DATA_CACHE[cleanDeck.id] = cleanDeck;
+    // Hydrate deck's bespoke conceptCards & register concepts into Achievement Wall vault
+    if (cleanDeck.conceptCards && typeof cleanDeck.conceptCards === "object" && typeof aiConceptCardCache !== "undefined" && aiConceptCardCache instanceof Map) {
+      for (const [k, card] of Object.entries(cleanDeck.conceptCards)) {
+        if (k && card && typeof card === "object") aiConceptCardCache.set(k, card);
+      }
+      if (typeof saveAiConceptCards === "function") saveAiConceptCards();
+    }
+    if (isQuiz && typeof registerDeckConceptsToVault === "function") {
+      try { registerDeckConceptsToVault(cleanDeck); } catch (e) {}
+    }
     if (progFill) progFill.style.width = "100%";
     if (progTxt) progTxt.textContent = forceRemote ? "已热更新至最新版！" : "安装完成！";
 

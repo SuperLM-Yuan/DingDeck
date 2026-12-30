@@ -661,6 +661,11 @@ async function loadSubjectData(id) {
       const idbDeck = await loadCloudDeckFromIdb(id);
       if (idbDeck && (Array.isArray(idbDeck.vocab) || Array.isArray(idbDeck.questions))) {
         DATA_CACHE[id] = idbDeck;
+        if (idbDeck.conceptCards && typeof idbDeck.conceptCards === "object" && typeof aiConceptCardCache !== "undefined" && aiConceptCardCache instanceof Map) {
+          for (const [k, card] of Object.entries(idbDeck.conceptCards)) {
+            if (k && card && typeof card === "object" && !aiConceptCardCache.has(k)) aiConceptCardCache.set(k, card);
+          }
+        }
         return idbDeck;
       }
     } catch (e) {}

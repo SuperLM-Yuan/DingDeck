@@ -487,9 +487,31 @@ function renderMaterialFileQueue() {
     <div class="mat-fq-tip">提示：点「＋ 继续追加文件」可跨文件夹连续添加多份 PDF / Word / 图片；手机和平板在「文件管理」可直接多选，在「最近」列表长按首个文件即可多选。</div>`;
 }
 
+function cnChapterSortKey(name) {
+  const cnMap = { '零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9 };
+  const parseCn = (s) => {
+    if (!s) return 0;
+    if (s === '十') return 10;
+    let total = 0, cur = 0;
+    for (const ch of s) {
+      if (ch === '百') { total += (cur || 1) * 100; cur = 0; }
+      else if (ch === '十') { total += (cur || 1) * 10; cur = 0; }
+      else if (cnMap[ch] !== undefined) { cur = cnMap[ch]; }
+    }
+    return total + cur;
+  };
+  return String(name || '').replace(/第([零〇一二两三四五六七八九十百]+)([章节回讲册套单元课篇部卷])/g, (_, num, unit) => {
+    return '第' + String(parseCn(num)).padStart(4, '0') + unit;
+  });
+}
+
+function compareMaterialFileNames(a, b) {
+  return cnChapterSortKey(a).localeCompare(cnChapterSortKey(b), 'zh-CN', { numeric: true });
+}
+
 function rebuildMergedMaterialFromQueue() {
   const list = material.loadedFiles || [];
-  list.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+  list.sort((a, b) => compareMaterialFileNames(a.name, b.name));
   const extractedParts = [];
   const excelRows = [];
   const newScans = [];
@@ -554,8 +576,8 @@ async function readMaterial(input) {
     clearPendingScans();
     matEl('materialText').value = '';
   }
-  // Sort newly picked batch naturally so chapters/years load in order
-  files.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+  // Sort newly picked batch naturally (including Chinese chapter numerals 第一章..第十章)
+  files.sort((a, b) => compareMaterialFileNames(a.name, b.name));
 
   const task = material.task = new AbortController();
   const status = matEl('materialStatus');
